@@ -31,7 +31,7 @@ from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 
 from ..config import DB_PATH, PROJECT_ROOT, load_config
-from . import queries
+from . import queries, stats
 from .teams import kit_id, kit_sprite, team_style
 
 HERE = Path(__file__).parent
@@ -318,6 +318,36 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
             {"season": season, "pred": pred, "models": models, "table": table,
              "pos": pos if pos in queries.POSITIONS else "", "sort": sort,
              "positions": queries.POSITIONS},
+        )
+
+    @app.get("/stats", response_class=HTMLResponse)
+    def stats_page(
+        request: Request,
+        season_param: str | None = Query(None, alias="season"),
+        pos: str | None = None,
+        min_minutes: str | None = None,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        seasons = queries.stat_seasons(conn)
+        shown = season_param if season_param in seasons else season
+        pos = pos if pos in queries.POSITIONS else ""
+        # Clamp: 0 would let 5-minute cameos dominate the per-90 charts, and
+        # a huge value would leave nobody to fit a line through.
+        mins = max(0, min(_optional_int(min_minutes) or 270, 3000))
+        rows = queries.season_totals(conn, shown, pos or None)
+        result = stats.analyse(rows, min_minutes=mins)
+        fit = result["value"]["fit"]
+        chart_data = {
+            "value": {k: result["value"][k] for k in ("points", "band")},
+            "minutes": {"points": result["minutes"]["points"],
+                        "median_per90": result["minutes"]["median_per90"]},
+            "xgi": {"points": result["xgi"]["points"]},
+        }
+        return templates.TemplateResponse(
+            request, "stats.html",
+            {"season": season, "shown": shown, "seasons": seasons, "pos": pos,
+             "positions": queries.POSITIONS, "min_minutes": mins,
+             "r": result, "fit": fit, "chart_data": chart_data},
         )
 
     @app.get("/fixtures", response_class=HTMLResponse)

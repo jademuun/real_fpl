@@ -415,3 +415,12 @@ def test_live_gameweek_shows_dashes_not_zeros(db_path):
     r = TestClient(create_app(db_path, season=SEASON)).get("/team")
     assert ">live<" in r.text and "GW1 points" in r.text and ">41<" in r.text
     assert "– pts" in r.text  # Raya has no GW2 match row yet
+
+
+def test_stats_page(client):
+    r = client.get("/stats")
+    assert r.status_code == 200 and 'id="stats-data"' in r.text
+    # One qualifying player (Saka, 270 min) can't support a fit; the page says so.
+    assert "Too few players" in r.text
+    # Bad inputs fall back instead of erroring.
+    assert client.get("/stats?season=1999-00&pos=XX&min_minutes=abc").status_code == 200

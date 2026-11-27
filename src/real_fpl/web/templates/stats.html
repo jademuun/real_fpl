@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% from "_macros.html" import team %}
+{% block title %}Stats{% endblock %}
+{% block head %}
+<script src="/static/chart.umd.min.js" defer></script>
+<script src="/static/stats.js" defer></script>
+{% endblock %}
+
+
+{% block content %}
+<h1>Stats</h1>
+<form class="filters" method="get">
+  <label>Season
+    <select name="season" onchange="this.form.submit()">
+      {% for s in seasons %}<option {% if s == shown %}selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select></label>
+  <select name="pos" onchange="this.form.submit()" aria-label="Position">
+    <option value="">All positions</option>
+    {% for p in positions %}<option {% if pos == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+  </select>
+  <label>Min. minutes
+    <input type="number" name="min_minutes" value="{{ min_minutes }}" min="0" step="90" onchange="this.form.submit()"></label>
+  <noscript><button type="submit">Show</button></noscript>
+  <span class="muted small">{{ r.n_players }} players with at least {{ min_minutes }} minutes</span>
+</form>
+<p class="muted small">
+  Players with fewer minutes are left out: per-90 numbers from a few cameos are mostly noise.
+  Picking one position compares like with like. Defenders and forwards earn points differently,
+  so each position has its own baseline.
+</p>
+
+{#- ---------------------------------------------------------------- 1 #}
+<section class="stat-section">
+  <h2>Points vs price: who beats the baseline?</h2>
+  <div class="stat-grid">
+    <figure class="chart-card"><div class="chart-box"><canvas id="value-chart"></canvas></div></figure>
+    <div class="explain">
+      {% if fit %}
+      <p>The <strong>solid line</strong> is the baseline, the straight line that best fits points
+      against price: <code>points ≈ {{ "%.1f"|format(fit.intercept) }} + {{ "%.1f"|format(fit.slope) }} × price</code>.
+      So each extra £1m buys about <strong>{{ "%.1f"|format(fit.slope) }} points</strong> so far.</p>
+      <p>The <strong>shaded band</strong> is a 95% prediction interval: about 19 in 20 players should
+      fall inside it by chance alone. A typical player misses the line by about
+      <strong>{{ "%.0f"|format(fit.s) }} points</strong>. The band widens at the edges because
+      there are fewer players there to pin the line down.</p>
+      <p>Hover over a dot for its <em>z-score</em>, its distance from the line in typical misses.
+      Outside the band means |z| &gt; 1.96.</p>
+      {% else %}<p class="muted">Too few players to fit a line.</p>{% endif %}
+    </div>
+  </div>
+  <div class="two-lists">
+    <div><h3>Above the band ({{ r.value.n_over }})</h3>
+      <ol class="ranked compact">{% for p in r.value.over %}
+        <li>{{ team(p.team) }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+          <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
+          <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong></li>
+      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+    <div><h3>Below the band ({{ r.value.n_under }})</h3>
+      <ol class="ranked compact">{% for p in r.value.under %}
+        <li>{{ team(p.team) }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+          <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
+          <strong class="ranked-value neg">z {{ "%+.1f"|format(p.z) }}</strong></li>
+      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+  </div>
+  <p class="muted small">Caveat: the scatter grows with price (cheap players all score a little,
+  expensive ones score a lot or little), and one straight band treats it as constant. So the
+  band is a little too strict for premium players and too loose for budget ones.</p>
+</section>
+
+{#- ---------------------------------------------------------------- 2 #}
+<section class="stat-section">
+  <h2>Minutes: who plays, and who scores when he does?</h2>
+  <div class="stat-grid">
+    <figure class="chart-card"><div class="chart-box"><canvas id="minutes-chart"></canvas></div></figure>
+    <div class="explain">
+      <p><strong>Across:</strong> share of his club's minutes he actually played (90 per match he
+      could have played). <strong>Up:</strong> points per 90 minutes on the pitch.
+      <strong>Dot size:</strong> price.</p>
+      <p>Minutes come first because a player only scores while he's on the pitch: 60+ minutes
+      alone earns 2 points, and every other point needs him there. Read the chart in quarters:</p>
+      <ul class="small">
+        <li><strong>Top right:</strong> plays every week <em>and</em> scores. The core of a squad.</li>
+        <li><strong>Top left:</strong> scores well but often doesn't play. A rotation risk, or a
+        bargain if he wins a regular place.</li>
+        <li><strong>Bottom right:</strong> always plays, scores little. Safe filler.</li>
+      </ul>
+      <p class="muted small">Dashed lines: 60% of minutes, and the median points per 90 ({{ "%.1f"|format(r.minutes.median_per90) if r.minutes.median_per90 is not none else "–" }}).</p>
+    </div>
+  </div>
+  <h3>Top left: scores well, plays under 60% of minutes</h3>
+  <ol class="ranked compact narrow">{% for p in r.minutes.part_timers %}
+    <li>{{ team(p.team) }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+      <span class="muted small">{{ "%.0f"|format(p.x) }}% of minutes · {{ p.starts }} starts</span>
+      <strong class="ranked-value">{{ "%.1f"|format(p.y) }} /90</strong></li>
+  {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol>
+</section>
+
+{#- ---------------------------------------------------------------- 3 #}
+<section class="stat-section">
+  <h2>xGI vs actual goals and assists: skill or luck?</h2>
+  <div class="stat-grid">
+    <figure class="chart-card"><div class="chart-box"><canvas id="xgi-chart"></canvas></div></figure>
+    <div class="explain">
+      <p><strong>Across:</strong> expected goal involvements per 90 (xG + xA), the quality of
+      the chances he got and created. <strong>Up:</strong> goals + assists he actually got per 90.
+      On the <strong>diagonal</strong>, he finished exactly as an average player would.</p>
+      <p>Above the line he scored more than his chances were worth; below, less. Most gaps are
+      luck: goals are rare, so even an average finisher with 4 xGI often ends up on 2 or 6.</p>
+      <p>Each player is tested with a Poisson test: if he were exactly average, how likely is a
+      gap this big? <strong>Outlined dots</strong> have p &lt; 0.05: unlikely to be luck alone.
+      Everyone else is probably noise, and players far from the line usually drift back towards
+      it.</p>
+    </div>
+  </div>
+  <div class="two-lists">
+    <div><h3>Scoring above xGI, beyond luck ({{ r.xgi.n_over }})</h3>
+      <ol class="ranked compact">{% for p in r.xgi.over %}
+        <li>{{ team(p.team) }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+          <span class="muted small">{{ p.ga }} G+A from {{ p.xgi }} xGI</span>
+          <strong class="ranked-value pos">p {{ "%.3f"|format(p.p) }}</strong></li>
+      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+    <div><h3>Scoring below xGI, beyond luck ({{ r.xgi.n_under }})</h3>
+      <ol class="ranked compact">{% for p in r.xgi.under %}
+        <li>{{ team(p.team) }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+          <span class="muted small">{{ p.ga }} G+A from {{ p.xgi }} xGI</span>
+          <strong class="ranked-value neg">p {{ "%.3f"|format(p.p) }}</strong></li>
+      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+  </div>
+  <p class="muted small">Caveat: testing hundreds of players at p &lt; 0.05 flags about 1 in 20
+  by chance even if nobody is special. Treat the lists as "worth a look", not proof. Goalkeepers
+  are left out (their xGI is about zero).</p>
+</section>
+
+<script type="application/json" id="stats-data">{{ chart_data|tojson }}</script>
+{% endblock %}

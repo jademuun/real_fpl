@@ -212,3 +212,17 @@ tr.muted-row td { color: var(--muted); }
 
 .live { display: inline-block; padding: 0 0.35rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700;
         text-transform: uppercase; letter-spacing: 0.05em; background: #dc2626; color: #fff; vertical-align: 0.1em; }
+
+/* --- Stats page ----------------------------------------------------------- */
+.stat-section { margin: 2rem 0 2.5rem; }
+.stat-section h3 { font-size: 0.95rem; margin: 1rem 0 0.35rem; }
+.stat-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 860px) { .stat-grid { grid-template-columns: 1fr; } }
+.chart-card { margin: 0; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.chart-box { height: 380px; }
+.explain p { margin: 0 0 0.6rem; }
+.explain ul { margin: 0 0 0.6rem; padding-left: 1.1rem; }
+.two-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 1.5rem; }
+.ranked.compact li { padding: 0.3rem 0; }
+.ranked.narrow { max-width: 560px; }
+.ranked-value.pos { color: var(--ok); } .ranked-value.neg { color: var(--bad); }

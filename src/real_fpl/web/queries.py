@@ -609,3 +609,65 @@ def my_team(
         "lines": lines, "bench": bench, "picks": picks,
         "expected_next": expected_next,
     }
+
+
+# --- stats page ---------------------------------------------------------------
+
+def stat_seasons(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT DISTINCT season FROM player_gw ORDER BY season DESC").fetchall()]
+
+
+def season_totals(
+    conn: sqlite3.Connection, season: str, pos: str | None = None
+) -> list[dict[str, Any]]:
+    """One row per player for a whole season: minutes, points, G+A, xGI, price.
+
+    `available` is how many minutes the player *could* have played: 90 for
+    every match row FPL lists for him. FPL lists a row for each of his club's
+    matches, played or not, so this handles double gameweeks and mid-season
+    transfers without needing the club's fixture list.
+
+    Price is the one at his latest match that season (player_gw.value), so a
+    past season shows end-of-season prices and every season is measured the
+    same way.
+    """
+    params: dict[str, Any] = {"season": season}
+    pos_filter = ""
+    if pos in POSITIONS:
+        pos_filter = "WHERE COALESCE(sp.position, p.position) = :pos"
+        params["pos"] = pos
+    return _rows(
+        conn.execute(
+            f"""
+            WITH agg AS (
+                SELECT opta_code,
+                       SUM(minutes)                     AS minutes,
+                       COUNT(*) * 90                    AS available,
+                       SUM(starts)                      AS starts,
+                       SUM(total_points)                AS points,
+                       SUM(goals_scored)                AS goals,
+                       SUM(assists)                     AS assists,
+                       SUM(expected_goal_involvements)  AS xgi
+                FROM player_gw WHERE season = :season
+                GROUP BY opta_code
+            ),
+            last_price AS (
+                SELECT opta_code, value / 10.0 AS price,
+                       ROW_NUMBER() OVER (PARTITION BY opta_code
+                                          ORDER BY gameweek DESC, kickoff_utc DESC) AS rn
+                FROM player_gw WHERE season = :season
+            )
+            SELECT agg.*, lp.price, p.web_name,
+                   COALESCE(sp.position, p.position) AS position,
+                   t.short_name AS team
+            FROM agg
+            JOIN players p ON p.opta_code = agg.opta_code
+            LEFT JOIN last_price lp ON lp.opta_code = agg.opta_code AND lp.rn = 1
+            LEFT JOIN season_players sp ON sp.opta_code = agg.opta_code AND sp.season = :season
+            LEFT JOIN teams t ON t.season = :season AND t.fpl_team_id = sp.fpl_team_id
+            {pos_filter}
+            """,
+            params,
+        )
+    )
