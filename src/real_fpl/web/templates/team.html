@@ -99,5 +99,41 @@
 </div>
 {% if pred %}<p class="muted small">Predictions: <code>{{ pred.model_version }}</code>, made before GW{{ pred.decision_gw }}.</p>
 {% else %}<p class="muted small">No predictions yet.</p>{% endif %}
+
+<h2>How each player is doing</h2>
+<p class="muted small">Each player against the others in his position this season (at least 270
+minutes), using the same three measures as the <a href="/stats?hl=mine">Stats page</a>, where
+your squad is highlighted on the charts.</p>
+<div class="table-wrap">
+<table class="data">
+  <thead><tr>
+    <th>Player</th><th>Pos</th>
+    <th class="num" title="Season points, and what the price-to-points line for his position expects at his price">Points vs price</th>
+    <th class="num" title="Distance from that line in typical misses: +1 = clearly above">z</th>
+    <th class="num" title="Share of his club's minutes he played">Minutes</th>
+    <th class="num" title="Points per 90 minutes, vs the median for his position">Pts/90</th>
+    <th class="num" title="Goals + assists, vs expected goal involvements">G+A vs xGI</th>
+    <th>Reading</th>
+  </tr></thead>
+  <tbody>
+  {% for p in squad.picks %}{% set v = verdicts.get(p.opta_code) %}
+    <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
+      <td>{% if p.opta_code %}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }}{% endif %}</td>
+      <td>{{ p.position or "" }}</td>
+      {% if v %}
+      <td class="num">{% if v.value %}{{ v.value.y|int }} <span class="muted small">vs {{ v.value.expected }}</span>{% endif %}</td>
+      <td class="num">{% if v.value %}<strong class="{{ 'pos' if v.value.z >= 1 else 'neg' if v.value.z <= -1 else '' }}">{{ "%+.1f"|format(v.value.z) }}</strong>{% endif %}</td>
+      <td class="num">{% if v.minutes %}{{ "%.0f"|format(v.minutes.x) }}%{% endif %}</td>
+      <td class="num">{% if v.minutes %}{{ "%.1f"|format(v.minutes.y) }} <span class="muted small">vs {{ "%.1f"|format(v.minutes.median) }}</span>{% endif %}</td>
+      <td class="num">{% if v.xgi %}{{ v.xgi.ga }} <span class="muted small">vs {{ "%.1f"|format(v.xgi.xgi) }}</span>{% elif p.position == "GKP" %}<span class="muted small">n/a</span>{% endif %}</td>
+      <td>{% for text, tone in v.flags %}<span class="badge {{ tone }}">{{ text }}</span> {% endfor %}</td>
+      {% else %}
+      <td colspan="6" class="muted small">Under 270 minutes this season: too little to judge.</td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
 {% endif %}
 {% endblock %}

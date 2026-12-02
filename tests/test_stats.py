@@ -75,3 +75,47 @@ def test_analyse_minutes_and_finishing():
     assert [p["name"] for p in r["minutes"]["part_timers"]] == ["supersub"]
     assert [p["name"] for p in r["xgi"]["over"]] == ["sniper"]
     assert all(p["pos"] != "GKP" for p in r["xgi"]["points"])
+
+
+def _spread(n=20):
+    """n regulars at rising prices, points scattered around a line."""
+    return [_row(f"p{i}", 4.5 + i * 0.4, 30 + i * 4 + (7 if i % 2 else -7),
+                 minutes=900, available=990, goals=i % 4, xgi=1.5) for i in range(n)]
+
+
+def test_highlight_never_moves_the_fit():
+    rows = _spread()
+    fits = {hl: stats.analyse(rows, highlight=hl, mine={"p3"})["value"]["fit"]
+            for hl in stats.HIGHLIGHTS}
+    assert fits["best"] == fits["mine"] == fits["none"]
+
+
+def test_highlight_best_tags_top_and_bottom_by_z():
+    r = stats.analyse(_spread(), highlight="best", n_show=3)
+    by_z = sorted(r["value"]["points"], key=lambda p: -p["z"])
+    assert [p["hl"] for p in by_z[:3]] == ["best"] * 3
+    assert [p["hl"] for p in by_z[-3:]] == ["worst"] * 3
+    assert all(p["hl"] is None for p in by_z[3:-3])
+
+
+def test_highlight_mine_and_none():
+    mine = stats.analyse(_spread(), highlight="mine", mine={"p3", "p7"})
+    assert {p["code"] for p in mine["value"]["points"] if p["hl"]} == {"p3", "p7"}
+    assert all(p["hl"] == ("mine" if p["code"] in {"p3", "p7"} else None)
+               for p in mine["minutes"]["points"])
+    none = stats.analyse(_spread(), highlight="none")
+    assert not any(p["hl"] for p in none["value"]["points"] + none["xgi"]["points"])
+
+
+def test_verdicts_compare_within_position():
+    # Same price and points, but DEFs score little and FWDs a lot: a 60-point
+    # player is great for a defender and poor for a forward.
+    defs = [_row(f"d{i}", 5.0 + i * 0.1, 30 + i, pos="DEF") for i in range(10)]
+    fwds = [_row(f"f{i}", 5.0 + i * 0.1, 90 + i, pos="FWD") for i in range(10)]
+    star_def = _row("dstar", 5.5, 60, pos="DEF")
+    weak_fwd = _row("fweak", 5.5, 60, pos="FWD")
+    cameo = _row("cameo", 5.5, 60, minutes=100, pos="DEF")
+    v = stats.verdicts(defs + fwds + [star_def, weak_fwd, cameo], {"dstar", "fweak", "cameo"})
+    assert v["dstar"]["value"]["z"] > 1 and ("beats his price", "ok") in v["dstar"]["flags"]
+    assert v["fweak"]["value"]["z"] < -1 and ("below his price", "bad") in v["fweak"]["flags"]
+    assert "cameo" not in v  # under 270 minutes: no verdict

@@ -140,13 +140,42 @@ def _point(r: dict, x: float, y: float, **extra) -> dict:
             "pos": r["position"], "code": r["opta_code"], **extra}
 
 
-def analyse(rows: list[dict], min_minutes: int = 270, n_list: int = 8) -> dict:
+# Which dots the charts colour and label. The rest are drawn faded: with ~300
+# players a scatter is a cloud, and the story is in a handful of names.
+HIGHLIGHTS = ("best", "mine", "none")
+
+
+def _mark(best: list[dict], worst: list[dict]) -> None:
+    """Tag the chosen points in place. `hl` is read by stats.js; a point in
+    neither list keeps hl=None and is drawn faded."""
+    for p in worst:
+        p["hl"] = "worst"
+    for p in best:            # best wins if a point is somehow in both
+        p["hl"] = "best"
+
+
+def analyse(
+    rows: list[dict],
+    min_minutes: int = 270,
+    n_list: int = 8,
+    *,
+    highlight: str = "best",
+    mine: set[str] | None = None,
+    n_show: int = 8,
+) -> dict:
     """Everything the Stats page draws, from season_totals() rows.
 
     Players under `min_minutes` are left out of all three charts. Per-90
     numbers from a 20-minute cameo are mostly noise (one goal in 20 minutes
     is "4.5 goals per 90"), and a fit dominated by those would describe
     nobody. 270 = three full matches.
+
+    `highlight` only changes which dots are tagged for display: "best" tags the
+    n_show best and worst on each chart, "mine" tags the codes in `mine` (the
+    user's squad), "none" tags nobody. The fit, band, median and p-values are
+    always computed from *every* qualifying player. Fitting the line through
+    only the highlighted players would be circular: they were chosen for being
+    far from the line, so the line would bend towards them.
     """
     played = [r for r in rows if (r["minutes"] or 0) >= min_minutes]
 
@@ -207,6 +236,28 @@ def analyse(rows: list[dict], min_minutes: int = 270, n_list: int = 8) -> dict:
     finishing_over.sort(key=lambda p: p["p"])
     finishing_under.sort(key=lambda p: p["p"])
 
+    for pts in (value_pts, minutes_pts, xgi_pts):
+        for p in pts:
+            p["hl"] = None
+    if highlight == "mine":
+        for pts in (value_pts, minutes_pts, xgi_pts):
+            for p in pts:
+                if p["code"] in (mine or set()):
+                    p["hl"] = "mine"
+    elif highlight == "best":
+        by_z = sorted(value_pts, key=lambda p: -p["z"])
+        _mark(by_z[:n_show], by_z[::-1][:n_show] if len(by_z) > n_show else [])
+        # Minutes: the regulars (60%+ of minutes) who score most and least per
+        # 90, plus the best part-timers, the chart's interesting top-left corner.
+        regulars = sorted((p for p in minutes_pts if p["x"] >= 60), key=lambda p: -p["y"])
+        _mark(regulars[:n_show] + part_timers[: max(1, n_show // 2)],
+              regulars[::-1][:n_show] if len(regulars) > n_show else [])
+        # Finishing: the most surprising gaps on each side (smallest p first),
+        # whether or not they clear p < 0.05.
+        above = sorted((p for p in xgi_pts if p["ga"] > p["xgi"]), key=lambda p: p["p"])
+        below = sorted((p for p in xgi_pts if p["ga"] < p["xgi"]), key=lambda p: p["p"])
+        _mark(above[:n_show], below[:n_show])
+
     return {
         "n_players": len(played),
         "value": {"points": value_pts, "band": value_band, "over": over[:n_list],
@@ -218,3 +269,59 @@ def analyse(rows: list[dict], min_minutes: int = 270, n_list: int = 8) -> dict:
                 "under": finishing_under[:n_list],
                 "n_over": len(finishing_over), "n_under": len(finishing_under)},
     }
+
+
+def verdicts(rows: list[dict], codes: set[str], min_minutes: int = 270) -> dict[str, dict]:
+    """Each of `codes` measured against the players in his own position.
+
+    For the My team page: one analyse() per position, so a defender's points
+    are compared with defenders' (each position earns points differently and
+    has its own price-to-points line), then the squad's players are picked out.
+    A player under `min_minutes` isn't in any chart and gets no verdict.
+    """
+    out: dict[str, dict] = {}
+    for pos in ("GKP", "DEF", "MID", "FWD"):
+        group = [r for r in rows if r["position"] == pos]
+        if not any(r["opta_code"] in codes for r in group):
+            continue
+        r = analyse(group, min_minutes=min_minutes, highlight="none")
+        n = r["n_players"]
+        for p in r["value"]["points"]:
+            if p["code"] in codes:
+                out.setdefault(p["code"], {"n": n})["value"] = p
+        for p in r["minutes"]["points"]:
+            if p["code"] in codes:
+                out.setdefault(p["code"], {"n": n})["minutes"] = {
+                    **p, "median": r["minutes"]["median_per90"]}
+        for p in r["xgi"]["points"]:
+            if p["code"] in codes:
+                out.setdefault(p["code"], {"n": n})["xgi"] = p
+    for v in out.values():
+        v["flags"] = _flags(v)
+    return out
+
+
+def _flags(v: dict) -> list[tuple[str, str]]:
+    """Plain-words reading of a verdict, as (text, tone) pairs for badges.
+
+    Thresholds are deliberately loose: |z| >= 1 is "clearly off the line"
+    (about 1 player in 3 is), not the band's strict 1.96, because a squad of
+    15 would otherwise show almost no flags. The finishing flag keeps p < 0.05,
+    since there "is it luck?" is the whole question.
+    """
+    flags = []
+    val = v.get("value")
+    if val and val["z"] >= 1:
+        flags.append(("beats his price", "ok"))
+    elif val and val["z"] <= -1:
+        flags.append(("below his price", "bad"))
+    mins = v.get("minutes")
+    if mins and mins["x"] < 60:
+        flags.append(("rotation risk", "warn"))
+    x = v.get("xgi")
+    if x and x["p"] < 0.05:
+        if x["ga"] > x["xgi"]:
+            flags.append(("finishing above his chances: may cool", "warn"))
+        else:
+            flags.append(("finishing below his chances: may pick up", "ok"))
+    return flags
