@@ -17,7 +17,12 @@ needed, is the sum of the per-match predictions. A double gameweek = two rows sh
 `gameweek`; a blank gameweek = no training row (it shows as 0 only in per-gameweek summaries).
 `points` (the target) is whole actual points; `pred_points` is stored at full precision and only
 *displayed* to one decimal. Built by `real-fpl build-features` into `target_rows`
-(`src/real_fpl/features/target.py`); derived tables are rebuilt from scratch, never upserted. The model ladder is
+(`src/real_fpl/features/target.py`); derived tables are rebuilt from scratch, never upserted.
+Features live in `model_rows` (`features/model_rows.py`): every one is measured as of
+`asof_fixture_id`, the club's last match before the deadline. A model reads only the columns in
+`FEATURES`, never `points`/`actual_minutes`. Any new feature must keep
+`test_no_feature_sees_the_future` passing. Compare models on squared error or Poisson deviance,
+not MAE: MAE rewards the median, and most rows are 0. The model ladder is
 baselines (last-4 average, FPL's `xP`), then a Tweedie/Poisson GLM, then gradient-boosted trees,
 each evaluated on a **season-based split, never random**. Ranking and transfer decisions are a
 later Part 2.
@@ -29,7 +34,9 @@ uv run real-fpl init-db
 uv run real-fpl fetch-fpl --snapshot     # 1 request; price + injury state now
 uv run real-fpl fetch-fpl --all          # + fixtures + 656 player histories (~6 min)
 uv run real-fpl fetch-historical         # one-off: closed seasons from the mirror
-uv run real-fpl build-features           # rebuild derived Phase 2 tables (~3 s)
+uv run real-fpl build-features           # rebuild derived Phase 2 tables (~7 s)
+uv run real-fpl train                    # evaluate, then write live predictions (~35 s)
+scripts/refresh-predict.sh               # laptop: pull-db + build-features + train (~1 min)
 uv run real-fpl status
 uv run pytest
 ```
@@ -114,13 +121,13 @@ money in practice.
 
 | Machine | Runs | Database |
 |---|---|---|
-| **Home server** (Debian) | `master` only; systemd timers run `fetch-fpl --snapshot` daily and `--all` weekly | `data/fpl.db` there is **the source of truth** |
-| **Laptop** (all worktrees) | development: the agents, tests, the UI while it's being built | `~/repo/real_fpl/data/fpl.db` is a **copy**, refreshed by `scripts/pull-db.sh` |
+| **Home server** (Debian) | `master` only; systemd timers run `fetch-fpl --snapshot` every 4 hours and `--all` weekly | `data/fpl.db` there is **the source of truth** |
+| **Laptop** (all worktrees) | development: the agents, tests, the UI while it's being built | `~/repos/real_fpl/data/fpl.db` is a **copy**, refreshed by `scripts/pull-db.sh` |
 
 - **Only the server fetches.** Never run `fetch-fpl` or `fetch-historical` on the laptop, from any
   worktree. Two machines fetching would each record `player_snapshots` the other lacks: two
   diverging histories of values that can never be re-fetched (invariant 3). Need fresher data?
-  Run `scripts/pull-db.sh` in `~/repo/real_fpl`.
+  Run `scripts/pull-db.sh` in `~/repos/real_fpl`.
 - The server's address isn't in the repo: each laptop sets `REAL_FPL_REMOTE_DB` itself.
 - The tracked FPL team id isn't in the repo either: only the server sets `REAL_FPL_ENTRY_ID`
   (see "Contract: entry").
@@ -135,8 +142,8 @@ Several Claude sessions work on this repo at once, each in its **own git worktre
 
 | Worktree | Branch | Owns |
 |---|---|---|
-| `~/repo/real_fpl` | `model` | features and model (`src/real_fpl/features/`, later `model/`); `data/`, `docs/` |
-| `~/repo/real_fpl-ui` | `ui` | the web UI (`src/real_fpl/web/`) |
+| `~/repos/real_fpl` | `model` | features and model (`src/real_fpl/features/`, later `model/`); `data/`, `docs/` |
+| `~/repos/real_fpl-ui` | `ui` | the web UI (`src/real_fpl/web/`) |
 
 - **Never commit to `master`.** It only receives merges via pull request, and the home server
   runs `master`, so nothing half-built reaches it. Pick up other agents' merged work with
@@ -144,13 +151,13 @@ Several Claude sessions work on this repo at once, each in its **own git worktre
 - **Stay in your own worktree and directories.** Shared files (`cli.py`, `pyproject.toml`,
   `README.md`) will conflict at merge time, which is fine. Never resolve a `uv.lock` conflict by
   hand: take either side, then run `uv lock`.
-- **There is one database**, `~/repo/real_fpl/data/fpl.db`, written only by the model worktree
+- **There is one database**, `~/repos/real_fpl/data/fpl.db`, written only by the model worktree
   (and replaced wholesale by `scripts/pull-db.sh`). Other worktrees point at it with
   `REAL_FPL_DB` and **open it read-only** (`sqlite3.connect("file:...?mode=ro", uri=True)`), never
   through `db.connect()` + `init_db()`, which create tables and run migrations. Derived tables
   (`target_rows`, `predictions`) are dropped and rebuilt for a few seconds at a time, so a reader
   must treat "no such table" or a locked database as "data refreshing", not crash.
-- `docs/LEARNING.md` and `docs/NEXT-SESSION.md` exist only in `~/repo/real_fpl/docs/`
+- `docs/LEARNING.md` and `docs/NEXT-SESSION.md` exist only in `~/repos/real_fpl/docs/`
   (gitignored). Append there by full path; don't start copies elsewhere.
 
 ### Contract: `predictions` (model writes, UI reads)
