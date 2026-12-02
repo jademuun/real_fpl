@@ -20,6 +20,12 @@
   </select>
   <label>Min. minutes
     <input type="number" name="min_minutes" value="{{ min_minutes }}" min="0" step="90" onchange="this.form.submit()"></label>
+  <label>Highlight
+    <select name="hl" onchange="this.form.submit()">
+      <option value="best" {% if hl == "best" %}selected{% endif %}>Best and worst</option>
+      {% if has_team %}<option value="mine" {% if hl == "mine" %}selected{% endif %}>My team</option>{% endif %}
+      <option value="none" {% if hl == "none" %}selected{% endif %}>Nobody (all equal)</option>
+    </select></label>
   <noscript><button type="submit">Show</button></noscript>
   <span class="muted small">{{ r.n_players }} players with at least {{ min_minutes }} minutes</span>
 </form>
@@ -27,6 +33,13 @@
   Players with fewer minutes are left out: per-90 numbers from a few cameos are mostly noise.
   Picking one position compares like with like. Defenders and forwards earn points differently,
   so each position has its own baseline.
+</p>
+<p class="muted small">
+  {% if hl == "best" %}Named dots: the best and worst on each chart (names in grey are the worst).
+  {% elif hl == "mine" %}Named, ringed dots: the players in your current squad{% if shown != season %}, as they did in {{ shown }}{% endif %}.
+  {% endif %}{% if hl != "none" %}Everyone else is faded but still counts: the baseline, band and
+  median are always worked out from all {{ r.n_players }} players, so picking who to show can't
+  bend them. Hover any dot for details.{% endif %}
 </p>
 
 {#- ---------------------------------------------------------------- 1 #}

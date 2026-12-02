@@ -613,6 +613,21 @@ def my_team(
 
 # --- stats page ---------------------------------------------------------------
 
+def squad_codes(conn: sqlite3.Connection, season: str) -> set[str]:
+    """opta_codes of the newest stored squad (the same team /team shows), or an
+    empty set if no team has been fetched. Unmapped picks have no code and
+    simply can't be highlighted."""
+    if not _has_table(conn, "entry_picks"):
+        return set()
+    return {r[0] for r in conn.execute(
+        """
+        SELECT opta_code FROM entry_picks
+        WHERE season = :s AND opta_code IS NOT NULL
+          AND (entry_id, gameweek) = (SELECT entry_id, MAX(gameweek) FROM entry_picks
+                                      WHERE season = :s GROUP BY entry_id
+                                      ORDER BY MAX(gameweek) DESC, entry_id LIMIT 1)
+        """, {"s": season})}
+
 def stat_seasons(conn: sqlite3.Connection) -> list[str]:
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT season FROM player_gw ORDER BY season DESC").fetchall()]

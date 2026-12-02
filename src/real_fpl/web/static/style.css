@@ -226,3 +226,5 @@ tr.muted-row td { color: var(--muted); }
 .ranked.compact li { padding: 0.3rem 0; }
 .ranked.narrow { max-width: 560px; }
 .ranked-value.pos { color: var(--ok); } .ranked-value.neg { color: var(--bad); }
+table.data .pos { color: var(--ok); } table.data .neg { color: var(--bad); }
+table.data td .badge { margin-right: 0.2rem; }

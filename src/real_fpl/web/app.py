@@ -283,8 +283,13 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         # teams are ever stored.
         pred = queries.live_predictions(conn, season)
         squad = queries.my_team(conn, season, pred, _optional_int(entry))
+        verdicts = {}
+        if squad:
+            codes = {p["opta_code"] for p in squad["picks"] if p["opta_code"]}
+            verdicts = stats.verdicts(queries.season_totals(conn, season), codes)
         return templates.TemplateResponse(
-            request, "team.html", {"season": season, "squad": squad, "pred": pred},
+            request, "team.html",
+            {"season": season, "squad": squad, "pred": pred, "verdicts": verdicts},
         )
 
     @app.get("/predictions", response_class=HTMLResponse)
@@ -326,28 +331,37 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         season_param: str | None = Query(None, alias="season"),
         pos: str | None = None,
         min_minutes: str | None = None,
+        hl: str | None = None,
         conn: sqlite3.Connection = Depends(get_conn),
     ):
         seasons = queries.stat_seasons(conn)
+        # The current squad: highlighted in a past season too, which answers
+        # "how did my players do last year?".
+        mine = queries.squad_codes(conn, season)
+        hl = hl if hl in stats.HIGHLIGHTS else "best"
+        if hl == "mine" and not mine:
+            hl = "best"
         shown = season_param if season_param in seasons else season
         pos = pos if pos in queries.POSITIONS else ""
         # Clamp: 0 would let 5-minute cameos dominate the per-90 charts, and
         # a huge value would leave nobody to fit a line through.
         mins = max(0, min(_optional_int(min_minutes) or 270, 3000))
         rows = queries.season_totals(conn, shown, pos or None)
-        result = stats.analyse(rows, min_minutes=mins)
+        result = stats.analyse(rows, min_minutes=mins, highlight=hl, mine=mine)
         fit = result["value"]["fit"]
         chart_data = {
             "value": {k: result["value"][k] for k in ("points", "band")},
             "minutes": {"points": result["minutes"]["points"],
                         "median_per90": result["minutes"]["median_per90"]},
             "xgi": {"points": result["xgi"]["points"]},
+            "hl": hl,
         }
         return templates.TemplateResponse(
             request, "stats.html",
             {"season": season, "shown": shown, "seasons": seasons, "pos": pos,
              "positions": queries.POSITIONS, "min_minutes": mins,
-             "r": result, "fit": fit, "chart_data": chart_data},
+             "r": result, "fit": fit, "chart_data": chart_data,
+             "hl": hl, "has_team": bool(mine)},
         )
 
     @app.get("/fixtures", response_class=HTMLResponse)

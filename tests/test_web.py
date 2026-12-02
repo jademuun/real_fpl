@@ -424,3 +424,29 @@ def test_stats_page(client):
     assert "Too few players" in r.text
     # Bad inputs fall back instead of erroring.
     assert client.get("/stats?season=1999-00&pos=XX&min_minutes=abc").status_code == 200
+
+
+def test_squad_codes_is_the_newest_squad(db_path):
+    assert queries.squad_codes(sqlite3.connect(db_path), SEASON) == set()
+    _add_team(db_path)
+    # GW2's mapped picks only: GW1's are older, and the unmapped one has no code.
+    assert queries.squad_codes(sqlite3.connect(db_path), SEASON) == {"p1", "p2", "p3"}
+
+
+def test_stats_highlight_mine_needs_a_team(db_path):
+    client = TestClient(create_app(db_path, season=SEASON))
+    # No team stored: "mine" falls back to best, and the option isn't offered.
+    r = client.get("/stats?hl=mine")
+    assert '"hl": "best"' in r.text and 'value="mine"' not in r.text
+    _add_team(db_path)
+    r = client.get("/stats?hl=mine")
+    assert '"hl": "mine"' in r.text and 'value="mine"' in r.text
+
+
+def test_team_page_has_verdicts(db_path):
+    _add_team(db_path)
+    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    assert "How each player is doing" in r.text
+    # Only Saka has 270+ minutes in the fixture, and he's the lone MID: he
+    # gets a row of numbers, the rest are "too little to judge".
+    assert "too little to judge" in r.text
