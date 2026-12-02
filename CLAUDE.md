@@ -121,12 +121,12 @@ money in practice.
 | Machine | Runs | Database |
 |---|---|---|
 | **Home server** (Debian) | `master` only; systemd timers run `fetch-fpl --snapshot` every 4 hours and `--all` weekly | `data/fpl.db` there is **the source of truth** |
-| **Laptop** (all worktrees) | development: the agents, tests, the UI while it's being built | `~/repo/real_fpl/data/fpl.db` is a **copy**, refreshed by `scripts/pull-db.sh` |
+| **Laptop** (all worktrees) | development: the agents, tests, the UI while it's being built | `~/repos/real_fpl/data/fpl.db` is a **copy**, refreshed by `scripts/pull-db.sh` |
 
 - **Only the server fetches.** Never run `fetch-fpl` or `fetch-historical` on the laptop, from any
   worktree. Two machines fetching would each record `player_snapshots` the other lacks: two
   diverging histories of values that can never be re-fetched (invariant 3). Need fresher data?
-  Run `scripts/pull-db.sh` in `~/repo/real_fpl`.
+  Run `scripts/pull-db.sh` in `~/repos/real_fpl`.
 - The server's address isn't in the repo: each laptop sets `REAL_FPL_REMOTE_DB` itself.
 - The tracked FPL team id isn't in the repo either: only the server sets `REAL_FPL_ENTRY_ID`
   (see "Contract: entry").
@@ -141,8 +141,8 @@ Several Claude sessions work on this repo at once, each in its **own git worktre
 
 | Worktree | Branch | Owns |
 |---|---|---|
-| `~/repo/real_fpl` | `model` | features and model (`src/real_fpl/features/`, later `model/`); `data/`, `docs/` |
-| `~/repo/real_fpl-ui` | `ui` | the web UI (`src/real_fpl/web/`) |
+| `~/repos/real_fpl` | `model` | features and model (`src/real_fpl/features/`, later `model/`); `data/`, `docs/` |
+| `~/repos/real_fpl-ui` | `ui` | the web UI (`src/real_fpl/web/`) |
 
 - **Never commit to `master`.** It only receives merges via pull request, and the home server
   runs `master`, so nothing half-built reaches it. Pick up other agents' merged work with
@@ -150,13 +150,13 @@ Several Claude sessions work on this repo at once, each in its **own git worktre
 - **Stay in your own worktree and directories.** Shared files (`cli.py`, `pyproject.toml`,
   `README.md`) will conflict at merge time, which is fine. Never resolve a `uv.lock` conflict by
   hand: take either side, then run `uv lock`.
-- **There is one database**, `~/repo/real_fpl/data/fpl.db`, written only by the model worktree
+- **There is one database**, `~/repos/real_fpl/data/fpl.db`, written only by the model worktree
   (and replaced wholesale by `scripts/pull-db.sh`). Other worktrees point at it with
   `REAL_FPL_DB` and **open it read-only** (`sqlite3.connect("file:...?mode=ro", uri=True)`), never
   through `db.connect()` + `init_db()`, which create tables and run migrations. Derived tables
   (`target_rows`, `predictions`) are dropped and rebuilt for a few seconds at a time, so a reader
   must treat "no such table" or a locked database as "data refreshing", not crash.
-- `docs/LEARNING.md` and `docs/NEXT-SESSION.md` exist only in `~/repo/real_fpl/docs/`
+- `docs/LEARNING.md` and `docs/NEXT-SESSION.md` exist only in `~/repos/real_fpl/docs/`
   (gitignored). Append there by full path; don't start copies elsewhere.
 
 ### Contract: `predictions` (model writes, UI reads)
