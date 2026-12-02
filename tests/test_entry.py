@@ -80,7 +80,7 @@ def conn(tmp_path, monkeypatch):
     return c
 
 
-def test_fetch_only_new_gameweeks_plus_the_latest(conn, monkeypatch):
+def test_fetch_only_new_gameweeks_plus_the_latest_two(conn, monkeypatch):
     stub = StubFetcher(HISTORY)
     monkeypatch.setattr(fpl_source, "fpl_fetcher", lambda conn: stub)
 
@@ -90,11 +90,12 @@ def test_fetch_only_new_gameweeks_plus_the_latest(conn, monkeypatch):
     history = {**HISTORY, "current": HISTORY["current"] + [{**HISTORY["current"][1], "event": 3}]}
     stub.history = history
     second = fpl_source.ingest_entry(conn, 1)
-    # GW1 is settled and stored: not fetched again. GW3 is new.
-    assert second["picks_fetched_for"] == [3]
+    # GW1 is settled and stored: not fetched again. GW3 is new, and GW2 is
+    # re-fetched because its auto subs may only have appeared since.
+    assert second["picks_fetched_for"] == [2, 3]
 
     third = fpl_source.ingest_entry(conn, 1)
-    assert third["picks_fetched_for"] == [3]  # only the latest, as a guard
+    assert third["picks_fetched_for"] == [2, 3]  # only the latest two
     assert conn.execute("SELECT COUNT(*) FROM entry_picks").fetchone()[0] == 9
     assert conn.execute("SELECT COUNT(*) FROM entry_gw").fetchone()[0] == 3
 
@@ -109,3 +110,55 @@ def test_entry_id_comes_only_from_the_environment(monkeypatch):
     monkeypatch.setenv("REAL_FPL_ENTRY_ID", "abc")
     with pytest.raises(ValueError):
         entry_id()
+
+
+SUBBED = {**picks(1), "automatic_subs": [
+    {"entry": 1, "element_in": 99, "element_out": 10, "event": 1}]}
+
+
+def test_auto_subs_rows_map_both_players():
+    rows = entry.entry_auto_subs_rows(SUBBED, S, 1, 1, {10: "p10"})
+    assert rows == [{"season": S, "entry_id": 1, "gameweek": 1, "element_out": 10,
+                     "element_in": 99, "opta_out": "p10", "opta_in": None}]
+    # Mid-gameweek FPL serves an empty list (or, defensively, nothing at all).
+    assert entry.entry_auto_subs_rows(picks(1), S, 1, 1, {}) == []
+    assert entry.entry_auto_subs_rows({"picks": []}, S, 1, 1, {}) == []
+
+
+def test_fetch_stores_auto_subs_once_they_appear(conn, monkeypatch):
+    stub = StubFetcher(HISTORY)
+    monkeypatch.setattr(fpl_source, "fpl_fetcher", lambda conn: stub)
+    assert fpl_source.ingest_entry(conn, 1)["auto_subs"] == 0
+    # GW2 finishes; FPL now lists a sub in its picks response.
+    stub_picks = picks
+    monkeypatch.setattr(stub, "get_json", lambda url, params=None, *, label, archive=True: (
+        HISTORY if url.endswith("/history/") else
+        {**stub_picks(2), "automatic_subs": [{"element_in": 99, "element_out": 10, "event": 2}]}))
+    assert fpl_source.ingest_entry(conn, 1)["auto_subs"] == 2  # GW1 and GW2 re-fetched
+    assert [tuple(r) for r in conn.execute(
+        "SELECT gameweek, element_out, element_in, opta_out FROM entry_auto_subs"
+        " ORDER BY gameweek")] == [(1, 10, 99, "p10"), (2, 10, 99, "p10")]
+
+
+def test_reparse_uses_the_newest_archived_response(conn, tmp_path, monkeypatch):
+    import gzip
+    import json
+
+    monkeypatch.setattr(fpl_source, "PROJECT_ROOT", tmp_path)
+
+    def archive(name, body, fetched_at, gw=1):
+        with gzip.open(tmp_path / name, "wt") as fh:
+            json.dump(body, fh)
+        conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
+                     " VALUES (?, 'fpl', ?, 200, ?)",
+                     (f"https://x/api/entry/1/event/{gw}/picks/", fetched_at, name))
+
+    # At the deadline: no subs yet. After the gameweek: one sub. Newest wins.
+    archive("a.json.gz", picks(1), "2026-08-15T10:00:00+00:00")
+    archive("b.json.gz", SUBBED, "2026-08-19T10:00:00+00:00")
+    conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
+                 " VALUES ('https://x/api/entry/1/event/2/picks/', 'fpl', 'z', 200, 'gone.json.gz')")
+    r = fpl_source.reparse_entry(conn, 1)
+    assert r == {"gameweeks": [1, 2], "auto_subs": 1, "missing_files": 1}
+    assert conn.execute("SELECT COUNT(*) FROM entry_picks").fetchone()[0] == 3
+    assert [tuple(r) for r in conn.execute("SELECT element_in FROM entry_auto_subs")] == [(99,)]

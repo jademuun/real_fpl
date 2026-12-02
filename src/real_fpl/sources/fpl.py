@@ -14,12 +14,14 @@ Four endpoints matter:
 
 from __future__ import annotations
 
+import gzip
+import json
 import logging
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from ..config import load_config
+from ..config import PROJECT_ROOT, load_config
 from ..db import append, upsert
 from ..http import fpl_fetcher
 from ..transform import entry, matches, players
@@ -134,11 +136,15 @@ def ingest_player_histories(
 
 def ingest_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
     """One manager's team: gameweek history, plus picks for each gameweek not
-    yet stored. 1 request + 1 per new gameweek (about 2 a day once caught up).
+    yet stored. 1 request + 1 per new gameweek (about 3 a run once caught up).
 
-    Picks are only public once a gameweek's deadline has passed, and don't
-    change after it, so a stored gameweek isn't fetched again -- except the
-    latest one, re-fetched each run as a cheap guard against a partial store.
+    Picks are only public once a gameweek's deadline has passed, and the 15
+    players don't change after it, so a stored gameweek isn't fetched again --
+    except the latest two, re-fetched each run. The reason is automatic subs:
+    FPL fills them in only once a gameweek has *finished*, days after its
+    picks first appear. The latest gameweek is usually still being played; the
+    one before it may have finished only since the last run (a midweek
+    turnaround can put the next deadline hours after the last match).
     Runs after ingest_snapshot, so season_players already maps this season's
     element ids to opta_code.
     """
@@ -152,17 +158,62 @@ def ingest_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
         "SELECT DISTINCT gameweek FROM entry_picks WHERE season=? AND entry_id=?",
         (season, entry_id))}
     gws = sorted(r["gameweek"] for r in gw_rows)
-    todo = [gw for gw in gws if gw not in have] + ([gws[-1]] if gws and gws[-1] in have else [])
+    todo = sorted({gw for gw in gws if gw not in have} | set(gws[-2:]))
 
-    mapping = {r[0]: r[1] for r in conn.execute(
-        "SELECT fpl_element_id, opta_code FROM season_players WHERE season=?", (season,))}
-    n_picks = unmapped = 0
+    mapping = _element_mapping(conn, season)
+    n_picks = n_subs = unmapped = 0
     for gw in todo:
         picks = fetcher.get_json(_url("entry_picks", entry_id=entry_id, gw=gw), label="entry-picks")
-        rows = entry.entry_picks_rows(picks, season, entry_id, gw, mapping)
-        unmapped += sum(r["opta_code"] is None for r in rows)
-        n_picks += upsert(conn, "entry_picks", rows, key=("season", "entry_id", "gameweek", "slot"))
+        p, s, u = _store_picks(conn, picks, season, entry_id, gw, mapping)
+        n_picks, n_subs, unmapped = n_picks + p, n_subs + s, unmapped + u
     if unmapped:
         log.warning("entry %s: %d picks had no opta_code mapping (stored with NULL)", entry_id, unmapped)
     return {"gameweeks": len(gw_rows), "picks_fetched_for": todo, "picks": n_picks,
-            "unmapped": unmapped}
+            "auto_subs": n_subs, "unmapped": unmapped}
+
+
+def _element_mapping(conn: sqlite3.Connection, season: str) -> dict[int, str]:
+    return {r[0]: r[1] for r in conn.execute(
+        "SELECT fpl_element_id, opta_code FROM season_players WHERE season=?", (season,))}
+
+
+def _store_picks(conn, picks, season, entry_id, gw, mapping) -> tuple[int, int, int]:
+    """Upsert one picks response: the 15 picks and any automatic subs."""
+    rows = entry.entry_picks_rows(picks, season, entry_id, gw, mapping)
+    subs = entry.entry_auto_subs_rows(picks, season, entry_id, gw, mapping)
+    n = upsert(conn, "entry_picks", rows, key=("season", "entry_id", "gameweek", "slot"))
+    upsert(conn, "entry_auto_subs", subs, key=("season", "entry_id", "gameweek", "element_out"))
+    return n, len(subs), sum(r["opta_code"] is None for r in rows)
+
+
+def reparse_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
+    """Re-store every gameweek's picks from the raw archive, no network.
+
+    The raw-first rule (invariant 2) paying off: auto subs were added after
+    the first fetches, but the archived responses always contained them. For
+    each gameweek the *newest* archived response wins, since an older one may
+    predate the end of the gameweek (no subs yet). Safe to re-run: upserts.
+    """
+    season = load_config()["current_season"]
+    mapping = _element_mapping(conn, season)
+    fetches = conn.execute(
+        "SELECT url, path FROM raw_fetches WHERE url LIKE ? AND http_status = 200 "
+        "ORDER BY fetched_at",
+        (f"%/entry/{entry_id}/event/%/picks/%",),
+    ).fetchall()
+    newest: dict[int, str] = {}
+    for url, path in fetches:
+        # .../entry/{id}/event/{gw}/picks/ -> gw
+        gw = int(url.rstrip("/").split("/")[-2])
+        newest[gw] = path            # ordered by time, so the last one wins
+    n_subs = missing = 0
+    for gw, path in sorted(newest.items()):
+        full = PROJECT_ROOT / path
+        if not full.exists():
+            missing += 1
+            continue
+        with gzip.open(full, "rb") as fh:
+            picks = json.load(fh)
+        n_subs += _store_picks(conn, picks, season, entry_id, gw, mapping)[1]
+    conn.commit()
+    return {"gameweeks": sorted(newest), "auto_subs": n_subs, "missing_files": missing}

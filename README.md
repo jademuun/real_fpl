@@ -65,6 +65,7 @@ uv run real-fpl init-db                    # create the schema
 uv run real-fpl fetch-fpl --snapshot       # one request: price + injury state now
 uv run real-fpl fetch-fpl --all            # + fixtures + every player's match history (~6 min)
 uv run real-fpl fetch-historical           # one-off: 2024-25, 2025-26 from the FPL mirror
+uv run real-fpl reparse-entry              # server: re-store My team picks + auto subs from data/raw
 uv run real-fpl export                     # CSV / Parquet out
 uv run real-fpl status                     # row counts and last-fetch times
 uv run real-fpl serve                      # web UI at http://localhost:8000

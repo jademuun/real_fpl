@@ -181,7 +181,7 @@ table.preview { opacity: 0.75; }
 .pick:hover .pick-name { background: var(--accent); }
 .pick-shirt { position: relative; }
 .kit-big { width: 52px; height: 52px; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .35)); }
-.armband, .pick-flag {
+.armband, .pick-flag, .pick-sub {
   position: absolute; top: -2px; width: 18px; height: 18px; border-radius: 50%;
   display: grid; place-items: center; font-size: 0.65rem; font-weight: 800;
 }
@@ -189,6 +189,9 @@ table.preview { opacity: 0.75; }
 .armband.vice { background: #555; }
 .pick-flag { left: -6px; border: 1.5px solid #fff; color: #fff; }
 .pick-flag.warn { background: #d97706; } .pick-flag.bad { background: #dc2626; }
+/* Auto subs sit at the shirt's bottom corners, clear of the armband and flag. */
+.pick-sub { top: auto; bottom: -2px; right: -6px; border: 1.5px solid #fff; color: #fff; font-size: 0.75rem; }
+.pick-sub.in { background: #15803d; } .pick-sub.out { background: #b91c1c; }
 .pick-name {
   margin-top: 0.15rem; padding: 0.1rem 0.35rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; background: rgb(0 0 0 / .65); border-radius: 4px 4px 0 0; font-size: 0.78rem; font-weight: 600;

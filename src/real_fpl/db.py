@@ -198,6 +198,23 @@ CREATE TABLE IF NOT EXISTS entry_picks (
     PRIMARY KEY (season, entry_id, gameweek, slot)
 );
 
+-- FPL's automatic substitutions: a starter who didn't play, replaced by the
+-- first eligible bench player. FPL decides them only when the gameweek has
+-- finished, so the same picks response has an empty list mid-gameweek and the
+-- subs later; the latest gameweeks are re-fetched to catch them (ingest_entry).
+-- Its own table, not columns on entry_picks, because it's one row per *pair*
+-- (who off, who on), exactly as FPL serves it.
+CREATE TABLE IF NOT EXISTS entry_auto_subs (
+    season       TEXT    NOT NULL,
+    entry_id     INTEGER NOT NULL,
+    gameweek     INTEGER NOT NULL,
+    element_out  INTEGER NOT NULL,  -- the starter who didn't play
+    element_in   INTEGER NOT NULL,  -- the bench player who came in
+    opta_out     TEXT,              -- NULL if unmapped, as in entry_picks
+    opta_in      TEXT,
+    PRIMARY KEY (season, entry_id, gameweek, element_out)
+);
+
 -- APPEND ONLY. Never UPDATE a row in this table; see module docstring.
 CREATE TABLE IF NOT EXISTS player_snapshots (
     snapshot_ts     TEXT    NOT NULL,
@@ -254,7 +271,7 @@ END;
 
 # Tables whose contents are derived and can be rebuilt from data/raw/.
 FACT_TABLES = ("teams", "players", "season_players", "fixtures", "player_gw", "player_season",
-               "entry_gw", "entry_picks")
+               "entry_gw", "entry_picks", "entry_auto_subs")
 ALL_TABLES = FACT_TABLES + ("player_snapshots", "raw_fetches")
 
 

@@ -537,10 +537,23 @@ def my_team(
         # predictions_gw may not exist (yet, or mid-rebuild); naming it in the
         # SQL would fail the whole query, so leave it out entirely.
         pred_cols = "NULL AS pred_next, NULL AS pred_3gw"
+    if _has_table(conn, "entry_auto_subs"):
+        # Joined on the element id, not opta_code: within one season and
+        # gameweek it's stable, and it's never NULL (opta_code can be).
+        sub_cols = """
+                   EXISTS (SELECT 1 FROM entry_auto_subs a
+                            WHERE a.season = :season AND a.entry_id = :entry AND a.gameweek = :gw
+                              AND a.element_in = ep.fpl_element_id)  AS sub_in,
+                   EXISTS (SELECT 1 FROM entry_auto_subs a
+                            WHERE a.season = :season AND a.entry_id = :entry AND a.gameweek = :gw
+                              AND a.element_out = ep.fpl_element_id) AS sub_out,"""
+    else:
+        # Older databases (before auto subs were stored): nobody was subbed.
+        sub_cols = "0 AS sub_in, 0 AS sub_out,"
     picks = _rows(
         conn.execute(
             f"""
-            SELECT ep.slot, ep.multiplier, ep.is_captain, ep.is_vice_captain,
+            SELECT ep.slot, ep.multiplier, ep.is_captain, ep.is_vice_captain,{sub_cols}
                    ep.opta_code, ep.fpl_element_id,
                    -- LEFT JOIN + fallback: if the server couldn't map FPL's
                    -- element id to an opta_code (a brand-new signing), the
