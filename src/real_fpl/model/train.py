@@ -7,8 +7,8 @@ The sequence, and why each step uses the seasons it does:
      finished matches). Looked at once: it's the honest estimate of how the
      model does on a season it has never seen.
   3. Refit on everything with a known answer -> predict the live deadline and
-     write to `predictions`, baselines first and trees last, so the trees are
-     the newest model_version (the UI shows the newest).
+     write to `predictions`, baselines first and the flag-adjusted trees last,
+     so they are the newest model_version (the UI shows the newest).
 """
 
 from __future__ import annotations
@@ -23,10 +23,15 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 
 from ..config import load_config
 from ..features.model_rows import FEATURES
+from . import availability
 from .evaluate import SPLIT, report
 from .predictions import write_predictions
 
 TREES_VERSION = "trees_v1"
+# The trees with FPL's injury flag applied on top (availability.py). Written
+# last, so it's the newest model_version and the one the UI shows; trees_v1
+# stays alongside for comparison.
+AVAIL_VERSION = "trees_v1_avail"
 
 # A deliberately small grid: two losses (the decision from LEARNING §23) and
 # two sizes. Bigger searches come once the first version is understood.
@@ -49,7 +54,13 @@ def load(conn: sqlite3.Connection) -> pd.DataFrame:
     df = pd.read_sql("SELECT * FROM model_rows", conn)
     # Trees treat a category as a set of labels, not a number (DEF isn't "2").
     df["position"] = df["position"].astype("category")
-    return df
+    # chance_next rides along for the injury rule; it's not in FEATURES, so no
+    # model trains on it.
+    return availability.attach(df, conn)
+
+
+def with_flag(df: pd.DataFrame, p: pd.Series) -> pd.Series:
+    return p * availability.factor(df["chance_next"], df["horizon"], df["flag_status"])
 
 
 def baselines(df: pd.DataFrame) -> dict[str, pd.Series]:
@@ -106,8 +117,12 @@ def run(conn: sqlite3.Connection, write: bool = True) -> Result:
     chosen = GRID[tree_names.index(all_rows.loc[tree_names, "rmse"].idxmin())]
 
     # 2. test once
+    # The injury rule needs no tuning, and the training seasons have no
+    # snapshots anyway, so it's first scored here, on the test season.
     model = fit(pd.concat([train, val]), chosen)
-    test_preds = {**baselines(test), TREES_VERSION: predict(model, test)}
+    trees_test = predict(model, test)
+    test_preds = {**baselines(test), TREES_VERSION: trees_test,
+                  AVAIL_VERSION: with_flag(test, trees_test)}
     test_report = report(test, test_preds)
 
     # 3. refit on every known answer, predict the live deadline
@@ -116,8 +131,10 @@ def run(conn: sqlite3.Connection, write: bool = True) -> Result:
         season = load_config()["current_season"]
         live = df[(df.season == season) & (df.decision_gw == df[df.season == season].decision_gw.max())]
         final = fit(known, chosen)
-        outputs = {**baselines(live), TREES_VERSION: predict(final, live)}
-        for version, p in outputs.items():  # trees last -> newest created_at
+        trees_live = predict(final, live)
+        outputs = {**baselines(live), TREES_VERSION: trees_live,
+                   AVAIL_VERSION: with_flag(live, trees_live)}
+        for version, p in outputs.items():  # adjusted trees last -> newest created_at
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
             rows = zip(live.season, live.opta_code, live.decision_gw, live.fpl_fixture_id,
                        live.gameweek, live.horizon, p.astype(float))

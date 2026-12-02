@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from real_fpl import db
+from real_fpl.model import availability
 from real_fpl.model.evaluate import groups, metrics, poisson_deviance
 from real_fpl.model.predictions import write_predictions
 
@@ -79,3 +80,43 @@ def test_report_groups_use_only_features():
                        "points": [6, 0], "actual_minutes": [90, 0]})
     for mask in groups(df.drop(columns=["points", "actual_minutes"])).values():
         assert len(mask) == 2
+
+
+# --- FPL's injury flag (model/availability.py) ---------------------------------
+
+def snap(conn, ts, gw, chance, code="p1"):
+    db.append(conn, "player_snapshots", [{
+        "snapshot_ts": ts, "season": S, "gameweek": gw, "opta_code": code,
+        "chance_of_playing_next_round": chance}])
+
+
+def test_flag_comes_from_the_newest_snapshot_before_the_deadline(conn):
+    """A snapshot's gameweek is FPL's *current* one, which moves on at each
+    deadline. So GW5's deadline may use gameweek-4 snapshots only: a gameweek-5
+    snapshot was taken after the deadline, and using it would leak the future."""
+    snap(conn, "2099-01-01T08:00:00Z", 4, 25)    # older, before the deadline
+    snap(conn, "2099-01-02T08:00:00Z", 4, 75)    # newest before the deadline: this one
+    snap(conn, "2099-01-03T08:00:00Z", 5, 0)     # after the GW5 deadline: never for t=5
+    c = availability.chances(conn).set_index("decision_gw")["chance_next"]
+    assert c[5] == 75
+    assert c[6] == 0     # the gameweek-5 snapshot is the one for the *next* deadline
+
+
+def test_the_newest_snapshot_counts_even_if_the_player_is_missing_from_it(conn):
+    """The latest snapshot is chosen per deadline, not per player: a player
+    absent from it (e.g. left FPL) must not fall back to an older, stale flag."""
+    snap(conn, "2099-01-01T08:00:00Z", 4, 0, code="p1")
+    snap(conn, "2099-01-02T08:00:00Z", 4, None, code="p2")
+    c = availability.chances(conn)
+    assert set(c.opta_code) == {"p2"}
+
+
+def test_flag_factor():
+    chance = pd.Series([0, 75, None, 0, 0, None])
+    horizon = pd.Series([0, 0, 0, 1, 2, 2])
+    status = pd.Series(["i", "d", "a", "i", "u", None])
+    f = list(availability.factor(chance, horizon, status))
+    assert f[:3] == [0.0, 0.75, 1.0]   # next match: scaled; NULL = no concern, not 0%
+    assert f[3] == 1.0                 # injured, a week out: may be back, left alone
+    assert f[4] == 0.0                 # unavailable (left the club): every horizon
+    assert f[5] == 1.0                 # no snapshot for this deadline: unchanged

@@ -52,7 +52,7 @@ def metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
 def groups(df: pd.DataFrame) -> dict[str, pd.Series]:
     """Row masks for the report. All defined from features (the past), never
     from the outcome -- grouping by "did he play?" would itself be a leak."""
-    return {
+    out = {
         "all": pd.Series(True, index=df.index),
         "regulars (60+ min, last 4)": df["minutes_l4"] >= 60,
         "next match only (h=0)": df["horizon"] == 0,
@@ -61,6 +61,12 @@ def groups(df: pd.DataFrame) -> dict[str, pd.Series]:
         "MID": df["position"] == "MID",
         "FWD": df["position"] == "FWD",
     }
+    # FPL's injury flag, as of the snapshot before the deadline (availability.py),
+    # so it's known in advance like the groups above. The injury rule only
+    # changes these rows, so this is where it wins or loses.
+    if "chance_next" in df:
+        out["flagged by FPL (chance < 100)"] = df["chance_next"] < 100
+    return out
 
 
 def report(df: pd.DataFrame, preds: dict[str, pd.Series]) -> pd.DataFrame:
