@@ -36,6 +36,7 @@ uv run real-fpl fetch-fpl --all          # + fixtures + 656 player histories (~6
 uv run real-fpl fetch-historical         # one-off: closed seasons from the mirror
 uv run real-fpl build-features           # rebuild derived Phase 2 tables (~7 s)
 uv run real-fpl train                    # evaluate, then write live predictions (~35 s)
+scripts/refresh-predict.sh               # laptop: pull-db + build-features + train (~1 min)
 uv run real-fpl status
 uv run pytest
 ```
