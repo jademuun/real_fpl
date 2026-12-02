@@ -15,6 +15,8 @@
     {% if p.is_captain %}<span class="armband" title="Captain">{{ "TC" if p.multiplier == 3 else "C" }}</span>
     {% elif p.is_vice_captain %}<span class="armband vice" title="Vice-captain">V</span>{% endif %}
     {% if p.status and p.status != "a" %}<span class="pick-flag {{ tone }}" title="{{ label }}">!</span>{% endif %}
+    {% if p.sub_in %}<span class="pick-sub in" title="Came on as an automatic sub">↑</span>
+    {% elif p.sub_out %}<span class="pick-sub out" title="Didn't play: automatically subbed off">↓</span>{% endif %}
   </span>
   <span class="pick-name">{{ p.web_name }}</span>
   <span class="pick-stats">
@@ -84,7 +86,9 @@
     <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
       <td>{% if p.opta_code %}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }} <span class="muted small" title="FPL element id; not yet matched to a player">(unmatched)</span>{% endif %}
         {% if p.is_captain %}<span class="tag">C</span>{% elif p.is_vice_captain %}<span class="tag">V</span>{% endif %}
-        {% if p.slot > 11 %}<span class="muted small">bench</span>{% endif %}</td>
+        {% if p.slot > 11 %}<span class="muted small">bench</span>{% endif %}
+        {% if p.sub_in %}<span class="badge ok" title="Came on as an automatic sub: his points counted">subbed on</span>
+        {% elif p.sub_out %}<span class="badge warn" title="Didn't play, so FPL brought on a bench player">subbed off</span>{% endif %}</td>
       <td>{{ team(p.team) }}</td>
       <td>{{ p.position or "" }}</td>
       <td class="num">{{ "%.1f"|format(p.price) if p.price is not none else "" }}</td>

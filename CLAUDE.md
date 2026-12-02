@@ -37,6 +37,7 @@ uv run real-fpl fetch-historical         # one-off: closed seasons from the mirr
 uv run real-fpl build-features           # rebuild derived Phase 2 tables (~7 s)
 uv run real-fpl train                    # evaluate, then write live predictions (~35 s)
 scripts/refresh-predict.sh               # laptop: pull-db + build-features + train (~1 min)
+uv run real-fpl reparse-entry            # server only: entry picks + auto subs from the raw archive
 uv run real-fpl status
 uv run pytest
 ```
@@ -207,6 +208,12 @@ No manager names are stored.
   XI, 12-15 = bench in order; `multiplier` 0 benched, 2 captain, 3 triple captain.
   **`opta_code` is NULL** if the element had no `season_players` row; `fpl_element_id` is
   always kept, so the pick still shows.
+- `entry_auto_subs (season, entry_id, gameweek, element_out, element_in, opta_out, opta_in)`,
+  PK (season, entry_id, gameweek, element_out): FPL's `automatic_subs` from the same picks
+  response. FPL fills it in only once the gameweek has finished, so a gameweek still being
+  played has no rows. The `opta_*` columns are NULL when unmapped, as in `entry_picks`; readers
+  join to `entry_picks` on `fpl_element_id` (same season and gameweek, so the id is stable).
+  Added 2026-12-02; older gameweeks are filled by `real-fpl reparse-entry` from the raw archive.
 - Settled facts once a deadline passes, so upserted. Picks are public only after a deadline:
   transfers made since the last deadline appear only after the next one.
 - Readers show the entry with the newest gameweek and need no id. Until the tables have rows:

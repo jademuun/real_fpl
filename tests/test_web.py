@@ -450,3 +450,32 @@ def test_team_page_has_verdicts(db_path):
     # Only Saka has 270+ minutes in the fixture, and he's the lone MID: he
     # gets a row of numbers, the rest are "too little to judge".
     assert "too little to judge" in r.text
+
+
+def test_auto_subs_marked_on_my_team(db_path):
+    _add_team(db_path)
+    c = sqlite3.connect(db_path)
+    c.row_factory = sqlite3.Row
+    assert all(not p["sub_in"] and not p["sub_out"]
+               for p in queries.my_team(c, SEASON, pred=None)["picks"])
+    # Raya (element 33) didn't play; Salah (22) came off the bench.
+    c.execute("INSERT INTO entry_auto_subs VALUES (?, 1, 2, 33, 22, 'p3', 'p2')", (SEASON,))
+    c.commit()
+    by_name = {p["web_name"]: p for p in queries.my_team(c, SEASON, pred=None)["picks"]}
+    assert by_name["Raya"]["sub_out"] and by_name["Salah"]["sub_in"]
+    assert not by_name["Saka"]["sub_in"] and not by_name["Saka"]["sub_out"]
+    c.close()
+    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    assert "subbed on" in r.text and "subbed off" in r.text
+
+
+def test_my_team_works_without_auto_subs_table(db_path):
+    # A database from before the table existed (e.g. a laptop copy pulled
+    # before the server ran the new code) must still render the team.
+    _add_team(db_path)
+    c = sqlite3.connect(db_path)
+    c.execute("DROP TABLE entry_auto_subs")
+    c.commit()
+    c.close()
+    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    assert r.status_code == 200 and "subbed" not in r.text
