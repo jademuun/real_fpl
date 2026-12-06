@@ -479,3 +479,17 @@ def test_my_team_works_without_auto_subs_table(db_path):
     c.close()
     r = TestClient(create_app(db_path, season=SEASON)).get("/team")
     assert r.status_code == 200 and "subbed" not in r.text
+
+
+def test_player_photos_come_from_config_with_a_fallback(client):
+    from real_fpl.web.app import PHOTO_URLS, _photo_urls
+
+    assert _photo_urls(None) == []
+    urls = _photo_urls("p223094")
+    assert len(urls) == len(PHOTO_URLS) >= 2
+    # The "p" is stripped once; templates that want it put it back in the URL.
+    assert all("223094" in u and "pp223094" not in u for u in urls)
+    r = client.get("/player/p1")
+    # First URL in src, the rest queued for the onerror fallback.
+    assert f'src="{_photo_urls("p1")[0]}"' in r.text and "data-next=" in r.text
+    assert 'class="photo avatar"' in client.get("/players").text

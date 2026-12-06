@@ -6,3 +6,19 @@
 {% macro team(short) -%}
 <span class="team"><svg class="kit" aria-hidden="true"><use href="#{{ kit_id(short) }}"/></svg><span class="team-code">{{ short or "?" }}</span></span>
 {%- endmacro %}
+
+
+{#- A player's photo, loaded by the browser from the Premier League's image
+    server (config/sources.yaml, `photos`). If the first URL fails it tries the
+    next; if all fail it removes itself, so a player without a photo just shows
+    no picture rather than a broken-image icon. loading="lazy": a 600-row table
+    only downloads the photos scrolled into view. alt="" because the name is
+    always written next to it; a screen reader would only repeat it. #}
+{% macro photo(code, cls="") -%}
+{%- set urls = photo_urls(code) -%}
+{%- if urls -%}
+<img class="photo {{ cls }}" src="{{ urls[0] }}" alt="" loading="lazy"
+     data-next="{{ urls[1:]|join(' ') }}"
+     onerror="const n=this.dataset.next.split(' ').filter(Boolean);if(n.length){this.dataset.next=n.slice(1).join(' ');this.src=n[0]}else{this.remove()}">
+{%- endif -%}
+{%- endmacro %}

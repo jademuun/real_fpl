@@ -55,6 +55,20 @@ def _status(code: str | None) -> tuple[str, str]:
 templates.env.globals["status"] = _status
 templates.env.globals["team_style"] = team_style
 templates.env.globals["kit_id"] = kit_id
+
+
+# Read once at import, not per photo: a players page renders hundreds.
+PHOTO_URLS: list[str] = load_config().get("photos", [])
+
+
+def _photo_urls(opta_code: str | None) -> list[str]:
+    if not opta_code:
+        return []
+    code = opta_code.removeprefix("p")
+    return [u.format(code=code) for u in PHOTO_URLS]
+
+
+templates.env.globals["photo_urls"] = _photo_urls
 # Built once at import: the shirts never change while the server runs.
 templates.env.globals["kit_sprite"] = kit_sprite()
 

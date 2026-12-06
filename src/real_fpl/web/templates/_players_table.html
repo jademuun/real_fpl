@@ -1,4 +1,4 @@
-{% from "_macros.html" import team %}
+{% from "_macros.html" import team, photo %}
 {#- The table on its own. players.html includes it for a full page; the route
     returns it alone when htmx asks, so a filter change re-renders only this. #}
 {% macro th(col, label, cls="") -%}
@@ -37,7 +37,7 @@
       {% for p in players %}
       {% set label, tone = status(p.status) %}
       <tr>
-        <td><a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a></td>
+        <td>{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a></td>
         <td>{% if p.team %}{{ team(p.team) }}{% endif %}</td>
         <td>{{ p.position or "" }}</td>
         <td class="num">{{ "%.1f"|format(p.price) if p.price is not none else "" }}</td>

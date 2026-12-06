@@ -231,3 +231,19 @@ tr.muted-row td { color: var(--muted); }
 .ranked-value.pos { color: var(--ok); } .ranked-value.neg { color: var(--bad); }
 table.data .pos { color: var(--ok); } table.data .neg { color: var(--bad); }
 table.data td .badge { margin-right: 0.2rem; }
+
+/* --- Player photos ----------------------------------------------------------
+   The PL's photos are 110x140 head-and-shoulders cut-outs on a transparent
+   background. Small ones are cropped to a circle around the face
+   (object-position: top); the big one sits on the player page's club banner. */
+.photo { flex: none; }
+.photo.avatar {
+  display: inline-block; vertical-align: middle; margin-right: 0.45rem;
+  width: 28px; height: 28px; border-radius: 50%; object-fit: cover; object-position: 50% 0;
+  background: var(--line);
+}
+.ranked .photo.avatar { margin-right: 0; }  /* the list's flex gap already spaces it */
+.player-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem;
+  padding-bottom: 0; overflow: hidden; }
+.player-hero > div { padding-bottom: 1.25rem; }
+.photo.hero-photo { display: block; height: 140px; width: auto; margin: -0.5rem 0 0; }

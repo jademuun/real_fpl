@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team %}
+{% from "_macros.html" import team, photo %}
 {% block title %}My team{% endblock %}
 
 {#- One player on the pitch: a big shirt, the name, and two numbers. #}
@@ -84,7 +84,7 @@
   {% for p in squad.picks %}
     {% set label, tone = status(p.status) %}
     <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
-      <td>{% if p.opta_code %}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }} <span class="muted small" title="FPL element id; not yet matched to a player">(unmatched)</span>{% endif %}
+      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }} <span class="muted small" title="FPL element id; not yet matched to a player">(unmatched)</span>{% endif %}
         {% if p.is_captain %}<span class="tag">C</span>{% elif p.is_vice_captain %}<span class="tag">V</span>{% endif %}
         {% if p.slot > 11 %}<span class="muted small">bench</span>{% endif %}
         {% if p.sub_in %}<span class="badge ok" title="Came on as an automatic sub: his points counted">subbed on</span>
@@ -122,7 +122,7 @@ your squad is highlighted on the charts.</p>
   <tbody>
   {% for p in squad.picks %}{% set v = verdicts.get(p.opta_code) %}
     <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
-      <td>{% if p.opta_code %}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }}{% endif %}</td>
+      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }}{% endif %}</td>
       <td>{{ p.position or "" }}</td>
       {% if v %}
       <td class="num">{% if v.value %}{{ v.value.y|int }} <span class="muted small">vs {{ v.value.expected }}</span>{% endif %}</td>

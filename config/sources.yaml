@@ -23,6 +23,16 @@ fpl:
     entry_history: "/entry/{entry_id}/history/"
     entry_picks: "/entry/{entry_id}/event/{gw}/picks/"
 
+# Player photos, for display only. The *browser* loads them straight from the
+# Premier League's image server, exactly as the FPL site does; nothing here
+# fetches, archives or stores them, so they're not a data source. {code} is
+# opta_code without its "p" (invariant 1: the same id everywhere). Tried in
+# order, because neither path has every player (checked 2026-12-06 on 25
+# random 2026-27 players: 23/25 and 15/25); if both fail the photo is hidden.
+photos:
+  - "https://resources.premierleague.com/premierleague25/photos/players/110x140/{code}.png"
+  - "https://resources.premierleague.com/premierleague/photos/players/110x140/p{code}.png"
+
 pl_official:
   base_url: "https://footballapi.pulselive.com/football"
   # A 403-without-this-header was observed once (2026-09-11). Re-checked live

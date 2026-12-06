@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team %}
+{% from "_macros.html" import team, photo %}
 {% block title %}{{ p.web_name }}{% endblock %}
 {% block head %}<script src="/static/chart.umd.min.js" defer></script>{% endblock %}
 {% block content %}
@@ -7,8 +7,11 @@
 <p><a href="/players">← Players</a></p>
 {#- A banner in the club's colours: the same CSS variables as the small chips. #}
 <div class="player-hero" style="{{ team_style(p.team_short) }}">
-  <h1>{{ p.first_name }} {{ p.second_name }}</h1>
-  <span>{{ p.team or "" }}{% if p.position %} · {{ p.position }}{% endif %}</span>
+  <div>
+    <h1>{{ p.first_name }} {{ p.second_name }}</h1>
+    <span>{{ p.team or "" }}{% if p.position %} · {{ p.position }}{% endif %}</span>
+  </div>
+  {{ photo(p.opta_code, "hero-photo") }}
 </div>
 <dl class="facts">
   <div><dt>Team</dt><dd>{{ p.team or "—" }}</dd></div>
