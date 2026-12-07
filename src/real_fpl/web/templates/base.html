@@ -11,10 +11,10 @@
   <title>{% block title %}Real FPL{% endblock %} · Real FPL</title>
   {#- An inline SVG favicon: no image file to keep, and it scales to any size. #}
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚽</text></svg>">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="{{ static('style.css') }}">
   {#- htmx and Chart.js are vendored into static/ rather than loaded from a CDN,
       so the site works offline and never changes underneath us. #}
-  <script src="/static/htmx.min.js" defer></script>
+  <script src="{{ static('htmx.min.js') }}" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>

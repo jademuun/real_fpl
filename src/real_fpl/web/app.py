@@ -75,6 +75,24 @@ def _photo_urls(opta_code: str | None) -> list[str]:
 
 
 templates.env.globals["photo_urls"] = _photo_urls
+
+
+def _static(name: str) -> str:
+    """/static/<name>?v=<last modified time>.
+
+    Browsers cache CSS and JS, so after a change the page can keep the old
+    look until a hard refresh. A version in the URL that changes whenever the
+    file does makes the browser see a new address and fetch it fresh. Read per
+    request (a stat call, microseconds), so --reload development picks it up.
+    """
+    try:
+        v = int((HERE / "static" / name).stat().st_mtime)
+    except OSError:
+        return f"/static/{name}"
+    return f"/static/{name}?v={v}"
+
+
+templates.env.globals["static"] = _static
 # Built once at import: the shirts never change while the server runs.
 templates.env.globals["kit_sprite"] = kit_sprite()
 

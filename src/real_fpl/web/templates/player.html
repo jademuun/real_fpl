@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import team, photo %}
 {% block title %}{{ p.web_name }}{% endblock %}
-{% block head %}<script src="/static/chart.umd.min.js" defer></script>{% endblock %}
+{% block head %}<script src="{{ static('chart.umd.min.js') }}" defer></script>{% endblock %}
 {% block content %}
 {% set label, tone = status(p.status) %}
 <p><a href="/players">← Players</a></p>
