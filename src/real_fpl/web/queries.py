@@ -789,6 +789,13 @@ def stat_seasons(conn: sqlite3.Connection) -> list[str]:
         "SELECT DISTINCT season FROM player_gw ORDER BY season DESC").fetchall()]
 
 
+# How many of a club's latest matches decide whether a player "plays now".
+# 5: long enough that one rest day doesn't define him, short enough that a
+# month out injured is forgotten once he's back; and the same 5 as the
+# fixtures shown ahead.
+RECENT_MATCHES = 5
+
+
 def season_totals(
     conn: sqlite3.Connection, season: str, pos: str | None = None
 ) -> list[dict[str, Any]]:
@@ -802,8 +809,23 @@ def season_totals(
     Price is the one at his latest match that season (player_gw.value), so a
     past season shows end-of-season prices and every season is measured the
     same way.
+
+    `recent_minutes` / `recent_available`: the same over his club's last
+    RECENT_MATCHES matches, because "does he play *now*?" is what a transfer
+    depends on (a player back from injury and starting every week shouldn't
+    look like a part-timer because of the matches he missed in September).
+    A match is left out of `recent_available` when he didn't play AND the
+    last snapshot in the 3 days before kickoff had him flagged out (injured,
+    suspended, unavailable, not in squad): missing a match injured isn't
+    rotation. Where there's no such snapshot (early this season, every past
+    season) the match counts as normal; this gets more accurate as the
+    4-hourly snapshots accumulate.
+
+    `status` / `news` / `chance`: his state in the season's latest snapshot,
+    so lists can leave out (and say so) players who are out right now. NULL
+    for past seasons, which have no snapshots.
     """
-    params: dict[str, Any] = {"season": season}
+    params: dict[str, Any] = {"season": season, "recent": RECENT_MATCHES}
     pos_filter = ""
     if pos in POSITIONS:
         pos_filter = "WHERE COALESCE(sp.position, p.position) = :pos"
@@ -823,6 +845,36 @@ def season_totals(
                 FROM player_gw WHERE season = :season
                 GROUP BY opta_code
             ),
+            recent AS (
+                SELECT g.opta_code, g.minutes,
+                       ROW_NUMBER() OVER (PARTITION BY g.opta_code
+                                          ORDER BY g.kickoff_utc DESC) AS rn,
+                       (SELECT s.status FROM player_snapshots s
+                         WHERE s.opta_code = g.opta_code
+                           AND s.snapshot_ts < g.kickoff_utc
+                           -- Same text format up to the seconds, so the string
+                           -- comparison is a time comparison; a flag older
+                           -- than 3 days says nothing about this match.
+                           AND s.snapshot_ts >= strftime('%Y-%m-%dT%H:%M:%S', g.kickoff_utc, '-3 days')
+                         ORDER BY s.snapshot_ts DESC LIMIT 1) AS status_before
+                FROM player_gw g WHERE g.season = :season
+            ),
+            recent_agg AS (
+                SELECT opta_code,
+                       SUM(minutes) AS recent_minutes,
+                       90 * SUM(CASE WHEN minutes = 0 AND status_before IN ('i', 's', 'u', 'n')
+                                     THEN 0 ELSE 1 END) AS recent_available,
+                       SUM(CASE WHEN minutes = 0 AND status_before IN ('i', 's', 'u', 'n')
+                                THEN 1 ELSE 0 END) AS recent_flagged_out
+                FROM recent WHERE rn <= :recent
+                GROUP BY opta_code
+            ),
+            now_status AS (
+                SELECT opta_code, status, news, chance_of_playing_next_round AS chance
+                FROM player_snapshots
+                WHERE snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
+                                     WHERE season = :season)
+            ),
             last_price AS (
                 SELECT opta_code, value / 10.0 AS price,
                        ROW_NUMBER() OVER (PARTITION BY opta_code
@@ -830,11 +882,15 @@ def season_totals(
                 FROM player_gw WHERE season = :season
             )
             SELECT agg.*, lp.price, p.web_name,
+                   ra.recent_minutes, ra.recent_available, ra.recent_flagged_out,
+                   ns.status, ns.news, ns.chance,
                    COALESCE(sp.position, p.position) AS position,
                    t.short_name AS team
             FROM agg
             JOIN players p ON p.opta_code = agg.opta_code
             LEFT JOIN last_price lp ON lp.opta_code = agg.opta_code AND lp.rn = 1
+            LEFT JOIN recent_agg ra ON ra.opta_code = agg.opta_code
+            LEFT JOIN now_status ns ON ns.opta_code = agg.opta_code
             LEFT JOIN season_players sp ON sp.opta_code = agg.opta_code AND sp.season = :season
             LEFT JOIN teams t ON t.season = :season AND t.fpl_team_id = sp.fpl_team_id
             {pos_filter}

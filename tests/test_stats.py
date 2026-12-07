@@ -152,3 +152,18 @@ def test_above_line_by_team_keeps_positive_z_best_first():
     got = stats.above_line_by_team(pts, ["ARS", "CHE"])
     assert [p["name"] for p in got["ARS"]] == ["b", "a"]
     assert got["CHE"] == []          # a club with nobody above the line still gets its row
+
+
+def test_minutes_use_recent_share_and_leave_out_players_out_now():
+    rows = [_row(f"avg{i}", 6.0, 40) for i in range(6)]                       # 4 pts/90
+    back = _row("back", 6.0, 60, minutes=600, available=990)   # 61% of the season...
+    back.update(recent_minutes=450, recent_available=450)      # ...but every minute lately
+    hurt = _row("hurt", 6.0, 90, minutes=900, available=990)
+    hurt.update(status="i", news="Knee injury")
+    doubt = _row("doubt", 6.0, 80, minutes=900, available=990)
+    doubt.update(status="d", chance=75)
+    m = stats.analyse(rows + [back, hurt, doubt])["minutes"]
+    assert "back" in [p["name"] for p in m["nailed"]]          # judged on now, not September
+    assert [p["name"] for p in m["out_now"]] == ["hurt"]
+    assert "hurt" not in [p["name"] for p in m["nailed"] + m["part_timers"]]
+    assert "doubt" in [p["name"] for p in m["nailed"]]         # doubtful still listed

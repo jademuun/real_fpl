@@ -148,8 +148,9 @@
         ...byPosition(m.points, { pointRadius: ctx => {
           const p = ctx.raw; return p && p.price ? Math.max(3, (p.price - 3) * 1.1) : 4;
         } }),
-      ], "Share of available minutes played (%)", "Points per 90 minutes",
-      c => `${c.raw.name} (${c.raw.team}): ${c.raw.x.toFixed(0)}% of minutes, ${c.raw.y.toFixed(1)} pts/90, ${c.raw.starts} starts`);
+      ], `Share of minutes in his club's last ${m.recent_n} matches (%)`, "Points per 90 minutes (season)",
+      c => `${c.raw.name} (${c.raw.team}): ${c.raw.x.toFixed(0)}% of recent minutes (${(c.raw.season_share ?? 0).toFixed(0)}% this season), ${c.raw.y.toFixed(1)} pts/90`
+        + (c.raw.flagged_out ? `, ${c.raw.flagged_out} match(es) missed while flagged out` : ""));
     }
 
     // 3. xGI per 90 vs actual G+A per 90, with the y = x "as expected" line.

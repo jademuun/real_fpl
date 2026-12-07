@@ -7,6 +7,11 @@
 {% endblock %}
 
 
+{#- A doubtful player stays in the lists, but with FPL's chance of playing. #}
+{% macro doubt(p) -%}
+{%- if p.status == "d" %} <span class="badge warn" title="{{ p.news or '' }}">doubtful{% if p.chance is not none %} {{ p.chance }}%{% endif %}</span>{% endif -%}
+{%- endmacro %}
+
 {% block content %}
 <h1>Stats</h1>
 <form class="filters" method="get">
@@ -103,8 +108,10 @@
   <div class="stat-grid">
     <figure class="chart-card"><div class="chart-box"><canvas id="minutes-chart"></canvas></div></figure>
     <div class="explain">
-      <p><strong>Across:</strong> share of his club's minutes he actually played (90 per match he
-      could have played). <strong>Up:</strong> points per 90 minutes on the pitch.
+      <p><strong>Across:</strong> share of the minutes he could have played in his club's
+      <strong>last {{ recent_n }} matches</strong>: does he play <em>now</em>? Matches he missed
+      while flagged injured or suspended don't count against him. <strong>Up:</strong> points per
+      90 minutes on the pitch, over the whole season (5 matches are too few for a steady rate).
       <strong>Dot size:</strong> price.</p>
       <p>Minutes come first because a player only scores while he's on the pitch: 60+ minutes
       alone earns 2 points, and every other point needs him there. Read the chart in quarters:</p>
@@ -114,28 +121,40 @@
         bargain if he wins a regular place.</li>
         <li><strong>Bottom right:</strong> always plays, scores little. Safe filler.</li>
       </ul>
+      <p class="muted small">Injury flags come from the snapshots, which have been regular only
+      since late November. A match missed before that counts as not picked, so a player back from
+      an earlier injury can still look rotated: hover his dot for his season share too.</p>
       <p class="muted small">Dashed lines: 60% of minutes, and the median points per 90 ({{ "%.1f"|format(r.minutes.median_per90) if r.minutes.median_per90 is not none else "–" }}).</p>
     </div>
   </div>
   <div class="two-lists">
     <div><h3>Nailed and scoring: worth owning</h3>
-      <p class="muted small">Play {{ nailed }}%+ of their club's minutes and score above the median per 90.</p>
+      <p class="muted small">Played {{ nailed }}%+ of the minutes in their club's last {{ recent_n }}
+      matches, and score above the median per 90.</p>
       <ol class="ranked compact">{% for p in r.minutes.nailed %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">{{ "%.0f"|format(p.x) }}% of minutes</span>
+          <span class="muted small">{{ "%.0f"|format(p.x) }}% of recent minutes</span>{{ doubt(p) }}
           <strong class="ranked-value pos">{{ "%.1f"|format(p.y) }} /90</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
     <div><h3>Score well, but don't play enough: probably avoid</h3>
-      <p class="muted small">Under {{ part_time }}% of minutes. FPL pays nothing on the bench, so most of
-      these points per 90 never reach your team.</p>
+      <p class="muted small">Under {{ part_time }}% of the minutes in their club's last {{ recent_n }}
+      matches, while fit. FPL pays nothing on the bench, so most of these points per 90 never
+      reach your team.</p>
       <ol class="ranked compact">{% for p in r.minutes.part_timers %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">{{ "%.0f"|format(p.x) }}% of minutes · {{ p.starts }} starts</span>
+          <span class="muted small">{{ "%.0f"|format(p.x) }}% of recent minutes · {{ "%.0f"|format(p.season_share or 0) }}% this season</span>{{ doubt(p) }}
           <strong class="ranked-value neg">{{ "%.1f"|format(p.y) }} /90</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
   </div>
+  {% if r.minutes.out_now %}
+  <p class="small"><strong>Currently out</strong> <span class="muted">(left out of both lists:
+  score above the median, but can't play right now)</span>:
+  {% for p in r.minutes.out_now %}{% set label, tone = status(p.status) %}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+  <span class="badge {{ tone }}" title="{{ p.news or '' }}">{{ label }}</span>{{ ", " if not loop.last }}{% endfor %}
+  </p>
+  {% endif %}
 </section>
 
 {#- ---------------------------------------------------------------- 3 #}

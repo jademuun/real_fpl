@@ -152,6 +152,21 @@ PART_TIME = 60
 NAILED = 80
 
 
+# FPL statuses meaning "can't play": injured, suspended, unavailable (e.g.
+# on loan or left), not in the squad. Doubtful ("d") is NOT out: he often
+# plays, so he stays in the lists with his chance of playing shown.
+OUT = ("i", "s", "u", "n")
+
+
+def _recent(r: dict) -> tuple[int, int]:
+    """(minutes, minutes he could have played) over his club's last few
+    matches, or the whole season's when the row has no recent figures (a
+    hand-built test row, or a player with no matches)."""
+    if r.get("recent_available") is not None:
+        return r.get("recent_minutes") or 0, r["recent_available"]
+    return r["minutes"] or 0, r["available"] or 0
+
+
 def _mark(*groups: list[dict]) -> None:
     """Tag the chosen points in place. `hl` is read by stats.js; a point in
     no group keeps hl=None and is drawn faded."""
@@ -215,22 +230,35 @@ def analyse(
                                "lo": round(lo, 2), "hi": round(hi, 2)})
     over.sort(key=lambda p: -p["z"])
 
-    # 2. Minutes: share of available minutes vs points per 90 ----------------
+    # 2. Minutes: does he play NOW (last 5 club matches, matches he was
+    # flagged out for not counted) vs how he scores when he does (whole
+    # season: 5 matches is too few minutes for a steady points-per-90).
     minutes_pts = []
     for r in played:
-        if r["available"]:
-            share = 100 * r["minutes"] / r["available"]
+        mins, avail = _recent(r)
+        if avail:
+            share = 100 * mins / avail
             per90 = 90 * r["points"] / r["minutes"]
             minutes_pts.append(_point(r, share, per90, price=r["price"],
-                                      minutes=r["minutes"], starts=r["starts"]))
+                                      minutes=r["minutes"], starts=r["starts"],
+                                      season_share=round(100 * r["minutes"] / r["available"], 1)
+                                      if r["available"] else None,
+                                      flagged_out=r.get("recent_flagged_out") or 0,
+                                      status=r.get("status"), chance=r.get("chance"),
+                                      news=r.get("news")))
     med_per90 = median([p["y"] for p in minutes_pts])
     # Two corners worth naming. Top left: scores well when on the pitch, but
     # often isn't -- in FPL a player earns nothing on the bench, so those
     # points/90 are mostly out of reach: probably avoid. Top right: plays
     # nearly every minute *and* scores above the median -- the ones to own.
+    # Players out right now (injured, suspended...) are in neither list: a
+    # rotation verdict means nothing for someone who can't play at all. They
+    # are listed separately, so they don't silently vanish.
     above_median = [p for p in minutes_pts if med_per90 is not None and p["y"] > med_per90]
-    part_timers = sorted((p for p in above_median if p["x"] < PART_TIME), key=lambda p: -p["y"])
-    nailed = sorted((p for p in above_median if p["x"] >= NAILED), key=lambda p: -p["y"])
+    out_now = sorted((p for p in above_median if p["status"] in OUT), key=lambda p: -p["y"])
+    available = [p for p in above_median if p["status"] not in OUT]
+    part_timers = sorted((p for p in available if p["x"] < PART_TIME), key=lambda p: -p["y"])
+    nailed = sorted((p for p in available if p["x"] >= NAILED), key=lambda p: -p["y"])
 
     # 3. xGI per 90 vs actual (G+A) per 90 -----------------------------------
     # Goalkeepers left out: their xGI is ~0 and would pile up in the corner.
@@ -285,7 +313,8 @@ def analyse(
                   "n_over": len(over),
                   "fit": fit},
         "minutes": {"points": minutes_pts, "median_per90": med_per90,
-                    "part_timers": part_timers[:n_list], "nailed": nailed[:n_list]},
+                    "part_timers": part_timers[:n_list], "nailed": nailed[:n_list],
+                    "out_now": out_now},
         "xgi": {"points": xgi_pts, "over": finishing_over[:n_list], "due": due[:n_list],
                 "n_over": len(finishing_over), "top_xgi90": top_xgi90},
     }

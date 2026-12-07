@@ -402,7 +402,8 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         chart_data = {
             "value": {k: result["value"][k] for k in ("points", "band")},
             "minutes": {"points": result["minutes"]["points"],
-                        "median_per90": result["minutes"]["median_per90"]},
+                        "median_per90": result["minutes"]["median_per90"],
+                        "recent_n": queries.RECENT_MATCHES},
             "xgi": {"points": result["xgi"]["points"]},
             "hl": hl,
         }
@@ -413,7 +414,8 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
              "r": result, "fit": fit, "chart_data": chart_data,
              "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
              "pred": pred, "nailed": stats.NAILED, "part_time": stats.PART_TIME,
-             "easy_teams": easy_teams, "easy_players": easy_players},
+             "easy_teams": easy_teams, "easy_players": easy_players,
+             "recent_n": queries.RECENT_MATCHES},
         )
 
     @app.get("/fixtures", response_class=HTMLResponse)

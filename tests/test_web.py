@@ -546,3 +546,29 @@ def test_easiest_teams_sums_ease_so_doubles_count(conn):
     # Entries per gameweek, ready for the fixture chips: GW5 holds both matches.
     assert [len(e["fixtures"]) for e in top[0]["entries"]] == [1, 2]
     assert queries.easiest_teams(conn, SEASON, 4, n=2, k=1)[0]["short_name"] == "LIV"
+
+
+def test_recent_minutes_skip_matches_missed_while_flagged_out(db_path):
+    c = sqlite3.connect(db_path)
+    c.row_factory = sqlite3.Row
+    gw = {"season": SEASON, "opta_code": "p2", "total_points": 2, "starts": 0,
+          "goals_scored": 0, "assists": 0, "expected_goal_involvements": 0.1, "value": 130}
+    db.upsert(c, "player_gw", [
+        {**gw, "gameweek": 1, "fpl_fixture_id": 101, "minutes": 90, "kickoff_utc": "2026-08-20T15:00:00Z"},
+        # Missed GW2 injured: flagged the day before kickoff -> not held against him.
+        {**gw, "gameweek": 2, "fpl_fixture_id": 102, "minutes": 0, "kickoff_utc": "2026-08-27T15:00:00Z"},
+        # Missed GW3 with no flag -> counts as not picked.
+        {**gw, "gameweek": 3, "fpl_fixture_id": 103, "minutes": 0, "kickoff_utc": "2026-09-03T15:00:00Z"},
+    ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    db.append(c, "player_snapshots", [
+        {"snapshot_ts": "2026-08-26T08:00:00+00:00", "season": SEASON, "opta_code": "p2",
+         "status": "i"},
+        # An old flag (more than 3 days before GW3) says nothing about GW3.
+        {"snapshot_ts": "2026-08-29T08:00:00+00:00", "season": SEASON, "opta_code": "p2",
+         "status": "i"},
+    ])
+    c.commit()
+    salah = {r["opta_code"]: r for r in queries.season_totals(c, SEASON)}["p2"]
+    assert (salah["recent_minutes"], salah["recent_available"], salah["recent_flagged_out"]) \
+        == (90, 180, 1)
+    c.close()
