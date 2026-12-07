@@ -152,6 +152,9 @@ PART_TIME = 60
 NAILED = 80
 
 
+# "Returns on the way" needs a player at least this many G+A behind his xGI.
+SHORTFALL_MIN = 1.0
+
 # FPL statuses meaning "can't play": injured, suspended, unavailable (e.g.
 # on loan or left), not in the squad. Doubtful ("d") is NOT out: he often
 # plays, so he stays in the lists with his chance of playing shown.
@@ -173,14 +176,6 @@ def _mark(*groups: list[dict]) -> None:
     for group in groups:
         for p in group:
             p["hl"] = "best"
-
-
-def quantile(values: list[float], q: float) -> float | None:
-    """The value below which a share q of the data falls (nearest rank)."""
-    if not values:
-        return None
-    v = sorted(values)
-    return v[min(len(v) - 1, int(q * (len(v) - 1)))]
 
 
 def analyse(
@@ -268,27 +263,31 @@ def analyse(
             continue
         ga = (r["goals"] or 0) + (r["assists"] or 0)
         p_value = poisson_p(ga, r["xgi"])
-        share = 100 * r["minutes"] / r["available"] if r["available"] else 0
+        # Recent share, as in the minutes lists: "does he play now?"
+        mins, avail = _recent(r)
+        share = 100 * mins / avail if avail else 0
         p = _point(r, 90 * r["xgi"] / r["minutes"], 90 * ga / r["minutes"],
                    ga=ga, xgi=round(r["xgi"], 2), p=round(p_value, 3),
-                   share=round(share, 1), shortfall=round(r["xgi"] - ga, 2))
+                   share=round(share, 1), shortfall=round(r["xgi"] - ga, 2),
+                   status=r.get("status"), chance=r.get("chance"), news=r.get("news"))
         xgi_pts.append(p)
         if p_value < 0.05 and ga > r["xgi"]:
             finishing_over.append(p)
     finishing_over.sort(key=lambda p: p["p"])
-    # "Due a return": the mirror image of running hot, chosen for usefulness
-    # rather than by the Poisson test. Below xGI at p < 0.05 almost never fires
-    # (small counts), and when it does it's low-xGI defenders nobody would buy.
-    # What predicts future goals is chance quality, so: players in the top
-    # quarter for xGI per 90, playing regularly, with fewer G+A than their
-    # chances were worth. Finishing streaks mostly even out, so these are the
-    # ones whose returns should catch up. Biggest shortfall first.
-    top_xgi90 = quantile([p["x"] for p in xgi_pts], 0.75)
+    # "Returns on the way": the hopeful mirror of running hot, chosen for
+    # usefulness rather than by the Poisson test (below xGI at p < 0.05 almost
+    # never fires with such small counts). Chance quality predicts future
+    # goals better than past goals do, so a player getting big chances but
+    # behind on G+A should catch up. Rules:
+    #   - at least SHORTFALL_MIN G+A behind his xGI: a 0.1 gap is just noise;
+    #   - plays now (PART_TIME+ of recent minutes) and isn't out injured or
+    #     suspended: it's a list of players to buy, so they must be able to play;
+    #   - most chances (total xGI) first: the more chances, the more returns.
     due = sorted(
         (p for p in xgi_pts
-         if top_xgi90 is not None and p["x"] >= top_xgi90 and p["share"] >= PART_TIME
-         and p["shortfall"] > 0),
-        key=lambda p: -p["shortfall"],
+         if p["shortfall"] >= SHORTFALL_MIN and p["share"] >= PART_TIME
+         and p["status"] not in OUT),
+        key=lambda p: -p["xgi"],
     )
 
     for pts in (value_pts, minutes_pts, xgi_pts):
@@ -317,7 +316,7 @@ def analyse(
                     "n_part_timers": len(part_timers), "n_nailed": len(nailed),
                     "out_now": out_now},
         "xgi": {"points": xgi_pts, "over": finishing_over[:n_list], "due": due[:n_list], "n_due": len(due),
-                "n_over": len(finishing_over), "top_xgi90": top_xgi90},
+                "n_over": len(finishing_over)},
     }
 
 

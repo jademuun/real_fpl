@@ -158,7 +158,8 @@ Several Claude sessions work on this repo at once, each in its **own git worktre
   through `db.connect()` + `init_db()`, which create tables and run migrations. Derived tables
   (`target_rows`, `predictions`) are dropped and rebuilt for a few seconds at a time, so a reader
   must treat "no such table" or a locked database as "data refreshing", not crash.
-- `docs/LEARNING.md` and `docs/NEXT-SESSION.md` exist only in `~/repos/real_fpl/docs/`
+- `docs/LEARNING.md` and `docs/TO_DO.md` (the shared to-do list, formerly `NEXT-SESSION.md`)
+  exist only in `~/repos/real_fpl/docs/`
   (gitignored). Append there by full path; don't start copies elsewhere.
 
 ### Contract: `predictions` (model writes, UI reads)
