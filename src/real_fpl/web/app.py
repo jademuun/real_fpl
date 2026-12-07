@@ -382,7 +382,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         fit = result["value"]["fit"]
         # Fixtures only for players named in a list: one query for all of them.
         listed = {p["code"] for group in (
-            result["value"]["over"], result["value"]["near"],
+            result["value"]["over"],
             result["minutes"]["nailed"], result["minutes"]["part_timers"],
             result["xgi"]["over"], result["xgi"]["due"]) for p in group}
         # Fixtures only, no predictions: Stats is about what players have done;
@@ -403,7 +403,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
              "r": result, "fit": fit, "chart_data": chart_data,
              "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
              "nailed": stats.NAILED, "part_time": stats.PART_TIME,
-             "recent_n": queries.RECENT_MATCHES, "near_band": stats.NEAR_BAND},
+             "recent_n": queries.RECENT_MATCHES},
         )
 
     @app.get("/best-fixtures", response_class=HTMLResponse)

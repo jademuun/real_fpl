@@ -66,20 +66,19 @@
       {% else %}<p class="muted">Too few players to fit a line.</p>{% endif %}
     </div>
   </div>
-  {#- Every player above the band, and those just below its edge: no cap,
-      two columns, fixtures on a second line so the columns stay readable. #}
+  {#- Every player above the band, no cap, split over two columns so the
+      list is half as long; numbering runs down the left, then the right. #}
+  <h3>Above the band ({{ r.value.over|length }})</h3>
+  <p class="muted small">Outliers: more points than their price explains, beyond normal scatter (z above 1.96).</p>
+  {% set half = (r.value.over|length + 1) // 2 %}
   <div class="two-lists side-by-side">
-    {% for title, group, note in [
-         ("Above the band (%d)" % r.value.over|length, r.value.over, "Outliers: more points than their price explains, beyond normal scatter."),
-         ("Close to the band (%d)" % r.value.near|length, r.value.near, "z from %.1f to the edge at 1.96: nearly outliers, the same story." % near_band)] %}
-    <div><h3>{{ title }}</h3>
-      <p class="muted small">{{ note }}</p>
-      <ol class="ranked compact">{% for p in group %}
+    {% for group in [r.value.over[:half], r.value.over[half:]] %}{% set outer = loop %}
+    <div><ol class="ranked compact" start="{{ 1 if outer.first else half + 1 }}">{% for p in group %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
           <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
           <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
-      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+      {% else %}{% if outer.first %}<li class="muted small">Nobody.</li>{% endif %}{% endfor %}</ol></div>
     {% endfor %}
   </div>
   <p class="muted small">Caveat: the scatter grows with price (cheap players all score a little,

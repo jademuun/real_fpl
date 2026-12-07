@@ -152,11 +152,6 @@ PART_TIME = 60
 NAILED = 80
 
 
-# "Close to the band": z from 1.5 up to its edge at 1.96. A player there is
-# within half a typical miss of being an outlier; the edge is a convention,
-# not a cliff, and a 1.9 and a 2.0 are the same story.
-NEAR_BAND = 1.5
-
 # FPL statuses meaning "can't play": injured, suspended, unavailable (e.g.
 # on loan or left), not in the squad. Doubtful ("d") is NOT out: he often
 # plays, so he stays in the lists with his chance of playing shown.
@@ -216,7 +211,7 @@ def analyse(
     # 1. Points vs price ------------------------------------------------------
     priced = [r for r in played if r["price"] is not None]
     fit = linear_fit([r["price"] for r in priced], [r["points"] for r in priced])
-    value_pts, value_band, over, near = [], [], [], []
+    value_pts, value_band, over = [], [], []
     if fit:
         for r in priced:
             z = residual_z(fit, r["price"], r["points"])
@@ -225,8 +220,6 @@ def analyse(
             value_pts.append(p)
             if z > Z95:
                 over.append(p)
-            elif z >= NEAR_BAND:
-                near.append(p)
         lo_x = min(r["price"] for r in priced)
         hi_x = max(r["price"] for r in priced)
         steps = 24
@@ -236,7 +229,6 @@ def analyse(
             value_band.append({"x": round(x, 2), "fit": round(fit.predict(x), 2),
                                "lo": round(lo, 2), "hi": round(hi, 2)})
     over.sort(key=lambda p: -p["z"])
-    near.sort(key=lambda p: -p["z"])
 
     # 2. Minutes: does he play NOW (last 5 club matches, matches he was
     # flagged out for not counted) vs how he scores when he does (whole
@@ -317,7 +309,7 @@ def analyse(
 
     return {
         "n_players": len(played),
-        "value": {"points": value_pts, "band": value_band, "over": over, "near": near,
+        "value": {"points": value_pts, "band": value_band, "over": over,
                   "n_over": len(over),
                   "fit": fit},
         "minutes": {"points": minutes_pts, "median_per90": med_per90,

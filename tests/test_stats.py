@@ -97,12 +97,6 @@ def test_highlight_best_names_everyone_above_the_band_and_nobody_below():
     assert named == {p["name"] for p in r["value"]["over"]} == {"star"}
 
 
-def test_near_band_is_between_the_threshold_and_the_edge():
-    r = stats.analyse(_spread() + [_row("star", 5.0, 150, minutes=900, available=990)])
-    assert all(stats.NEAR_BAND <= p["z"] <= stats.Z95 for p in r["value"]["near"])
-    assert all(p["z"] > stats.Z95 for p in r["value"]["over"])
-
-
 def test_nailed_needs_minutes_and_above_median_scoring():
     rows = [_row(f"avg{i}", 6.0, 40, minutes=900, available=990) for i in range(6)]  # 4 pts/90
     rows += [
