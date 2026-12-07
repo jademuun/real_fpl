@@ -90,11 +90,17 @@ def test_highlight_never_moves_the_fit():
     assert fits["best"] == fits["mine"] == fits["none"]
 
 
-def test_highlight_best_tags_only_the_top_by_z():
-    r = stats.analyse(_spread(), highlight="best", n_show=3)
-    by_z = sorted(r["value"]["points"], key=lambda p: -p["z"])
-    assert [p["hl"] for p in by_z[:3]] == ["best"] * 3
-    assert all(p["hl"] is None for p in by_z[3:])  # no "worst" any more
+def test_highlight_best_names_everyone_above_the_band_and_nobody_below():
+    rows = _spread() + [_row("star", 5.0, 150, minutes=900, available=990)]
+    r = stats.analyse(rows, highlight="best")
+    named = {p["name"] for p in r["value"]["points"] if p["hl"]}
+    assert named == {p["name"] for p in r["value"]["over"]} == {"star"}
+
+
+def test_near_band_is_between_the_threshold_and_the_edge():
+    r = stats.analyse(_spread() + [_row("star", 5.0, 150, minutes=900, available=990)])
+    assert all(stats.NEAR_BAND <= p["z"] <= stats.Z95 for p in r["value"]["near"])
+    assert all(p["z"] > stats.Z95 for p in r["value"]["over"])
 
 
 def test_nailed_needs_minutes_and_above_median_scoring():

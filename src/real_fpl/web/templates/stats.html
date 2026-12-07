@@ -66,14 +66,21 @@
       {% else %}<p class="muted">Too few players to fit a line.</p>{% endif %}
     </div>
   </div>
-  <div class="two-lists">
-    <div><h3>Above the band ({{ r.value.n_over }})</h3>
-      <ol class="ranked compact">{% for p in r.value.over %}
+  {#- Every player above the band, and those just below its edge: no cap,
+      two columns, fixtures on a second line so the columns stay readable. #}
+  <div class="two-lists side-by-side">
+    {% for title, group, note in [
+         ("Above the band (%d)" % r.value.over|length, r.value.over, "Outliers: more points than their price explains, beyond normal scatter."),
+         ("Close to the band (%d)" % r.value.near|length, r.value.near, "z from %.1f to the edge at 1.96: nearly outliers, the same story." % near_band)] %}
+    <div><h3>{{ title }}</h3>
+      <p class="muted small">{{ note }}</p>
+      <ol class="ranked compact">{% for p in group %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
           <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
           <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+    {% endfor %}
   </div>
   <p class="muted small">Caveat: the scatter grows with price (cheap players all score a little,
   expensive ones score a lot or little), and one straight band treats it as constant. So the

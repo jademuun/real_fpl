@@ -274,3 +274,8 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
 /* Best fixtures: the top clubs in the full ranking are shaded, to match the
    clubs listed under "Who to buy". */
 tr.top-club td { background: var(--row-hover); }
+/* Two lists side by side even on the Stats page: each row wraps, putting
+   the fixture chips on their own line under the name. */
+.stat-section .two-lists.side-by-side { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+.two-lists.side-by-side .ranked li { flex-wrap: wrap; row-gap: 0.25rem; }
+.two-lists.side-by-side .ranked .fx-row { flex-basis: 100%; margin-left: 36px; }
