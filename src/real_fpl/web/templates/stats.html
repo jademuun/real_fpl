@@ -75,7 +75,7 @@
     {% for group in [r.value.over[:half], r.value.over[half:]] %}{% set outer = loop %}
     <div><ol class="ranked compact" start="{{ 1 if outer.first else half + 1 }}">{% for p in group %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
+          <span class="muted small" title="{{ p.y|int }} points; the baseline expects {{ p.expected }} at £{{ "%.1f"|format(p.x) }}m">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts</span>
           <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}{% if outer.first %}<li class="muted small">Nobody.</li>{% endif %}{% endfor %}</ol></div>
@@ -117,7 +117,7 @@
       matches, and score above the median per 90.</p>
       <ol class="ranked compact">{% for p in r.minutes.nailed %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">{{ "%.0f"|format(p.x) }}% of recent minutes</span>{{ doubt(p) }}
+          <span class="muted small" title="Share of the minutes he could have played in his club's last {{ recent_n }} matches">{{ "%.0f"|format(p.x) }}% recent</span>{{ doubt(p) }}
           <strong class="ranked-value pos">{{ "%.1f"|format(p.y) }} /90</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
@@ -127,7 +127,7 @@
       reach your team.</p>
       <ol class="ranked compact">{% for p in r.minutes.part_timers %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">{{ "%.0f"|format(p.x) }}% of recent minutes · {{ "%.0f"|format(p.season_share or 0) }}% this season</span>{{ doubt(p) }}
+          <span class="muted small" title="{{ "%.0f"|format(p.x) }}% of the minutes in his club's last {{ recent_n }} matches; {{ "%.0f"|format(p.season_share or 0) }}% over the whole season">{{ "%.0f"|format(p.x) }}% recent</span>{{ doubt(p) }}
           <strong class="ranked-value neg">{{ "%.1f"|format(p.y) }} /90</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
@@ -164,7 +164,7 @@
       usually allows (p &lt; 0.05). Finishing streaks rarely last: expect fewer returns.</p>
       <ol class="ranked compact">{% for p in r.xgi.over %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">{{ p.ga }} G+A from {{ p.xgi }} xGI</span>
+          <span class="muted small" title="{{ p.ga }} goals + assists from {{ p.xgi }} expected">{{ p.ga }} G+A / {{ "%.1f"|format(p.xgi) }} xGI</span>
           <strong class="ranked-value neg">p {{ "%.3f"|format(p.p) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
@@ -174,7 +174,7 @@
       future returns better than past G+A does, so these should catch up.</p>
       <ol class="ranked compact">{% for p in r.xgi.due %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">{{ p.ga }} G+A from {{ p.xgi }} xGI</span>
+          <span class="muted small" title="{{ p.ga }} goals + assists from {{ p.xgi }} expected">{{ p.ga }} G+A / {{ "%.1f"|format(p.xgi) }} xGI</span>
           <strong class="ranked-value pos">−{{ "%.1f"|format(p.shortfall) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>

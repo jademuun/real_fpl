@@ -262,11 +262,15 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
 .fx.fx-mini { padding: 0.1rem 0.15rem; font-size: 0.68rem; border-radius: 3px; }
 .fx-blank.fx-mini { font-size: 0.68rem; }
 .fdr + .fdr.fx-mini { margin-top: 0; }
-/* Stats lists carry 5 fixture chips per row, which needs the full width: the
-   lists stack instead of sitting side by side, and the text never wraps. */
-.stat-section .two-lists { grid-template-columns: 1fr; }
-.stat-section .ranked li > .muted.small, .stat-section .ranked-value { white-space: nowrap; }
-.stat-section .ranked .fx-row { flex: none; }
+/* Stats lists: two side by side, each player on one line. The 5 fixture
+   chips sit at the right in a 3 + 2 grid (two short rows, about the height
+   of the photo) instead of a line of their own, and the grey detail text may
+   wrap onto two lines beside them. That keeps every list about half as long. */
+.stat-section .two-lists { grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); }
+.stat-section .ranked li > .muted.small { flex: 1 1 auto; min-width: 0; }
+.stat-section .ranked-value { white-space: nowrap; }
+.stat-section .ranked .fx-row { flex: none; display: grid; grid-template-columns: repeat(3, 2.7rem); gap: 2px; }
+.stat-section .ranked .fx-gw { width: auto; }
 .easy-team { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
   margin-top: 0.9rem; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--row-hover); }
 .easy-team-name { font-weight: 700; }
@@ -274,8 +278,4 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
 /* Best fixtures: the top clubs in the full ranking are shaded, to match the
    clubs listed under "Who to buy". */
 tr.top-club td { background: var(--row-hover); }
-/* Two lists side by side even on the Stats page: each row wraps, putting
-   the fixture chips on their own line under the name. */
-.stat-section .two-lists.side-by-side { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
-.two-lists.side-by-side .ranked li { flex-wrap: wrap; row-gap: 0.25rem; }
-.two-lists.side-by-side .ranked .fx-row { flex-basis: 100%; margin-left: 36px; }
+.stat-section .ranked li > a { white-space: nowrap; }
