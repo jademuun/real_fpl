@@ -168,14 +168,14 @@
           <strong class="ranked-value neg">p {{ "%.3f"|format(p.p) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
-    <div><h3>Due a return ({{ r.xgi.n_due }})</h3>
-      <p class="muted small">Top quarter for chances (xGI per 90{% if r.xgi.top_xgi90 is not none %} ≥ {{ "%.2f"|format(r.xgi.top_xgi90) }}{% endif %}),
-      playing regularly, but fewer G+A than those chances were worth. Chance quality predicts
-      future returns better than past G+A does, so these should catch up.</p>
+    <div><h3>Returns on the way: getting the chances, not yet the goals ({{ r.xgi.n_due }})</h3>
+      <p class="muted small">At least {{ "%.0f"|format(shortfall_min) }} G+A behind their xGI, playing now
+      and fit; most chances first. Chance quality predicts future returns better than past goals
+      do, so these should start scoring more.</p>
       <ol class="ranked compact">{% for p in r.xgi.due %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small" title="{{ p.ga }} goals + assists from {{ p.xgi }} expected">{{ p.ga }} G+A / {{ "%.1f"|format(p.xgi) }} xGI</span>
-          <strong class="ranked-value pos">−{{ "%.1f"|format(p.shortfall) }}</strong>
+          <span class="muted small" title="{{ p.ga }} goals + assists from {{ p.xgi }} expected: {{ "%.1f"|format(p.shortfall) }} behind">{{ p.ga }} G+A, {{ "%.1f"|format(p.shortfall) }} behind</span>{{ doubt(p) }}
+          <strong class="ranked-value pos">{{ "%.1f"|format(p.xgi) }} xGI</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
   </div>

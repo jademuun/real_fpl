@@ -421,7 +421,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
              "r": result, "fit": fit, "chart_data": chart_data,
              "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
              "nailed": stats.NAILED, "part_time": stats.PART_TIME,
-             "recent_n": queries.RECENT_MATCHES},
+             "recent_n": queries.RECENT_MATCHES, "shortfall_min": stats.SHORTFALL_MIN},
         )
 
     @app.get("/best-fixtures", response_class=HTMLResponse)
