@@ -271,3 +271,6 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
   margin-top: 0.9rem; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--row-hover); }
 .easy-team-name { font-weight: 700; }
 .easy-team .fx-row { margin-left: auto; }
+/* Best fixtures: the top clubs in the full ranking are shaded, to match the
+   clubs listed under "Who to buy". */
+tr.top-club td { background: var(--row-hover); }

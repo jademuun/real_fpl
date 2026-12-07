@@ -60,6 +60,8 @@ templates.env.globals["kit_id"] = kit_id
 # How many gameweeks of fixtures My team and the Stats lists show. The model
 # predicts 3 ahead; 5 shows a bit further, which is what transfer planning needs.
 N_FIXTURE_GWS = 5
+# How many of the easiest-fixture clubs the Best fixtures page lists players for.
+CLUB_CHOICES = (3, 5, 10)
 
 # Read once at import, not per photo: a players page renders hundreds.
 PHOTO_URLS: list[str] = load_config().get("photos", [])
@@ -378,23 +380,9 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         rows = queries.season_totals(conn, shown, pos or None)
         result = stats.analyse(rows, min_minutes=mins, highlight=hl, mine=mine)
         fit = result["value"]["fit"]
-        # Best fixtures: the clubs with the easiest next 5 gameweeks, and their
-        # players already above the price baseline. Current season only: the
-        # fixtures are this season's, so pairing them with another season's
-        # form (and clubs) would mix two different things.
-        easy_teams, easy_players = [], {}
-        upcoming = queries.upcoming_gameweek(conn, season)
-        if shown == season and upcoming is not None:
-            easy_teams = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS)
-            easy_players = stats.above_line_by_team(
-                result["value"]["points"], [t["short_name"] for t in easy_teams])
-            if hl == "best":   # named on the chart too: chart and lists agree
-                for group in easy_players.values():
-                    for p in group:
-                        p["hl"] = "best"
         # Fixtures only for players named in a list: one query for all of them.
         listed = {p["code"] for group in (
-            result["value"]["over"], *easy_players.values(),
+            result["value"]["over"],
             result["minutes"]["nailed"], result["minutes"]["part_timers"],
             result["xgi"]["over"], result["xgi"]["due"]) for p in group}
         pred = queries.live_predictions(conn, season)
@@ -414,8 +402,45 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
              "r": result, "fit": fit, "chart_data": chart_data,
              "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
              "pred": pred, "nailed": stats.NAILED, "part_time": stats.PART_TIME,
-             "easy_teams": easy_teams, "easy_players": easy_players,
              "recent_n": queries.RECENT_MATCHES},
+        )
+
+    @app.get("/best-fixtures", response_class=HTMLResponse)
+    def best_fixtures_page(
+        request: Request,
+        pos: str | None = None,
+        clubs: str | None = None,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        """Clubs ranked by how easy their next gameweeks are, and the players
+        from the easiest ones already scoring above the price baseline.
+
+        Current season only, by design: the fixtures are this season's, so
+        pairing them with another season's form would mix two things.
+        """
+        pos = pos if pos in queries.POSITIONS else ""
+        n_clubs = _optional_int(clubs) or 3
+        n_clubs = n_clubs if n_clubs in CLUB_CHOICES else 3
+        upcoming = queries.upcoming_gameweek(conn, season)
+        ranking, players, fixtures, fx_gws = [], {}, {}, []
+        pred = queries.live_predictions(conn, season)
+        if upcoming is not None:
+            # All 20 ranked (k=20): the table shows every club; only the top
+            # n_clubs get a list of players.
+            ranking = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS, k=20)
+            # The baseline comes from analyse() on the same players the Stats
+            # page uses, so "above the line" means the same thing on both pages.
+            result = stats.analyse(queries.season_totals(conn, season, pos or None),
+                                   highlight="none")
+            players = stats.above_line_by_team(
+                result["value"]["points"], [t["short_name"] for t in ranking[:n_clubs]])
+            codes = {p["code"] for group in players.values() for p in group}
+            fixtures, fx_gws = _next_fixtures(conn, codes, pred)
+        return templates.TemplateResponse(
+            request, "best_fixtures.html",
+            {"season": season, "ranking": ranking, "n_clubs": n_clubs,
+             "club_choices": CLUB_CHOICES, "players": players, "fixtures": fixtures,
+             "fx_gws": fx_gws, "pred": pred, "pos": pos, "positions": queries.POSITIONS},
         )
 
     @app.get("/fixtures", response_class=HTMLResponse)

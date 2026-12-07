@@ -168,6 +168,8 @@ A small read-only website over the database:
   who to look at: above the band, nailed and scoring vs part-timers to avoid, running hot vs
   due a return. Every listed player shows his next fixtures. Only listed players, or your own
   squad, are named on the charts; the rest are faded but still count in the fitted lines.
+- **Best fixtures**: every club ranked by how easy its next 5 gameweeks are, and the players
+  from the easiest clubs already scoring above the price baseline.
 - **Fixtures**: difficulty grid for the next five gameweeks, double and blank gameweeks shown.
 - **About**: this README, rendered.
 

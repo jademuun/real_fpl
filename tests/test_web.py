@@ -572,3 +572,17 @@ def test_recent_minutes_skip_matches_missed_while_flagged_out(db_path):
     assert (salah["recent_minutes"], salah["recent_available"], salah["recent_flagged_out"]) \
         == (90, 180, 1)
     c.close()
+
+
+def test_best_fixtures_page(db_path, monkeypatch):
+    client = TestClient(create_app(db_path, season=SEASON))
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    r = client.get("/best-fixtures?clubs=99&pos=XX")     # bad inputs fall back
+    assert r.status_code == 200
+    assert "All clubs, easiest first" in r.text and "Who to buy" in r.text
+    assert 'aria-current="page">Best fixtures' in r.text
+    # Not on Stats any more.
+    assert "Easiest fixtures" not in client.get("/stats").text
+    # Season over: nothing to rank, but the page still renders.
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: None)
+    assert "No fixtures left" in client.get("/best-fixtures").text
