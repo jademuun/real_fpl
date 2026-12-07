@@ -160,12 +160,14 @@ A small read-only website over the database:
   he played for *then*.
 - **Predictions**: the model's expected points per player for the next three gameweeks, with a
   switch between model versions. Says "no predictions yet" until the model has run.
-- **My team**: the tracked FPL squad on a pitch, with predictions, and a row per player
-  measuring him against his position (points vs price, minutes, finishing).
+- **My team**: the tracked FPL squad on a pitch; each player's next 5 fixtures coloured by
+  difficulty, with predicted points per match; and a row per player measuring him against his
+  position (points vs price, minutes, finishing).
 - **Stats**: three charts with the statistics explained (points vs price with a 95% band,
-  minutes share vs points per 90, xGI vs actual G+A with a Poisson test). Only the best and
-  worst players, or your own squad, are named; the rest are faded, but every player still
-  counts in the fitted lines.
+  minutes share vs points per 90, xGI vs actual G+A with a Poisson test), each with lists of
+  who to look at: above the band, nailed and scoring vs part-timers to avoid, running hot vs
+  due a return. Every listed player shows his next fixtures. Only listed players, or your own
+  squad, are named on the charts; the rest are faded but still count in the fitted lines.
 - **Fixtures**: difficulty grid for the next five gameweeks, double and blank gameweeks shown.
 - **About**: this README, rendered.
 

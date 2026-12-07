@@ -57,6 +57,10 @@ templates.env.globals["team_style"] = team_style
 templates.env.globals["kit_id"] = kit_id
 
 
+# How many gameweeks of fixtures My team and the Stats lists show. The model
+# predicts 3 ahead; 5 shows a bit further, which is what transfer planning needs.
+N_FIXTURE_GWS = 5
+
 # Read once at import, not per photo: a players page renders hundreds.
 PHOTO_URLS: list[str] = load_config().get("photos", [])
 
@@ -286,6 +290,15 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
             },
         )
 
+    def _next_fixtures(conn, codes, pred, n: int = N_FIXTURE_GWS):
+        """The next n gameweeks' fixtures for these players, from the upcoming
+        gameweek. Returns ({code: entries}, [gameweek numbers])."""
+        start = queries.upcoming_gameweek(conn, season)
+        if start is None:            # season over: nothing left to show
+            return {}, []
+        gws = [gw for gw in range(start, start + n) if gw <= 38]
+        return queries.player_fixtures(conn, season, codes, start, len(gws), pred), gws
+
     @app.get("/team", response_class=HTMLResponse)
     def team_page(
         request: Request,
@@ -297,13 +310,15 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         # teams are ever stored.
         pred = queries.live_predictions(conn, season)
         squad = queries.my_team(conn, season, pred, _optional_int(entry))
-        verdicts = {}
+        verdicts, fixtures, fx_gws = {}, {}, []
         if squad:
             codes = {p["opta_code"] for p in squad["picks"] if p["opta_code"]}
             verdicts = stats.verdicts(queries.season_totals(conn, season), codes)
+            fixtures, fx_gws = _next_fixtures(conn, codes, pred)
         return templates.TemplateResponse(
             request, "team.html",
-            {"season": season, "squad": squad, "pred": pred, "verdicts": verdicts},
+            {"season": season, "squad": squad, "pred": pred, "verdicts": verdicts,
+             "fixtures": fixtures, "fx_gws": fx_gws},
         )
 
     @app.get("/predictions", response_class=HTMLResponse)
@@ -363,6 +378,13 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         rows = queries.season_totals(conn, shown, pos or None)
         result = stats.analyse(rows, min_minutes=mins, highlight=hl, mine=mine)
         fit = result["value"]["fit"]
+        # Fixtures only for players named in a list: one query for all of them.
+        listed = {p["code"] for group in (
+            result["value"]["over"], result["value"]["under"],
+            result["minutes"]["nailed"], result["minutes"]["part_timers"],
+            result["xgi"]["over"], result["xgi"]["due"]) for p in group}
+        pred = queries.live_predictions(conn, season)
+        fixtures, fx_gws = _next_fixtures(conn, listed, pred)
         chart_data = {
             "value": {k: result["value"][k] for k in ("points", "band")},
             "minutes": {"points": result["minutes"]["points"],
@@ -375,7 +397,8 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
             {"season": season, "shown": shown, "seasons": seasons, "pos": pos,
              "positions": queries.POSITIONS, "min_minutes": mins,
              "r": result, "fit": fit, "chart_data": chart_data,
-             "hl": hl, "has_team": bool(mine)},
+             "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
+             "pred": pred, "nailed": stats.NAILED, "part_time": stats.PART_TIME},
         )
 
     @app.get("/fixtures", response_class=HTMLResponse)

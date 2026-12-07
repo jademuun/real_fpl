@@ -145,13 +145,27 @@ def _point(r: dict, x: float, y: float, **extra) -> dict:
 HIGHLIGHTS = ("best", "mine", "none")
 
 
-def _mark(best: list[dict], worst: list[dict]) -> None:
+# Minutes thresholds, as a share of the minutes a player could have played.
+# Under 60%: he misses a lot of football (FPL's own appearance-points line).
+# 80%+: a regular starter. Not 90%: one ban or a knock shouldn't disqualify.
+PART_TIME = 60
+NAILED = 80
+
+
+def _mark(*groups: list[dict]) -> None:
     """Tag the chosen points in place. `hl` is read by stats.js; a point in
-    neither list keeps hl=None and is drawn faded."""
-    for p in worst:
-        p["hl"] = "worst"
-    for p in best:            # best wins if a point is somehow in both
-        p["hl"] = "best"
+    no group keeps hl=None and is drawn faded."""
+    for group in groups:
+        for p in group:
+            p["hl"] = "best"
+
+
+def quantile(values: list[float], q: float) -> float | None:
+    """The value below which a share q of the data falls (nearest rank)."""
+    if not values:
+        return None
+    v = sorted(values)
+    return v[min(len(v) - 1, int(q * (len(v) - 1)))]
 
 
 def analyse(
@@ -171,7 +185,7 @@ def analyse(
     nobody. 270 = three full matches.
 
     `highlight` only changes which dots are tagged for display: "best" tags the
-    n_show best and worst on each chart, "mine" tags the codes in `mine` (the
+    players in each chart's lists (n_show per list), "mine" tags the codes in `mine` (the
     user's squad), "none" tags nobody. The fit, band, median and p-values are
     always computed from *every* qualifying player. Fitting the line through
     only the highlighted players would be circular: they were chosen for being
@@ -213,28 +227,44 @@ def analyse(
             minutes_pts.append(_point(r, share, per90, price=r["price"],
                                       minutes=r["minutes"], starts=r["starts"]))
     med_per90 = median([p["y"] for p in minutes_pts])
-    # The interesting corner: scores well when on the pitch, but often isn't.
-    # A rotation risk to own, or a bargain if he wins a regular place.
-    part_timers = sorted(
-        (p for p in minutes_pts if p["x"] < 60 and med_per90 is not None and p["y"] > med_per90),
-        key=lambda p: -p["y"],
-    )
+    # Two corners worth naming. Top left: scores well when on the pitch, but
+    # often isn't -- in FPL a player earns nothing on the bench, so those
+    # points/90 are mostly out of reach: probably avoid. Top right: plays
+    # nearly every minute *and* scores above the median -- the ones to own.
+    above_median = [p for p in minutes_pts if med_per90 is not None and p["y"] > med_per90]
+    part_timers = sorted((p for p in above_median if p["x"] < PART_TIME), key=lambda p: -p["y"])
+    nailed = sorted((p for p in above_median if p["x"] >= NAILED), key=lambda p: -p["y"])
 
     # 3. xGI per 90 vs actual (G+A) per 90 -----------------------------------
     # Goalkeepers left out: their xGI is ~0 and would pile up in the corner.
-    xgi_pts, finishing_over, finishing_under = [], [], []
+    xgi_pts, finishing_over = [], []
     for r in played:
         if r["position"] == "GKP" or r["xgi"] is None:
             continue
         ga = (r["goals"] or 0) + (r["assists"] or 0)
         p_value = poisson_p(ga, r["xgi"])
+        share = 100 * r["minutes"] / r["available"] if r["available"] else 0
         p = _point(r, 90 * r["xgi"] / r["minutes"], 90 * ga / r["minutes"],
-                   ga=ga, xgi=round(r["xgi"], 2), p=round(p_value, 3))
+                   ga=ga, xgi=round(r["xgi"], 2), p=round(p_value, 3),
+                   share=round(share, 1), shortfall=round(r["xgi"] - ga, 2))
         xgi_pts.append(p)
-        if p_value < 0.05:
-            (finishing_over if ga > r["xgi"] else finishing_under).append(p)
+        if p_value < 0.05 and ga > r["xgi"]:
+            finishing_over.append(p)
     finishing_over.sort(key=lambda p: p["p"])
-    finishing_under.sort(key=lambda p: p["p"])
+    # "Due a return": the mirror image of running hot, chosen for usefulness
+    # rather than by the Poisson test. Below xGI at p < 0.05 almost never fires
+    # (small counts), and when it does it's low-xGI defenders nobody would buy.
+    # What predicts future goals is chance quality, so: players in the top
+    # quarter for xGI per 90, playing regularly, with fewer G+A than their
+    # chances were worth. Finishing streaks mostly even out, so these are the
+    # ones whose returns should catch up. Biggest shortfall first.
+    top_xgi90 = quantile([p["x"] for p in xgi_pts], 0.75)
+    due = sorted(
+        (p for p in xgi_pts
+         if top_xgi90 is not None and p["x"] >= top_xgi90 and p["share"] >= PART_TIME
+         and p["shortfall"] > 0),
+        key=lambda p: -p["shortfall"],
+    )
 
     for pts in (value_pts, minutes_pts, xgi_pts):
         for p in pts:
@@ -245,18 +275,12 @@ def analyse(
                 if p["code"] in (mine or set()):
                     p["hl"] = "mine"
     elif highlight == "best":
-        by_z = sorted(value_pts, key=lambda p: -p["z"])
-        _mark(by_z[:n_show], by_z[::-1][:n_show] if len(by_z) > n_show else [])
-        # Minutes: the regulars (60%+ of minutes) who score most and least per
-        # 90, plus the best part-timers, the chart's interesting top-left corner.
-        regulars = sorted((p for p in minutes_pts if p["x"] >= 60), key=lambda p: -p["y"])
-        _mark(regulars[:n_show] + part_timers[: max(1, n_show // 2)],
-              regulars[::-1][:n_show] if len(regulars) > n_show else [])
-        # Finishing: the most surprising gaps on each side (smallest p first),
-        # whether or not they clear p < 0.05.
-        above = sorted((p for p in xgi_pts if p["ga"] > p["xgi"]), key=lambda p: p["p"])
-        below = sorted((p for p in xgi_pts if p["ga"] < p["xgi"]), key=lambda p: p["p"])
-        _mark(above[:n_show], below[:n_show])
+        # The named dots are the players in the lists under each chart, so the
+        # chart and the lists tell the same story. No "worst" names: nobody
+        # needs a label to know a faded dot at the bottom isn't worth buying.
+        _mark(sorted(value_pts, key=lambda p: -p["z"])[:n_show])
+        _mark(nailed[:n_show], part_timers[:n_show])
+        _mark(finishing_over[:n_show], due[:n_show])
 
     return {
         "n_players": len(played),
@@ -264,10 +288,9 @@ def analyse(
                   "under": under[:n_list], "n_over": len(over), "n_under": len(under),
                   "fit": fit},
         "minutes": {"points": minutes_pts, "median_per90": med_per90,
-                    "part_timers": part_timers[:n_list]},
-        "xgi": {"points": xgi_pts, "over": finishing_over[:n_list],
-                "under": finishing_under[:n_list],
-                "n_over": len(finishing_over), "n_under": len(finishing_under)},
+                    "part_timers": part_timers[:n_list], "nailed": nailed[:n_list]},
+        "xgi": {"points": xgi_pts, "over": finishing_over[:n_list], "due": due[:n_list],
+                "n_over": len(finishing_over), "top_xgi90": top_xgi90},
     }
 
 

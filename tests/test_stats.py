@@ -90,12 +90,37 @@ def test_highlight_never_moves_the_fit():
     assert fits["best"] == fits["mine"] == fits["none"]
 
 
-def test_highlight_best_tags_top_and_bottom_by_z():
+def test_highlight_best_tags_only_the_top_by_z():
     r = stats.analyse(_spread(), highlight="best", n_show=3)
     by_z = sorted(r["value"]["points"], key=lambda p: -p["z"])
     assert [p["hl"] for p in by_z[:3]] == ["best"] * 3
-    assert [p["hl"] for p in by_z[-3:]] == ["worst"] * 3
-    assert all(p["hl"] is None for p in by_z[3:-3])
+    assert all(p["hl"] is None for p in by_z[3:])  # no "worst" any more
+
+
+def test_nailed_needs_minutes_and_above_median_scoring():
+    rows = [_row(f"avg{i}", 6.0, 40, minutes=900, available=990) for i in range(6)]  # 4 pts/90
+    rows += [
+        _row("nailed", 6.0, 90, minutes=900, available=990),    # 91%, 9 pts/90
+        _row("ok", 6.0, 70, minutes=900, available=990),        # 91%, 7 pts/90
+        _row("rotated", 6.0, 70, minutes=700, available=990),   # 71%: neither list
+        _row("cameo", 6.0, 40, minutes=300, available=990),     # 30%, 12 pts/90
+    ]
+    m = stats.analyse(rows)["minutes"]
+    assert [p["name"] for p in m["nailed"]] == ["nailed", "ok"]
+    assert [p["name"] for p in m["part_timers"]] == ["cameo"]
+
+
+def test_due_a_return_is_big_chances_regular_minutes_and_a_shortfall():
+    # 8 ordinary attackers (xGI 1.0 in 900 min = 0.1/90) set the top quarter.
+    rows = [_row(f"m{i}", 6.0, 40, goals=1, xgi=1.0) for i in range(8)]
+    rows += [
+        _row("due", 8.0, 50, goals=2, xgi=6.0),                     # short by 4
+        _row("unluckier", 8.0, 50, goals=1, xgi=6.5),               # short by 5.5
+        _row("scoring", 8.0, 80, goals=7, xgi=6.0),                 # above xGI: not due
+        _row("bench", 8.0, 30, goals=0, xgi=4.0, minutes=400),      # 40% of minutes
+    ]
+    x = stats.analyse(rows)["xgi"]
+    assert [p["name"] for p in x["due"]] == ["unluckier", "due"]
 
 
 def test_highlight_mine_and_none():

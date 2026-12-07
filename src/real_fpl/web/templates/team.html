@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo %}
+{% from "_macros.html" import team, photo, fixture_chips, pred_note %}
 {% block title %}My team{% endblock %}
 
 {#- One player on the pitch: a big shirt, the name, and two numbers. #}
@@ -72,13 +72,14 @@
   {% for p in squad.bench %}{{ card(p, bench=True) }}{% endfor %}
 </div>
 
-<h2>Squad and predictions</h2>
+<h2>Squad, fixtures and predictions</h2>
 <div class="table-wrap">
 <table class="data">
   <thead><tr>
     <th>Player</th><th>Team</th><th>Pos</th><th class="num">£m</th>
     <th class="num">GW{{ squad.gameweek }} pts</th>
-    <th class="num">Pred next GW</th><th class="num">Pred 3 GW</th><th>Status</th>
+    {% for gw in fx_gws %}<th class="fx-head">GW{{ gw }}</th>{% endfor %}
+    <th>Status</th>
   </tr></thead>
   <tbody>
   {% for p in squad.picks %}
@@ -93,16 +94,20 @@
       <td>{{ p.position or "" }}</td>
       <td class="num">{{ "%.1f"|format(p.price) if p.price is not none else "" }}</td>
       <td class="num">{{ p.gw_points if p.gw_points is not none else "–" }}</td>
-      <td class="num">{{ "%.1f"|format(p.pred_next) if p.pred_next is not none else "" }}</td>
-      <td class="num"><strong>{{ "%.1f"|format(p.pred_3gw) if p.pred_3gw is not none else "" }}</strong></td>
+      {#- Unmapped picks (no opta_code) have no club to look fixtures up by. #}
+      {% for e in fixtures.get(p.opta_code, []) %}
+      <td class="fx-cell{% if not e.fixtures %} blank{% endif %}">{{ fixture_chips(e) }}</td>
+      {% else %}{% for gw in fx_gws %}<td></td>{% endfor %}{% endfor %}
       <td>{% if p.status and p.status != "a" %}<span class="badge {{ tone }}" title="{{ p.news or '' }}">{{ label }}{% if p.chance_of_playing_next_round is not none %} {{ p.chance_of_playing_next_round }}%{% endif %}</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-{% if pred %}<p class="muted small">Predictions: <code>{{ pred.model_version }}</code>, made before GW{{ pred.decision_gw }}.</p>
-{% else %}<p class="muted small">No predictions yet.</p>{% endif %}
+<p class="muted small">Colour = FPL's fixture difficulty, dark green (easiest) to dark red
+(hardest). The number under a match is its predicted points. Hover a match for the full name
+and kickoff.</p>
+{{ pred_note(pred, fx_gws) }}
 
 <h2>How each player is doing</h2>
 <p class="muted small">Each player against the others in his position this season (at least 270

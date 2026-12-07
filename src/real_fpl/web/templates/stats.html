@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo %}
+{% from "_macros.html" import team, photo, fixture_row, pred_note %}
 {% block title %}Stats{% endblock %}
 {% block head %}
 <script src="/static/chart.umd.min.js" defer></script>
@@ -22,7 +22,7 @@
     <input type="number" name="min_minutes" value="{{ min_minutes }}" min="0" step="90" onchange="this.form.submit()"></label>
   <label>Highlight
     <select name="hl" onchange="this.form.submit()">
-      <option value="best" {% if hl == "best" %}selected{% endif %}>Best and worst</option>
+      <option value="best" {% if hl == "best" %}selected{% endif %}>Best</option>
       {% if has_team %}<option value="mine" {% if hl == "mine" %}selected{% endif %}>My team</option>{% endif %}
       <option value="none" {% if hl == "none" %}selected{% endif %}>Nobody (all equal)</option>
     </select></label>
@@ -35,7 +35,7 @@
   so each position has its own baseline.
 </p>
 <p class="muted small">
-  {% if hl == "best" %}Named dots: the best and worst on each chart (names in grey are the worst).
+  {% if hl == "best" %}Named dots: the players in the lists under each chart.
   {% elif hl == "mine" %}Named, ringed dots: the players in your current squad{% if shown != season %}, as they did in {{ shown }}{% endif %}.
   {% endif %}{% if hl != "none" %}Everyone else is faded but still counts: the baseline, band and
   median are always worked out from all {{ r.n_players }} players, so picking who to show can't
@@ -66,13 +66,15 @@
       <ol class="ranked compact">{% for p in r.value.over %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
           <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
-          <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong></li>
+          <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong>
+          {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
     <div><h3>Below the band ({{ r.value.n_under }})</h3>
       <ol class="ranked compact">{% for p in r.value.under %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
           <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
-          <strong class="ranked-value neg">z {{ "%+.1f"|format(p.z) }}</strong></li>
+          <strong class="ranked-value neg">z {{ "%+.1f"|format(p.z) }}</strong>
+          {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
   </div>
   <p class="muted small">Caveat: the scatter grows with price (cheap players all score a little,
@@ -100,12 +102,25 @@
       <p class="muted small">Dashed lines: 60% of minutes, and the median points per 90 ({{ "%.1f"|format(r.minutes.median_per90) if r.minutes.median_per90 is not none else "–" }}).</p>
     </div>
   </div>
-  <h3>Top left: scores well, plays under 60% of minutes</h3>
-  <ol class="ranked compact narrow">{% for p in r.minutes.part_timers %}
-    <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-      <span class="muted small">{{ "%.0f"|format(p.x) }}% of minutes · {{ p.starts }} starts</span>
-      <strong class="ranked-value">{{ "%.1f"|format(p.y) }} /90</strong></li>
-  {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol>
+  <div class="two-lists">
+    <div><h3>Nailed and scoring: worth owning</h3>
+      <p class="muted small">Play {{ nailed }}%+ of their club's minutes and score above the median per 90.</p>
+      <ol class="ranked compact">{% for p in r.minutes.nailed %}
+        <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+          <span class="muted small">{{ "%.0f"|format(p.x) }}% of minutes</span>
+          <strong class="ranked-value pos">{{ "%.1f"|format(p.y) }} /90</strong>
+          {{ fixture_row(fixtures.get(p.code)) }}</li>
+      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+    <div><h3>Score well, but don't play enough: probably avoid</h3>
+      <p class="muted small">Under {{ part_time }}% of minutes. FPL pays nothing on the bench, so most of
+      these points per 90 never reach your team.</p>
+      <ol class="ranked compact">{% for p in r.minutes.part_timers %}
+        <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+          <span class="muted small">{{ "%.0f"|format(p.x) }}% of minutes · {{ p.starts }} starts</span>
+          <strong class="ranked-value neg">{{ "%.1f"|format(p.y) }} /90</strong>
+          {{ fixture_row(fixtures.get(p.code)) }}</li>
+      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+  </div>
 </section>
 
 {#- ---------------------------------------------------------------- 3 #}
@@ -126,23 +141,35 @@
     </div>
   </div>
   <div class="two-lists">
-    <div><h3>Scoring above xGI, beyond luck ({{ r.xgi.n_over }})</h3>
+    <div><h3>Running hot: lucky, likely to cool ({{ r.xgi.n_over }})</h3>
+      <p class="muted small">More goals + assists than their chances were worth, by more than luck
+      usually allows (p &lt; 0.05). Finishing streaks rarely last: expect fewer returns.</p>
       <ol class="ranked compact">{% for p in r.xgi.over %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
           <span class="muted small">{{ p.ga }} G+A from {{ p.xgi }} xGI</span>
-          <strong class="ranked-value pos">p {{ "%.3f"|format(p.p) }}</strong></li>
+          <strong class="ranked-value neg">p {{ "%.3f"|format(p.p) }}</strong>
+          {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
-    <div><h3>Scoring below xGI, beyond luck ({{ r.xgi.n_under }})</h3>
-      <ol class="ranked compact">{% for p in r.xgi.under %}
+    <div><h3>Due a return</h3>
+      <p class="muted small">Top quarter for chances (xGI per 90{% if r.xgi.top_xgi90 is not none %} ≥ {{ "%.2f"|format(r.xgi.top_xgi90) }}{% endif %}),
+      playing regularly, but fewer G+A than those chances were worth. Chance quality predicts
+      future returns better than past G+A does, so these should catch up.</p>
+      <ol class="ranked compact">{% for p in r.xgi.due %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
           <span class="muted small">{{ p.ga }} G+A from {{ p.xgi }} xGI</span>
-          <strong class="ranked-value neg">p {{ "%.3f"|format(p.p) }}</strong></li>
+          <strong class="ranked-value pos">−{{ "%.1f"|format(p.shortfall) }}</strong>
+          {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
   </div>
   <p class="muted small">Caveat: testing hundreds of players at p &lt; 0.05 flags about 1 in 20
   by chance even if nobody is special. Treat the lists as "worth a look", not proof. Goalkeepers
   are left out (their xGI is about zero).</p>
 </section>
+
+<p class="muted small">Chips: each player's next {{ fx_gws|length }} gameweeks{% if fx_gws %} (GW{{ fx_gws[0] }}–{{ fx_gws[-1] }}){% endif %},
+coloured by FPL's difficulty from dark green (easiest) to dark red (hardest), with predicted points
+under the first ones. Hover a chip for the opponent's full name.</p>
+{{ pred_note(pred, fx_gws) }}
 
 <script type="application/json" id="stats-data">{{ chart_data|tojson }}</script>
 {% endblock %}

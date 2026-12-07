@@ -247,3 +247,23 @@ table.data td .badge { margin-right: 0.2rem; }
   padding-bottom: 0; overflow: hidden; }
 .player-hero > div { padding-bottom: 1.25rem; }
 .photo.hero-photo { display: block; height: 140px; width: auto; margin: -0.5rem 0 0; }
+
+/* --- Fixture chips (My team table, Stats lists) -----------------------------
+   The .fdr-N colours above are FPL's own difficulty scale. A chip is the
+   opponent + venue, with the predicted points for that match on a second line. */
+.fx { display: block; line-height: 1.2; }
+.fx-venue { font-weight: 400; opacity: 0.8; font-size: 0.75em; }
+.fx-pred { display: block; font-weight: 800; font-size: 0.95em; font-variant-numeric: tabular-nums; }
+.fx-blank { display: block; text-align: center; color: var(--muted); }
+td.fx-cell { min-width: 4.2rem; padding: 0.3rem; vertical-align: middle; }
+td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
+.fx-row { display: inline-flex; gap: 3px; margin-left: 0.4rem; }
+.fx-gw { display: flex; flex-direction: column; gap: 2px; width: 2.9rem; }
+.fx.fx-mini { padding: 0.1rem 0.15rem; font-size: 0.68rem; border-radius: 3px; }
+.fx-blank.fx-mini { font-size: 0.68rem; }
+.fdr + .fdr.fx-mini { margin-top: 0; }
+/* Stats lists carry 5 fixture chips per row, which needs the full width: the
+   lists stack instead of sitting side by side, and the text never wraps. */
+.stat-section .two-lists { grid-template-columns: 1fr; }
+.stat-section .ranked li > .muted.small, .stat-section .ranked-value { white-space: nowrap; }
+.stat-section .ranked .fx-row { flex: none; }

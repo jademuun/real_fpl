@@ -6,8 +6,8 @@
   const muted = css.getPropertyValue("--muted").trim();
   const fg = css.getPropertyValue("--fg").trim();
 
-  // Highlighting: the server tags a few dots per chart with `hl` ("best",
-  // "worst" or "mine"); everyone else is drawn faded, so the eye goes to the
+  // Highlighting: the server tags a few dots per chart with `hl` ("best" or
+  // "mine"); everyone else is drawn faded, so the eye goes to the
   // names. With highlighting off ("none"), nobody is tagged and all dots are
   // drawn the same.
   let highlighting = false;
@@ -67,7 +67,7 @@
           const spot = spots.find(b => inside(b) && !overlaps(b));
           if (!spot) return;
           taken.push(spot);
-          ctx.fillStyle = p.hl === "worst" ? muted : fg;
+          ctx.fillStyle = fg;
           ctx.fillText(p.name, spot.x, spot.y + h / 2);
         });
       });

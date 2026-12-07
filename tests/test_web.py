@@ -493,3 +493,44 @@ def test_player_photos_come_from_config_with_a_fallback(client):
     # First URL in src, the rest queued for the onerror fallback.
     assert f'src="{_photo_urls("p1")[0]}"' in r.text and "data-next=" in r.text
     assert 'class="photo avatar"' in client.get("/players").text
+
+
+def test_upcoming_gameweek_is_by_the_clock(conn):
+    from datetime import datetime, timezone
+
+    def at(day):
+        return queries.upcoming_gameweek(conn, SEASON, datetime(2026, 9, day, tzinfo=timezone.utc))
+
+    assert at(1) == 4      # nothing kicked off yet
+    assert at(12) == 5     # GW4 started (10th); GW5's first match is the 17th
+    assert at(18) is None  # GW5 started too, and the test season has no GW6
+
+
+def test_player_fixtures_doubles_blanks_and_predictions(pred_db):
+    c = sqlite3.connect(pred_db)
+    c.row_factory = sqlite3.Row
+    pred = queries.live_predictions(c, SEASON)        # trees_v1, decision GW4
+    fx = queries.player_fixtures(c, SEASON, {"p1", "nobody"}, 4, n=3, pred=pred)
+    assert set(fx) == {"p1"}                          # unknown player: no row, not blanks
+    gw4, gw5, gw6 = fx["p1"]
+    assert [(f["opponent"], f["venue"], f["difficulty"], f["pred"]) for f in gw4["fixtures"]] \
+        == [("LIV", "H", 4, 4.26)]
+    # Double gameweek: two matches, in kickoff order, each from p1's side.
+    assert [(f["venue"], f["difficulty"]) for f in gw5["fixtures"]] == [("A", 5), ("H", 4)]
+    assert all(f["pred"] is None for f in gw5["fixtures"])  # no row for those fixtures
+    assert gw6 == {"gameweek": 6, "fixtures": []}             # blank gameweek
+    # Without predictions, fixtures still come back.
+    assert queries.player_fixtures(c, SEASON, ["p1"], 4, n=1)["p1"][0]["fixtures"][0]["pred"] is None
+
+
+def test_team_page_fixture_columns(pred_db, monkeypatch):
+    _add_team(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/team")
+    assert ">GW4<" in r.text and ">GW5<" in r.text and ">GW8<" in r.text
+    assert "Pred 3 GW" not in r.text and "fdr-4" in r.text and ">4.3<" in r.text
+    assert "out of date" not in r.text
+    # A week later the predictions (made before GW4) no longer cover what's next.
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 5)
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/team")
+    assert "out of date" in r.text and "refresh-predict.sh" in r.text

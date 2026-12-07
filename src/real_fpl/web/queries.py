@@ -13,6 +13,7 @@ means in one place (config/sources.yaml).
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
@@ -246,6 +247,111 @@ def next_gameweek(conn: sqlite3.Connection, season: str) -> int | None:
         (season,),
     ).fetchone()
     return row[0] if row else None
+
+
+def upcoming_gameweek(
+    conn: sqlite3.Connection, season: str, now: datetime | None = None
+) -> int | None:
+    """The next gameweek whose matches haven't started: the one transfers are for.
+
+    By the clock, not by `fixtures.finished`: that flag only updates on the
+    weekly full fetch, so on a laptop copy a long-finished gameweek can still
+    look unplayed. Kickoff times are known all season. This is "the first
+    gameweek whose first kickoff is still ahead", which is a few hours later
+    than the real deadline (~90 min before it), close enough for display.
+    `now` is a parameter so tests don't depend on the date they run.
+    """
+    now = now or datetime.now(timezone.utc)
+    row = conn.execute(
+        """
+        SELECT MIN(gameweek) FROM (
+            SELECT gameweek, MIN(kickoff_utc) AS first_kickoff FROM fixtures
+            WHERE season = ? AND gameweek IS NOT NULL GROUP BY gameweek)
+        WHERE first_kickoff > ?
+        """,
+        # Same text format as stored ("2026-08-21T19:00:00Z"), so the string
+        # comparison is also a time comparison.
+        (season, now.strftime("%Y-%m-%dT%H:%M:%SZ")),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def player_fixtures(
+    conn: sqlite3.Connection,
+    season: str,
+    codes: set[str] | list[str],
+    from_gw: int,
+    n: int = 5,
+    pred: dict[str, Any] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """Each player's next n gameweeks: opponent, venue, difficulty, prediction.
+
+    {opta_code: [{"gameweek": 15, "fixtures": [...]}, ...]}, one entry per
+    gameweek. `fixtures` is a list for the same reason as in fixture_grid: 2
+    entries in a double gameweek, none in a blank one.
+
+    The club is the player's club *now* (season_players), which is the right
+    one for matches still to come. `pred` is the expected points for that one
+    match from the `predictions` table, for the live model and deadline, or
+    None where it doesn't cover the match (beyond its 3-gameweek horizon, or
+    predictions made before an earlier deadline and not rerun since).
+    """
+    codes = [c for c in codes if c]
+    if not codes:
+        return {}
+    gws = list(range(from_gw, from_gw + n))
+    marks = ",".join("?" * len(codes))
+    club = {r[0]: r[1] for r in conn.execute(
+        f"SELECT opta_code, fpl_team_id FROM season_players WHERE season = ? AND opta_code IN ({marks})",
+        (season, *codes))}
+    names = {r["fpl_team_id"]: r for r in teams(conn, season)}
+
+    by_team: dict[int, dict[int, list[dict[str, Any]]]] = {}
+    for f in conn.execute(
+        """
+        SELECT fpl_fixture_id, gameweek, kickoff_utc, team_h, team_a,
+               team_h_difficulty, team_a_difficulty
+        FROM fixtures WHERE season = ? AND gameweek BETWEEN ? AND ?
+        ORDER BY kickoff_utc
+        """,
+        (season, gws[0], gws[-1]),
+    ):
+        for team_id, opp_id, venue, diff in (
+            (f["team_h"], f["team_a"], "H", f["team_h_difficulty"]),
+            (f["team_a"], f["team_h"], "A", f["team_a_difficulty"]),
+        ):
+            opp = names.get(opp_id)
+            by_team.setdefault(team_id, {}).setdefault(f["gameweek"], []).append({
+                "fixture_id": f["fpl_fixture_id"], "kickoff_utc": f["kickoff_utc"],
+                "opponent": opp["short_name"] if opp else "?",
+                "opponent_name": opp["name"] if opp else "?",
+                "venue": venue, "difficulty": diff,
+            })
+
+    preds: dict[tuple[str, int], float] = {}
+    if pred and _has_table(conn, "predictions"):
+        preds = {(r[0], r[1]): r[2] for r in conn.execute(
+            f"""
+            SELECT opta_code, fpl_fixture_id, pred_points FROM predictions
+            WHERE season = ? AND decision_gw = ? AND model_version = ?
+              AND opta_code IN ({marks})
+            """,
+            (season, pred["decision_gw"], pred["model_version"], *codes))}
+
+    out = {}
+    for code in codes:
+        if code not in club:
+            # Not in this season's squad lists (left the league; seen on a past
+            # season's Stats page): no fixtures, rather than five fake blanks.
+            continue
+        team_gws = by_team.get(club[code], {})
+        out[code] = [
+            {"gameweek": gw,
+             "fixtures": [{**f, "pred": preds.get((code, f["fixture_id"]))}
+                          for f in team_gws.get(gw, [])]}
+            for gw in gws
+        ]
+    return out
 
 
 def fixture_grid(
@@ -529,14 +635,11 @@ def my_team(
                    (SELECT pg.pred_points FROM predictions_gw pg
                      WHERE pg.season = :season AND pg.opta_code = ep.opta_code
                        AND pg.decision_gw = :dgw AND pg.model_version = :mv
-                       AND pg.gameweek = :dgw)                         AS pred_next,
-                   (SELECT SUM(pg.pred_points) FROM predictions_gw pg
-                     WHERE pg.season = :season AND pg.opta_code = ep.opta_code
-                       AND pg.decision_gw = :dgw AND pg.model_version = :mv) AS pred_3gw"""
+                       AND pg.gameweek = :dgw)                         AS pred_next"""
     else:
         # predictions_gw may not exist (yet, or mid-rebuild); naming it in the
         # SQL would fail the whole query, so leave it out entirely.
-        pred_cols = "NULL AS pred_next, NULL AS pred_3gw"
+        pred_cols = "NULL AS pred_next"
     if _has_table(conn, "entry_auto_subs"):
         # Joined on the element id, not opta_code: within one season and
         # gameweek it's stable, and it's never NULL (opta_code can be).
