@@ -128,7 +128,7 @@
     </div>
   </div>
   <div class="two-lists">
-    <div><h3>Nailed and scoring: worth owning</h3>
+    <div><h3>Nailed and scoring: worth owning ({{ r.minutes.n_nailed }})</h3>
       <p class="muted small">Played {{ nailed }}%+ of the minutes in their club's last {{ recent_n }}
       matches, and score above the median per 90.</p>
       <ol class="ranked compact">{% for p in r.minutes.nailed %}
@@ -137,7 +137,7 @@
           <strong class="ranked-value pos">{{ "%.1f"|format(p.y) }} /90</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
-    <div><h3>Score well, but don't play enough: probably avoid</h3>
+    <div><h3>Score well, but don't play enough: probably avoid ({{ r.minutes.n_part_timers }})</h3>
       <p class="muted small">Under {{ part_time }}% of the minutes in their club's last {{ recent_n }}
       matches, while fit. FPL pays nothing on the bench, so most of these points per 90 never
       reach your team.</p>
@@ -184,7 +184,7 @@
           <strong class="ranked-value neg">p {{ "%.3f"|format(p.p) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
-    <div><h3>Due a return</h3>
+    <div><h3>Due a return ({{ r.xgi.n_due }})</h3>
       <p class="muted small">Top quarter for chances (xGI per 90{% if r.xgi.top_xgi90 is not none %} ≥ {{ "%.2f"|format(r.xgi.top_xgi90) }}{% endif %}),
       playing regularly, but fewer G+A than those chances were worth. Chance quality predicts
       future returns better than past G+A does, so these should catch up.</p>

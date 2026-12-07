@@ -314,8 +314,9 @@ def analyse(
                   "fit": fit},
         "minutes": {"points": minutes_pts, "median_per90": med_per90,
                     "part_timers": part_timers[:n_list], "nailed": nailed[:n_list],
+                    "n_part_timers": len(part_timers), "n_nailed": len(nailed),
                     "out_now": out_now},
-        "xgi": {"points": xgi_pts, "over": finishing_over[:n_list], "due": due[:n_list],
+        "xgi": {"points": xgi_pts, "over": finishing_over[:n_list], "due": due[:n_list], "n_due": len(due),
                 "n_over": len(finishing_over), "top_xgi90": top_xgi90},
     }
 
