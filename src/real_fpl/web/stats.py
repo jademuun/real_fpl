@@ -180,14 +180,6 @@ def _mark(*groups: list[dict]) -> None:
             p["hl"] = "best"
 
 
-def quantile(values: list[float], q: float) -> float | None:
-    """The value below which a share q of the data falls (nearest rank)."""
-    if not values:
-        return None
-    v = sorted(values)
-    return v[min(len(v) - 1, int(q * (len(v) - 1)))]
-
-
 def analyse(
     rows: list[dict],
     min_minutes: int = 270,
@@ -287,16 +279,13 @@ def analyse(
     # "Due a return": the mirror image of running hot, chosen for usefulness
     # rather than by the Poisson test. Below xGI at p < 0.05 almost never fires
     # (small counts), and when it does it's low-xGI defenders nobody would buy.
-    # What predicts future goals is chance quality, so: players in the top
-    # quarter for xGI per 90, playing regularly, with fewer G+A than their
-    # chances were worth. Finishing streaks mostly even out, so these are the
-    # ones whose returns should catch up. Biggest shortfall first.
-    top_xgi90 = quantile([p["x"] for p in xgi_pts], 0.75)
+    # What predicts future goals is chance quality, so: players with fewer G+A
+    # than their chances were worth, playing regularly, MOST chances first
+    # (total xGI). Finishing streaks mostly even out, so the more chances a
+    # player gets, the more his returns should catch up.
     due = sorted(
-        (p for p in xgi_pts
-         if top_xgi90 is not None and p["x"] >= top_xgi90 and p["share"] >= PART_TIME
-         and p["shortfall"] > 0),
-        key=lambda p: -p["shortfall"],
+        (p for p in xgi_pts if p["share"] >= PART_TIME and p["shortfall"] > 0),
+        key=lambda p: -p["xgi"],
     )
 
     for pts in (value_pts, minutes_pts, xgi_pts):
@@ -325,7 +314,7 @@ def analyse(
                     "n_part_timers": len(part_timers), "n_nailed": len(nailed),
                     "out_now": out_now},
         "xgi": {"points": xgi_pts, "over": finishing_over[:n_list], "due": due[:n_list], "n_due": len(due),
-                "n_over": len(finishing_over), "top_xgi90": top_xgi90},
+                "n_over": len(finishing_over)},
     }
 
 

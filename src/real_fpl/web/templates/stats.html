@@ -170,13 +170,13 @@
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
     <div><h3>Due a return ({{ r.xgi.n_due }})</h3>
-      <p class="muted small">Top quarter for chances (xGI per 90{% if r.xgi.top_xgi90 is not none %} ≥ {{ "%.2f"|format(r.xgi.top_xgi90) }}{% endif %}),
-      playing regularly, but fewer G+A than those chances were worth. Chance quality predicts
-      future returns better than past G+A does, so these should catch up.</p>
+      <p class="muted small">Fewer goals + assists than their chances were worth (G+A below xGI),
+      playing regularly; most chances (xGI) first. Chance quality predicts future returns better
+      than past G+A does, so these should catch up.</p>
       <ol class="ranked compact">{% for p in r.xgi.due %}
         <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">{{ p.ga }} G+A from {{ p.xgi }} xGI</span>
-          <strong class="ranked-value pos">−{{ "%.1f"|format(p.shortfall) }}</strong>
+          <span class="muted small">{{ p.ga }} G+A, {{ "%.1f"|format(p.shortfall) }} short</span>
+          <strong class="ranked-value pos">{{ "%.1f"|format(p.xgi) }} xGI</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
   </div>
