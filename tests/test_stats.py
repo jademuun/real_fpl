@@ -116,17 +116,17 @@ def test_nailed_needs_minutes_and_above_median_scoring():
     assert [p["name"] for p in m["part_timers"]] == ["cameo"]
 
 
-def test_due_a_return_is_below_xgi_regular_minutes_most_xgi_first():
-    rows = [_row(f"m{i}", 6.0, 40, goals=1, xgi=1.0) for i in range(8)]   # exactly on xGI
+def test_due_a_return_is_big_chances_regular_minutes_and_a_shortfall():
+    # 8 ordinary attackers (xGI 1.0 in 900 min = 0.1/90) set the top quarter.
+    rows = [_row(f"m{i}", 6.0, 40, goals=1, xgi=1.0) for i in range(8)]
     rows += [
-        _row("due", 8.0, 50, goals=2, xgi=6.0),                     # short by 4, xGI 6.0
-        _row("unluckier", 8.0, 50, goals=1, xgi=5.5),               # short by 4.5, xGI 5.5
-        _row("small", 5.0, 40, goals=0, xgi=0.8),                   # short, few chances: last
+        _row("due", 8.0, 50, goals=2, xgi=6.0),                     # short by 4
+        _row("unluckier", 8.0, 50, goals=1, xgi=6.5),               # short by 5.5
         _row("scoring", 8.0, 80, goals=7, xgi=6.0),                 # above xGI: not due
-        _row("bench", 8.0, 30, goals=0, xgi=7.0, minutes=400),      # 40% of minutes
+        _row("bench", 8.0, 30, goals=0, xgi=4.0, minutes=400),      # 40% of minutes
     ]
     x = stats.analyse(rows)["xgi"]
-    assert [p["name"] for p in x["due"]] == ["due", "unluckier", "small"]
+    assert [p["name"] for p in x["due"]] == ["unluckier", "due"]
 
 
 def test_highlight_mine_and_none():
