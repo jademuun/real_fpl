@@ -534,3 +534,15 @@ def test_team_page_fixture_columns(pred_db, monkeypatch):
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 5)
     r = TestClient(create_app(pred_db, season=SEASON)).get("/team")
     assert "out of date" in r.text and "refresh-predict.sh" in r.text
+
+
+def test_easiest_teams_sums_ease_so_doubles_count(conn):
+    # GW4: ARS (1) at home to LIV, difficulty 4 -> ease 2; LIV (2) difficulty 3 -> ease 3.
+    # GW5 is a double: ARS gets 5 and 4 (ease 1 + 2), LIV gets 2 and 3 (ease 4 + 3).
+    top = queries.easiest_teams(conn, SEASON, 4, n=2, k=3)
+    assert [(t["short_name"], t["ease"], t["n_matches"]) for t in top] == [
+        ("LIV", 10, 3), ("ARS", 5, 3)]
+    assert top[0]["avg_difficulty"] == pytest.approx(8 / 3)
+    # Entries per gameweek, ready for the fixture chips: GW5 holds both matches.
+    assert [len(e["fixtures"]) for e in top[0]["entries"]] == [1, 2]
+    assert queries.easiest_teams(conn, SEASON, 4, n=2, k=1)[0]["short_name"] == "LIV"

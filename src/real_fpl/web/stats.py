@@ -196,7 +196,7 @@ def analyse(
     # 1. Points vs price ------------------------------------------------------
     priced = [r for r in played if r["price"] is not None]
     fit = linear_fit([r["price"] for r in priced], [r["points"] for r in priced])
-    value_pts, value_band, over, under = [], [], [], []
+    value_pts, value_band, over = [], [], []
     if fit:
         for r in priced:
             z = residual_z(fit, r["price"], r["points"])
@@ -205,8 +205,6 @@ def analyse(
             value_pts.append(p)
             if z > Z95:
                 over.append(p)
-            elif z < -Z95:
-                under.append(p)
         lo_x = min(r["price"] for r in priced)
         hi_x = max(r["price"] for r in priced)
         steps = 24
@@ -216,7 +214,6 @@ def analyse(
             value_band.append({"x": round(x, 2), "fit": round(fit.predict(x), 2),
                                "lo": round(lo, 2), "hi": round(hi, 2)})
     over.sort(key=lambda p: -p["z"])
-    under.sort(key=lambda p: p["z"])
 
     # 2. Minutes: share of available minutes vs points per 90 ----------------
     minutes_pts = []
@@ -285,13 +282,30 @@ def analyse(
     return {
         "n_players": len(played),
         "value": {"points": value_pts, "band": value_band, "over": over[:n_list],
-                  "under": under[:n_list], "n_over": len(over), "n_under": len(under),
+                  "n_over": len(over),
                   "fit": fit},
         "minutes": {"points": minutes_pts, "median_per90": med_per90,
                     "part_timers": part_timers[:n_list], "nailed": nailed[:n_list]},
         "xgi": {"points": xgi_pts, "over": finishing_over[:n_list], "due": due[:n_list],
                 "n_over": len(finishing_over), "top_xgi90": top_xgi90},
     }
+
+
+def above_line_by_team(
+    value_points: list[dict], team_shorts: list[str], n: int = 6
+) -> dict[str, list[dict]]:
+    """For each team, its players scoring above the price baseline (z > 0),
+    best first: who to buy from a club with an easy run of fixtures.
+
+    z > 0 rather than "outside the band": the band picks out rare outliers,
+    and a club rarely has one. Anyone already beating the line for his price,
+    about to face easy opponents, is a sensible short-term buy.
+    """
+    out = {}
+    for short in team_shorts:
+        players = [p for p in value_points if p["team"] == short and p["z"] > 0]
+        out[short] = sorted(players, key=lambda p: -p["z"])[:n]
+    return out
 
 
 def verdicts(rows: list[dict], codes: set[str], min_minutes: int = 270) -> dict[str, dict]:

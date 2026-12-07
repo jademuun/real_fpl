@@ -69,13 +69,28 @@
           <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
       {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
-    <div><h3>Below the band ({{ r.value.n_under }})</h3>
-      <ol class="ranked compact">{% for p in r.value.under %}
-        <li>{{ team(p.team) }}{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
-          <span class="muted small">£{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
-          <strong class="ranked-value neg">z {{ "%+.1f"|format(p.z) }}</strong>
+    <div><h3>Easiest fixtures: who to buy from those clubs</h3>
+      {% if easy_teams %}
+      <p class="muted small">The {{ easy_teams|length }} clubs with the easiest next {{ fx_gws|length }}
+      gameweeks{% if fx_gws %} (GW{{ fx_gws[0] }}–{{ fx_gws[-1] }}){% endif %}, and their players already
+      scoring above the baseline for their price (z &gt; 0). Each match counts 6 − difficulty, so an
+      easy match is worth 5 and a hard one 1; a double gameweek counts twice, a blank not at all.</p>
+      {% for t in easy_teams %}
+      <div class="easy-team">
+        <span class="easy-team-name">{{ team(t.short_name) }} {{ t.name }}</span>
+        <span class="muted small">{{ t.n_matches }} matches · average difficulty {{ "%.1f"|format(t.avg_difficulty) }}</span>
+        {{ fixture_row(t.entries) }}
+      </div>
+      <ol class="ranked compact">{% for p in easy_players.get(t.short_name, []) %}
+        <li>{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+          <span class="muted small">{{ p.pos }} · £{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
+          <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong>
           {{ fixture_row(fixtures.get(p.code)) }}</li>
-      {% else %}<li class="muted small">Nobody.</li>{% endfor %}</ol></div>
+      {% else %}<li class="muted small">Nobody above the baseline{% if pos %} at {{ pos }}{% endif %}.</li>{% endfor %}</ol>
+      {% endfor %}
+      {% else %}<p class="muted small">Shown for the current season ({{ season }}) only: the
+      fixtures are this season's.</p>{% endif %}
+    </div>
   </div>
   <p class="muted small">Caveat: the scatter grows with price (cheap players all score a little,
   expensive ones score a lot or little), and one straight band treats it as constant. So the

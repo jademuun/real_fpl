@@ -267,3 +267,7 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
 .stat-section .two-lists { grid-template-columns: 1fr; }
 .stat-section .ranked li > .muted.small, .stat-section .ranked-value { white-space: nowrap; }
 .stat-section .ranked .fx-row { flex: none; }
+.easy-team { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+  margin-top: 0.9rem; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--row-hover); }
+.easy-team-name { font-weight: 700; }
+.easy-team .fx-row { margin-left: auto; }

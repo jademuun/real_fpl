@@ -378,9 +378,23 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         rows = queries.season_totals(conn, shown, pos or None)
         result = stats.analyse(rows, min_minutes=mins, highlight=hl, mine=mine)
         fit = result["value"]["fit"]
+        # Best fixtures: the clubs with the easiest next 5 gameweeks, and their
+        # players already above the price baseline. Current season only: the
+        # fixtures are this season's, so pairing them with another season's
+        # form (and clubs) would mix two different things.
+        easy_teams, easy_players = [], {}
+        upcoming = queries.upcoming_gameweek(conn, season)
+        if shown == season and upcoming is not None:
+            easy_teams = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS)
+            easy_players = stats.above_line_by_team(
+                result["value"]["points"], [t["short_name"] for t in easy_teams])
+            if hl == "best":   # named on the chart too: chart and lists agree
+                for group in easy_players.values():
+                    for p in group:
+                        p["hl"] = "best"
         # Fixtures only for players named in a list: one query for all of them.
         listed = {p["code"] for group in (
-            result["value"]["over"], result["value"]["under"],
+            result["value"]["over"], *easy_players.values(),
             result["minutes"]["nailed"], result["minutes"]["part_timers"],
             result["xgi"]["over"], result["xgi"]["due"]) for p in group}
         pred = queries.live_predictions(conn, season)
@@ -398,7 +412,8 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
              "positions": queries.POSITIONS, "min_minutes": mins,
              "r": result, "fit": fit, "chart_data": chart_data,
              "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
-             "pred": pred, "nailed": stats.NAILED, "part_time": stats.PART_TIME},
+             "pred": pred, "nailed": stats.NAILED, "part_time": stats.PART_TIME,
+             "easy_teams": easy_teams, "easy_players": easy_players},
         )
 
     @app.get("/fixtures", response_class=HTMLResponse)

@@ -276,6 +276,68 @@ def upcoming_gameweek(
     return row[0] if row else None
 
 
+def _team_fixtures(
+    conn: sqlite3.Connection, season: str, gws: list[int]
+) -> dict[int, dict[int, list[dict[str, Any]]]]:
+    """{fpl_team_id: {gameweek: [fixture, ...]}} for these gameweeks, each
+    fixture seen from that team's side (its opponent, venue and difficulty).
+    Shared by player_fixtures and easiest_teams so both read fixtures the same way."""
+    names = {r["fpl_team_id"]: r for r in teams(conn, season)}
+    by_team: dict[int, dict[int, list[dict[str, Any]]]] = {}
+    for f in conn.execute(
+        """
+        SELECT fpl_fixture_id, gameweek, kickoff_utc, team_h, team_a,
+               team_h_difficulty, team_a_difficulty
+        FROM fixtures WHERE season = ? AND gameweek BETWEEN ? AND ?
+        ORDER BY kickoff_utc
+        """,
+        (season, gws[0], gws[-1]),
+    ):
+        for team_id, opp_id, venue, diff in (
+            (f["team_h"], f["team_a"], "H", f["team_h_difficulty"]),
+            (f["team_a"], f["team_h"], "A", f["team_a_difficulty"]),
+        ):
+            opp = names.get(opp_id)
+            by_team.setdefault(team_id, {}).setdefault(f["gameweek"], []).append({
+                "fixture_id": f["fpl_fixture_id"], "kickoff_utc": f["kickoff_utc"],
+                "opponent": opp["short_name"] if opp else "?",
+                "opponent_name": opp["name"] if opp else "?",
+                "venue": venue, "difficulty": diff,
+            })
+    return by_team
+
+
+def easiest_teams(
+    conn: sqlite3.Connection, season: str, from_gw: int, n: int = 5, k: int = 3
+) -> list[dict[str, Any]]:
+    """The k clubs with the easiest next n gameweeks.
+
+    Each match scores an "ease" of 6 - difficulty (FPL's 1-5 scale), so the
+    easiest match is worth 5 and the hardest 1. Summed, not averaged: a double
+    gameweek is two chances to score and adds two matches' worth, and a blank
+    gameweek adds nothing, which is how they play out in FPL points. Ties go to
+    the lower average difficulty, then the name, so the order is stable.
+    """
+    gws = list(range(from_gw, from_gw + n))
+    by_team = _team_fixtures(conn, season, gws)
+    out = []
+    for t in teams(conn, season):
+        team_gws = by_team.get(t["fpl_team_id"], {})
+        matches = [f for gw in gws for f in team_gws.get(gw, [])]
+        diffs = [f["difficulty"] for f in matches if f["difficulty"] is not None]
+        if not diffs:
+            continue
+        out.append({
+            "fpl_team_id": t["fpl_team_id"], "short_name": t["short_name"], "name": t["name"],
+            "ease": sum(6 - d for d in diffs), "avg_difficulty": sum(diffs) / len(diffs),
+            "n_matches": len(matches),
+            "entries": [{"gameweek": gw, "fixtures": [{**f, "pred": None} for f in team_gws.get(gw, [])]}
+                        for gw in gws],
+        })
+    out.sort(key=lambda t: (-t["ease"], t["avg_difficulty"], t["name"]))
+    return out[:k]
+
+
 def player_fixtures(
     conn: sqlite3.Connection,
     season: str,
@@ -304,29 +366,7 @@ def player_fixtures(
     club = {r[0]: r[1] for r in conn.execute(
         f"SELECT opta_code, fpl_team_id FROM season_players WHERE season = ? AND opta_code IN ({marks})",
         (season, *codes))}
-    names = {r["fpl_team_id"]: r for r in teams(conn, season)}
-
-    by_team: dict[int, dict[int, list[dict[str, Any]]]] = {}
-    for f in conn.execute(
-        """
-        SELECT fpl_fixture_id, gameweek, kickoff_utc, team_h, team_a,
-               team_h_difficulty, team_a_difficulty
-        FROM fixtures WHERE season = ? AND gameweek BETWEEN ? AND ?
-        ORDER BY kickoff_utc
-        """,
-        (season, gws[0], gws[-1]),
-    ):
-        for team_id, opp_id, venue, diff in (
-            (f["team_h"], f["team_a"], "H", f["team_h_difficulty"]),
-            (f["team_a"], f["team_h"], "A", f["team_a_difficulty"]),
-        ):
-            opp = names.get(opp_id)
-            by_team.setdefault(team_id, {}).setdefault(f["gameweek"], []).append({
-                "fixture_id": f["fpl_fixture_id"], "kickoff_utc": f["kickoff_utc"],
-                "opponent": opp["short_name"] if opp else "?",
-                "opponent_name": opp["name"] if opp else "?",
-                "venue": venue, "difficulty": diff,
-            })
+    by_team = _team_fixtures(conn, season, gws)
 
     preds: dict[tuple[str, int], float] = {}
     if pred and _has_table(conn, "predictions"):

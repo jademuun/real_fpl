@@ -144,3 +144,11 @@ def test_verdicts_compare_within_position():
     assert v["dstar"]["value"]["z"] > 1 and ("beats his price", "ok") in v["dstar"]["flags"]
     assert v["fweak"]["value"]["z"] < -1 and ("below his price", "bad") in v["fweak"]["flags"]
     assert "cameo" not in v  # under 270 minutes: no verdict
+
+
+def test_above_line_by_team_keeps_positive_z_best_first():
+    pts = [{"team": "ARS", "z": 0.5, "name": "a"}, {"team": "ARS", "z": 1.5, "name": "b"},
+           {"team": "ARS", "z": -0.2, "name": "below"}, {"team": "LIV", "z": 2.0, "name": "c"}]
+    got = stats.above_line_by_team(pts, ["ARS", "CHE"])
+    assert [p["name"] for p in got["ARS"]] == ["b", "a"]
+    assert got["CHE"] == []          # a club with nobody above the line still gets its row
