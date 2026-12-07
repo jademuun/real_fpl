@@ -385,8 +385,9 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
             result["value"]["over"], result["value"]["near"],
             result["minutes"]["nailed"], result["minutes"]["part_timers"],
             result["xgi"]["over"], result["xgi"]["due"]) for p in group}
-        pred = queries.live_predictions(conn, season)
-        fixtures, fx_gws = _next_fixtures(conn, listed, pred)
+        # Fixtures only, no predictions: Stats is about what players have done;
+        # the predictions live on My team, Predictions and Best fixtures.
+        fixtures, fx_gws = _next_fixtures(conn, listed, pred=None)
         chart_data = {
             "value": {k: result["value"][k] for k in ("points", "band")},
             "minutes": {"points": result["minutes"]["points"],
@@ -401,7 +402,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
              "positions": queries.POSITIONS, "min_minutes": mins,
              "r": result, "fit": fit, "chart_data": chart_data,
              "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
-             "pred": pred, "nailed": stats.NAILED, "part_time": stats.PART_TIME,
+             "nailed": stats.NAILED, "part_time": stats.PART_TIME,
              "recent_n": queries.RECENT_MATCHES, "near_band": stats.NEAR_BAND},
         )
 
