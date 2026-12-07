@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team %}
+{% from "_macros.html" import team, photo, fixture_chips, pred_note %}
 {% block title %}My team{% endblock %}
 
 {#- One player on the pitch: a big shirt, the name, and two numbers. #}
@@ -15,6 +15,8 @@
     {% if p.is_captain %}<span class="armband" title="Captain">{{ "TC" if p.multiplier == 3 else "C" }}</span>
     {% elif p.is_vice_captain %}<span class="armband vice" title="Vice-captain">V</span>{% endif %}
     {% if p.status and p.status != "a" %}<span class="pick-flag {{ tone }}" title="{{ label }}">!</span>{% endif %}
+    {% if p.sub_in %}<span class="pick-sub in" title="Came on as an automatic sub">↑</span>
+    {% elif p.sub_out %}<span class="pick-sub out" title="Didn't play: automatically subbed off">↓</span>{% endif %}
   </span>
   <span class="pick-name">{{ p.web_name }}</span>
   <span class="pick-stats">
@@ -70,34 +72,77 @@
   {% for p in squad.bench %}{{ card(p, bench=True) }}{% endfor %}
 </div>
 
-<h2>Squad and predictions</h2>
+<h2>Squad, fixtures and predictions</h2>
 <div class="table-wrap">
 <table class="data">
   <thead><tr>
     <th>Player</th><th>Team</th><th>Pos</th><th class="num">£m</th>
     <th class="num">GW{{ squad.gameweek }} pts</th>
-    <th class="num">Pred next GW</th><th class="num">Pred 3 GW</th><th>Status</th>
+    {% for gw in fx_gws %}<th class="fx-head">GW{{ gw }}</th>{% endfor %}
+    <th>Status</th>
   </tr></thead>
   <tbody>
   {% for p in squad.picks %}
     {% set label, tone = status(p.status) %}
     <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
-      <td>{% if p.opta_code %}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }} <span class="muted small" title="FPL element id; not yet matched to a player">(unmatched)</span>{% endif %}
+      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }} <span class="muted small" title="FPL element id; not yet matched to a player">(unmatched)</span>{% endif %}
         {% if p.is_captain %}<span class="tag">C</span>{% elif p.is_vice_captain %}<span class="tag">V</span>{% endif %}
-        {% if p.slot > 11 %}<span class="muted small">bench</span>{% endif %}</td>
+        {% if p.slot > 11 %}<span class="muted small">bench</span>{% endif %}
+        {% if p.sub_in %}<span class="badge ok" title="Came on as an automatic sub: his points counted">subbed on</span>
+        {% elif p.sub_out %}<span class="badge warn" title="Didn't play, so FPL brought on a bench player">subbed off</span>{% endif %}</td>
       <td>{{ team(p.team) }}</td>
       <td>{{ p.position or "" }}</td>
       <td class="num">{{ "%.1f"|format(p.price) if p.price is not none else "" }}</td>
       <td class="num">{{ p.gw_points if p.gw_points is not none else "–" }}</td>
-      <td class="num">{{ "%.1f"|format(p.pred_next) if p.pred_next is not none else "" }}</td>
-      <td class="num"><strong>{{ "%.1f"|format(p.pred_3gw) if p.pred_3gw is not none else "" }}</strong></td>
+      {#- Unmapped picks (no opta_code) have no club to look fixtures up by. #}
+      {% for e in fixtures.get(p.opta_code, []) %}
+      <td class="fx-cell{% if not e.fixtures %} blank{% endif %}">{{ fixture_chips(e) }}</td>
+      {% else %}{% for gw in fx_gws %}<td></td>{% endfor %}{% endfor %}
       <td>{% if p.status and p.status != "a" %}<span class="badge {{ tone }}" title="{{ p.news or '' }}">{{ label }}{% if p.chance_of_playing_next_round is not none %} {{ p.chance_of_playing_next_round }}%{% endif %}</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-{% if pred %}<p class="muted small">Predictions: <code>{{ pred.model_version }}</code>, made before GW{{ pred.decision_gw }}.</p>
-{% else %}<p class="muted small">No predictions yet.</p>{% endif %}
+<p class="muted small">Colour = FPL's fixture difficulty, dark green (easiest) to dark red
+(hardest). The number under a match is its predicted points. Hover a match for the full name
+and kickoff.</p>
+{{ pred_note(pred, fx_gws) }}
+
+<h2>How each player is doing</h2>
+<p class="muted small">Each player against the others in his position this season (at least 270
+minutes), using the same three measures as the <a href="/stats?hl=mine">Stats page</a>, where
+your squad is highlighted on the charts.</p>
+<div class="table-wrap">
+<table class="data">
+  <thead><tr>
+    <th>Player</th><th>Pos</th>
+    <th class="num" title="Season points, and what the price-to-points line for his position expects at his price">Points vs price</th>
+    <th class="num" title="Distance from that line in typical misses: +1 = clearly above">z</th>
+    <th class="num" title="Share of the minutes he could have played in his club's last 5 matches (matches missed while flagged injured or suspended don't count)">Minutes (last 5)</th>
+    <th class="num" title="Points per 90 minutes, vs the median for his position">Pts/90</th>
+    <th class="num" title="Goals + assists, vs expected goal involvements">G+A vs xGI</th>
+    <th>Reading</th>
+  </tr></thead>
+  <tbody>
+  {% for p in squad.picks %}{% set v = verdicts.get(p.opta_code) %}
+    <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
+      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }}{% endif %}</td>
+      <td>{{ p.position or "" }}</td>
+      {% if v %}
+      <td class="num">{% if v.value %}{{ v.value.y|int }} <span class="muted small">vs {{ v.value.expected }}</span>{% endif %}</td>
+      <td class="num">{% if v.value %}<strong class="{{ 'pos' if v.value.z >= 1 else 'neg' if v.value.z <= -1 else '' }}">{{ "%+.1f"|format(v.value.z) }}</strong>{% endif %}</td>
+      <td class="num">{% if v.minutes %}{{ "%.0f"|format(v.minutes.x) }}%{% endif %}</td>
+      <td class="num">{% if v.minutes %}{{ "%.1f"|format(v.minutes.y) }} <span class="muted small">vs {{ "%.1f"|format(v.minutes.median) }}</span>{% endif %}</td>
+      <td class="num">{% if v.xgi %}{{ v.xgi.ga }} <span class="muted small">vs {{ "%.1f"|format(v.xgi.xgi) }}</span>{% elif p.position == "GKP" %}<span class="muted small">n/a</span>{% endif %}</td>
+      <td>{% for text, tone in v.flags %}<span class="badge {{ tone }}">{{ text }}</span> {% endfor %}</td>
+      {% else %}
+      <td colspan="6" class="muted small">Under 270 minutes this season: too little to judge.</td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
 {% endif %}
 {% endblock %}

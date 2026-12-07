@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team %}
+{% from "_macros.html" import team, photo %}
 {% block title %}Home{% endblock %}
 {% block content %}
 <section class="hero">
@@ -35,7 +35,7 @@
       {% for p in in_form %}
       <li>
         {{ team(p.team) }}
-        <a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>
+        {{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>
         <span class="muted small">{{ p.position }} · £{{ "%.1f"|format(p.price) }}m</span>
         <strong class="ranked-value">{{ p.form }}</strong>
       </li>

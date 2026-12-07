@@ -3,6 +3,7 @@
 history/  -> current[]: one row per gameweek whose deadline has passed
              chips[]:   which chip was played in which gameweek
 picks/    -> picks[]:   the 15 players, slot 1-15, captaincy, multiplier
+             automatic_subs[]: who FPL subbed off and on (empty until the GW ends)
 
 Players come as that season's FPL `element` id, which FPL reassigns every
 summer. It is mapped to opta_code (the join key, invariant 1) through
@@ -63,5 +64,29 @@ def entry_picks_rows(
             "multiplier": to_int(p.get("multiplier")) or 0,
             "is_captain": to_bool_int(p.get("is_captain")) or 0,
             "is_vice_captain": to_bool_int(p.get("is_vice_captain")) or 0,
+        })
+    return rows
+
+
+def entry_auto_subs_rows(
+    picks: dict[str, Any],
+    season: str,
+    entry_id: int,
+    gameweek: int,
+    element_to_opta: dict[int, str],
+) -> list[dict[str, Any]]:
+    rows = []
+    for a in picks.get("automatic_subs") or []:
+        out, in_ = to_int(a.get("element_out")), to_int(a.get("element_in"))
+        if out is None or in_ is None:
+            continue
+        rows.append({
+            "season": season,
+            "entry_id": entry_id,
+            "gameweek": gameweek,
+            "element_out": out,
+            "element_in": in_,
+            "opta_out": element_to_opta.get(out),
+            "opta_in": element_to_opta.get(in_),
         })
     return rows

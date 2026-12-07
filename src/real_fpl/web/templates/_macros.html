@@ -6,3 +6,60 @@
 {% macro team(short) -%}
 <span class="team"><svg class="kit" aria-hidden="true"><use href="#{{ kit_id(short) }}"/></svg><span class="team-code">{{ short or "?" }}</span></span>
 {%- endmacro %}
+
+
+{#- A player's photo, loaded by the browser from the Premier League's image
+    server (config/sources.yaml, `photos`). If the first URL fails it tries the
+    next; if all fail it removes itself, so a player without a photo just shows
+    no picture rather than a broken-image icon. loading="lazy": a 600-row table
+    only downloads the photos scrolled into view. alt="" because the name is
+    always written next to it; a screen reader would only repeat it. #}
+{% macro photo(code, cls="") -%}
+{%- set urls = photo_urls(code) -%}
+{%- if urls -%}
+<img class="photo {{ cls }}" src="{{ urls[0] }}" alt="" loading="lazy"
+     data-next="{{ urls[1:]|join(' ') }}"
+     onerror="const n=this.dataset.next.split(' ').filter(Boolean);if(n.length){this.dataset.next=n.slice(1).join(' ');this.src=n[0]}else{this.remove()}">
+{%- endif -%}
+{%- endmacro %}
+
+
+{#- One gameweek of a player's fixtures: a chip per match, coloured by FPL's
+    difficulty (fdr-1 dark green = easiest ... fdr-5 dark red = hardest), with
+    the predicted points for that match underneath when the model covers it.
+    `entry` is one item of queries.player_fixtures(): {gameweek, fixtures}.
+    Two chips = double gameweek; none = blank gameweek (a dash). #}
+{% macro fixture_chips(entry, mini=False) -%}
+{%- for f in entry.fixtures -%}
+<span class="fdr fdr-{{ f.difficulty }} fx{% if mini %} fx-mini{% endif %}"
+      title="GW{{ entry.gameweek }}: {{ f.opponent_name }} ({{ 'home' if f.venue == 'H' else 'away' }}), {{ f.kickoff_utc[:16]|replace('T', ' ') }} UTC{% if f.pred is not none %} · predicted {{ '%.1f'|format(f.pred) }} pts{% endif %}">
+  {{- f.opponent }} <span class="fx-venue">{{ f.venue }}</span>
+  {%- if f.pred is not none %}<span class="fx-pred">{{ "%.1f"|format(f.pred) }}</span>{% endif -%}
+</span>
+{%- else -%}
+<span class="fx-blank{% if mini %} fx-mini{% endif %}" title="GW{{ entry.gameweek }}: no match (blank gameweek)">–</span>
+{%- endfor -%}
+{%- endmacro %}
+
+{#- A player's next gameweeks as a row of mini chips, for the Stats lists. #}
+{% macro fixture_row(entries) -%}
+{%- if entries -%}
+<span class="fx-row">{% for e in entries %}<span class="fx-gw">{{ fixture_chips(e, mini=True) }}</span>{% endfor %}</span>
+{%- endif -%}
+{%- endmacro %}
+
+
+{#- Where the predictions in the fixture chips come from, and why some are
+    missing. The model predicts 3 gameweeks from the deadline it ran before;
+    if it hasn't been rerun since, the upcoming gameweeks aren't covered. #}
+{% macro pred_note(pred, gws) -%}
+{%- if not pred -%}
+<p class="muted small">No predictions yet: the chips show fixtures only.</p>
+{%- else -%}
+<p class="muted small">Predictions: <code>{{ pred.model_version }}</code>, made before
+GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decision_gw + 2 }}.
+{%- if gws and pred.decision_gw < gws[0] %} <strong>They are out of date</strong> for
+GW{{ gws[0] }} onwards: run <code>scripts/refresh-predict.sh</code> in the model worktree to
+predict the coming gameweeks.{% endif %}</p>
+{%- endif -%}
+{%- endmacro %}

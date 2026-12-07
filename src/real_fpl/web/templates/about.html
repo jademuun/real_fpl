@@ -3,7 +3,7 @@
 {% block head %}
 {#- Mermaid draws the README's ```mermaid diagram. It is big (2.5 MB), so
     only this page loads it. #}
-<script src="/static/mermaid.min.js" defer></script>
+<script src="{{ static('mermaid.min.js') }}" defer></script>
 <script>
   document.addEventListener("DOMContentLoaded", () => {
     const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;

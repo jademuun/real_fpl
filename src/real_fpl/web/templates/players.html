@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Players{% endblock %}
 {% block head %}
-<script src="/static/chart.umd.min.js" defer></script>
+<script src="{{ static('chart.umd.min.js') }}" defer></script>
 <script>
   // Draw (or re-draw) the points-vs-price scatter from the JSON in the page.
   // Runs on first load, and again after every htmx swap of the table, because

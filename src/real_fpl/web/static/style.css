@@ -181,7 +181,7 @@ table.preview { opacity: 0.75; }
 .pick:hover .pick-name { background: var(--accent); }
 .pick-shirt { position: relative; }
 .kit-big { width: 52px; height: 52px; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .35)); }
-.armband, .pick-flag {
+.armband, .pick-flag, .pick-sub {
   position: absolute; top: -2px; width: 18px; height: 18px; border-radius: 50%;
   display: grid; place-items: center; font-size: 0.65rem; font-weight: 800;
 }
@@ -189,6 +189,9 @@ table.preview { opacity: 0.75; }
 .armband.vice { background: #555; }
 .pick-flag { left: -6px; border: 1.5px solid #fff; color: #fff; }
 .pick-flag.warn { background: #d97706; } .pick-flag.bad { background: #dc2626; }
+/* Auto subs sit at the shirt's bottom corners, clear of the armband and flag. */
+.pick-sub { top: auto; bottom: -2px; right: -6px; border: 1.5px solid #fff; color: #fff; font-size: 0.75rem; }
+.pick-sub.in { background: #15803d; } .pick-sub.out { background: #b91c1c; }
 .pick-name {
   margin-top: 0.15rem; padding: 0.1rem 0.35rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; background: rgb(0 0 0 / .65); border-radius: 4px 4px 0 0; font-size: 0.78rem; font-weight: 600;
@@ -212,3 +215,67 @@ tr.muted-row td { color: var(--muted); }
 
 .live { display: inline-block; padding: 0 0.35rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700;
         text-transform: uppercase; letter-spacing: 0.05em; background: #dc2626; color: #fff; vertical-align: 0.1em; }
+
+/* --- Stats page ----------------------------------------------------------- */
+.stat-section { margin: 2rem 0 2.5rem; }
+.stat-section h3 { font-size: 0.95rem; margin: 1rem 0 0.35rem; }
+.stat-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 860px) { .stat-grid { grid-template-columns: 1fr; } }
+.chart-card { margin: 0; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.chart-box { height: 380px; }
+.explain p { margin: 0 0 0.6rem; }
+.explain ul { margin: 0 0 0.6rem; padding-left: 1.1rem; }
+.two-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 1.5rem; }
+.ranked.compact li { padding: 0.3rem 0; }
+.ranked.narrow { max-width: 560px; }
+.ranked-value.pos { color: var(--ok); } .ranked-value.neg { color: var(--bad); }
+table.data .pos { color: var(--ok); } table.data .neg { color: var(--bad); }
+table.data td .badge { margin-right: 0.2rem; }
+
+/* --- Player photos ----------------------------------------------------------
+   The PL's photos are 110x140 head-and-shoulders cut-outs on a transparent
+   background. Small ones are cropped to a circle around the face
+   (object-position: top); the big one sits on the player page's club banner. */
+.photo { flex: none; }
+.photo.avatar {
+  display: inline-block; vertical-align: middle; margin-right: 0.45rem;
+  width: 28px; height: 28px; border-radius: 50%; object-fit: cover; object-position: 50% 0;
+  background: var(--line);
+}
+.ranked .photo.avatar { margin-right: 0; }  /* the list's flex gap already spaces it */
+.player-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem;
+  padding-bottom: 0; overflow: hidden; }
+.player-hero > div { padding-bottom: 1.25rem; }
+.photo.hero-photo { display: block; height: 140px; width: auto; margin: -0.5rem 0 0; }
+
+/* --- Fixture chips (My team table, Stats lists) -----------------------------
+   The .fdr-N colours above are FPL's own difficulty scale. A chip is the
+   opponent + venue, with the predicted points for that match on a second line. */
+.fx { display: block; line-height: 1.2; }
+.fx-venue { font-weight: 400; opacity: 0.8; font-size: 0.75em; }
+.fx-pred { display: block; font-weight: 800; font-size: 0.95em; font-variant-numeric: tabular-nums; }
+.fx-blank { display: block; text-align: center; color: var(--muted); }
+td.fx-cell { min-width: 4.2rem; padding: 0.3rem; vertical-align: middle; }
+td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
+.fx-row { display: inline-flex; gap: 3px; margin-left: 0.4rem; }
+.fx-gw { display: flex; flex-direction: column; gap: 2px; width: 2.9rem; }
+.fx.fx-mini { padding: 0.1rem 0.15rem; font-size: 0.68rem; border-radius: 3px; }
+.fx-blank.fx-mini { font-size: 0.68rem; }
+.fdr + .fdr.fx-mini { margin-top: 0; }
+/* Stats lists: two side by side, each player on one line. The 5 fixture
+   chips sit at the right in a 3 + 2 grid (two short rows, about the height
+   of the photo) instead of a line of their own, and the grey detail text may
+   wrap onto two lines beside them. That keeps every list about half as long. */
+.stat-section .two-lists { grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); }
+.stat-section .ranked li > .muted.small { flex: 1 1 auto; min-width: 0; }
+.stat-section .ranked-value { white-space: nowrap; }
+.stat-section .ranked .fx-row { flex: none; display: grid; grid-template-columns: repeat(3, 2.7rem); gap: 2px; }
+.stat-section .ranked .fx-gw { width: auto; }
+.easy-team { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+  margin-top: 0.9rem; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--row-hover); }
+.easy-team-name { font-weight: 700; }
+.easy-team .fx-row { margin-left: auto; }
+/* Best fixtures: the top clubs in the full ranking are shaded, to match the
+   clubs listed under "Who to buy". */
+tr.top-club td { background: var(--row-hover); }
+.stat-section .ranked li > a { white-space: nowrap; }

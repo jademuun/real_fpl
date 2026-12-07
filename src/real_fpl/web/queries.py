@@ -13,6 +13,7 @@ means in one place (config/sources.yaml).
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timezone
 from typing import Any
 
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
@@ -246,6 +247,151 @@ def next_gameweek(conn: sqlite3.Connection, season: str) -> int | None:
         (season,),
     ).fetchone()
     return row[0] if row else None
+
+
+def upcoming_gameweek(
+    conn: sqlite3.Connection, season: str, now: datetime | None = None
+) -> int | None:
+    """The next gameweek whose matches haven't started: the one transfers are for.
+
+    By the clock, not by `fixtures.finished`: that flag only updates on the
+    weekly full fetch, so on a laptop copy a long-finished gameweek can still
+    look unplayed. Kickoff times are known all season. This is "the first
+    gameweek whose first kickoff is still ahead", which is a few hours later
+    than the real deadline (~90 min before it), close enough for display.
+    `now` is a parameter so tests don't depend on the date they run.
+    """
+    now = now or datetime.now(timezone.utc)
+    row = conn.execute(
+        """
+        SELECT MIN(gameweek) FROM (
+            SELECT gameweek, MIN(kickoff_utc) AS first_kickoff FROM fixtures
+            WHERE season = ? AND gameweek IS NOT NULL GROUP BY gameweek)
+        WHERE first_kickoff > ?
+        """,
+        # Same text format as stored ("2026-08-21T19:00:00Z"), so the string
+        # comparison is also a time comparison.
+        (season, now.strftime("%Y-%m-%dT%H:%M:%SZ")),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _team_fixtures(
+    conn: sqlite3.Connection, season: str, gws: list[int]
+) -> dict[int, dict[int, list[dict[str, Any]]]]:
+    """{fpl_team_id: {gameweek: [fixture, ...]}} for these gameweeks, each
+    fixture seen from that team's side (its opponent, venue and difficulty).
+    Shared by player_fixtures and easiest_teams so both read fixtures the same way."""
+    names = {r["fpl_team_id"]: r for r in teams(conn, season)}
+    by_team: dict[int, dict[int, list[dict[str, Any]]]] = {}
+    for f in conn.execute(
+        """
+        SELECT fpl_fixture_id, gameweek, kickoff_utc, team_h, team_a,
+               team_h_difficulty, team_a_difficulty
+        FROM fixtures WHERE season = ? AND gameweek BETWEEN ? AND ?
+        ORDER BY kickoff_utc
+        """,
+        (season, gws[0], gws[-1]),
+    ):
+        for team_id, opp_id, venue, diff in (
+            (f["team_h"], f["team_a"], "H", f["team_h_difficulty"]),
+            (f["team_a"], f["team_h"], "A", f["team_a_difficulty"]),
+        ):
+            opp = names.get(opp_id)
+            by_team.setdefault(team_id, {}).setdefault(f["gameweek"], []).append({
+                "fixture_id": f["fpl_fixture_id"], "kickoff_utc": f["kickoff_utc"],
+                "opponent": opp["short_name"] if opp else "?",
+                "opponent_name": opp["name"] if opp else "?",
+                "venue": venue, "difficulty": diff,
+            })
+    return by_team
+
+
+def easiest_teams(
+    conn: sqlite3.Connection, season: str, from_gw: int, n: int = 5, k: int = 3
+) -> list[dict[str, Any]]:
+    """The k clubs with the easiest next n gameweeks.
+
+    Each match scores an "ease" of 6 - difficulty (FPL's 1-5 scale), so the
+    easiest match is worth 5 and the hardest 1. Summed, not averaged: a double
+    gameweek is two chances to score and adds two matches' worth, and a blank
+    gameweek adds nothing, which is how they play out in FPL points. Ties go to
+    the lower average difficulty, then the name, so the order is stable.
+    """
+    gws = list(range(from_gw, from_gw + n))
+    by_team = _team_fixtures(conn, season, gws)
+    out = []
+    for t in teams(conn, season):
+        team_gws = by_team.get(t["fpl_team_id"], {})
+        matches = [f for gw in gws for f in team_gws.get(gw, [])]
+        diffs = [f["difficulty"] for f in matches if f["difficulty"] is not None]
+        if not diffs:
+            continue
+        out.append({
+            "fpl_team_id": t["fpl_team_id"], "short_name": t["short_name"], "name": t["name"],
+            "ease": sum(6 - d for d in diffs), "avg_difficulty": sum(diffs) / len(diffs),
+            "n_matches": len(matches),
+            "entries": [{"gameweek": gw, "fixtures": [{**f, "pred": None} for f in team_gws.get(gw, [])]}
+                        for gw in gws],
+        })
+    out.sort(key=lambda t: (-t["ease"], t["avg_difficulty"], t["name"]))
+    return out[:k]
+
+
+def player_fixtures(
+    conn: sqlite3.Connection,
+    season: str,
+    codes: set[str] | list[str],
+    from_gw: int,
+    n: int = 5,
+    pred: dict[str, Any] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """Each player's next n gameweeks: opponent, venue, difficulty, prediction.
+
+    {opta_code: [{"gameweek": 15, "fixtures": [...]}, ...]}, one entry per
+    gameweek. `fixtures` is a list for the same reason as in fixture_grid: 2
+    entries in a double gameweek, none in a blank one.
+
+    The club is the player's club *now* (season_players), which is the right
+    one for matches still to come. `pred` is the expected points for that one
+    match from the `predictions` table, for the live model and deadline, or
+    None where it doesn't cover the match (beyond its 3-gameweek horizon, or
+    predictions made before an earlier deadline and not rerun since).
+    """
+    codes = [c for c in codes if c]
+    if not codes:
+        return {}
+    gws = list(range(from_gw, from_gw + n))
+    marks = ",".join("?" * len(codes))
+    club = {r[0]: r[1] for r in conn.execute(
+        f"SELECT opta_code, fpl_team_id FROM season_players WHERE season = ? AND opta_code IN ({marks})",
+        (season, *codes))}
+    by_team = _team_fixtures(conn, season, gws)
+
+    preds: dict[tuple[str, int], float] = {}
+    if pred and _has_table(conn, "predictions"):
+        preds = {(r[0], r[1]): r[2] for r in conn.execute(
+            f"""
+            SELECT opta_code, fpl_fixture_id, pred_points FROM predictions
+            WHERE season = ? AND decision_gw = ? AND model_version = ?
+              AND opta_code IN ({marks})
+            """,
+            (season, pred["decision_gw"], pred["model_version"], *codes))}
+
+    out = {}
+    for code in codes:
+        if code not in club:
+            # Not in this season's squad lists (left the league; seen on a past
+            # season's Stats page): no fixtures, rather than five fake blanks.
+            continue
+        team_gws = by_team.get(club[code], {})
+        out[code] = [
+            {"gameweek": gw,
+             "fixtures": [{**f, "pred": preds.get((code, f["fixture_id"]))}
+                          for f in team_gws.get(gw, [])]}
+            for gw in gws
+        ]
+    return out
 
 
 def fixture_grid(
@@ -529,18 +675,28 @@ def my_team(
                    (SELECT pg.pred_points FROM predictions_gw pg
                      WHERE pg.season = :season AND pg.opta_code = ep.opta_code
                        AND pg.decision_gw = :dgw AND pg.model_version = :mv
-                       AND pg.gameweek = :dgw)                         AS pred_next,
-                   (SELECT SUM(pg.pred_points) FROM predictions_gw pg
-                     WHERE pg.season = :season AND pg.opta_code = ep.opta_code
-                       AND pg.decision_gw = :dgw AND pg.model_version = :mv) AS pred_3gw"""
+                       AND pg.gameweek = :dgw)                         AS pred_next"""
     else:
         # predictions_gw may not exist (yet, or mid-rebuild); naming it in the
         # SQL would fail the whole query, so leave it out entirely.
-        pred_cols = "NULL AS pred_next, NULL AS pred_3gw"
+        pred_cols = "NULL AS pred_next"
+    if _has_table(conn, "entry_auto_subs"):
+        # Joined on the element id, not opta_code: within one season and
+        # gameweek it's stable, and it's never NULL (opta_code can be).
+        sub_cols = """
+                   EXISTS (SELECT 1 FROM entry_auto_subs a
+                            WHERE a.season = :season AND a.entry_id = :entry AND a.gameweek = :gw
+                              AND a.element_in = ep.fpl_element_id)  AS sub_in,
+                   EXISTS (SELECT 1 FROM entry_auto_subs a
+                            WHERE a.season = :season AND a.entry_id = :entry AND a.gameweek = :gw
+                              AND a.element_out = ep.fpl_element_id) AS sub_out,"""
+    else:
+        # Older databases (before auto subs were stored): nobody was subbed.
+        sub_cols = "0 AS sub_in, 0 AS sub_out,"
     picks = _rows(
         conn.execute(
             f"""
-            SELECT ep.slot, ep.multiplier, ep.is_captain, ep.is_vice_captain,
+            SELECT ep.slot, ep.multiplier, ep.is_captain, ep.is_vice_captain,{sub_cols}
                    ep.opta_code, ep.fpl_element_id,
                    -- LEFT JOIN + fallback: if the server couldn't map FPL's
                    -- element id to an opta_code (a brand-new signing), the
@@ -609,3 +765,136 @@ def my_team(
         "lines": lines, "bench": bench, "picks": picks,
         "expected_next": expected_next,
     }
+
+
+# --- stats page ---------------------------------------------------------------
+
+def squad_codes(conn: sqlite3.Connection, season: str) -> set[str]:
+    """opta_codes of the newest stored squad (the same team /team shows), or an
+    empty set if no team has been fetched. Unmapped picks have no code and
+    simply can't be highlighted."""
+    if not _has_table(conn, "entry_picks"):
+        return set()
+    return {r[0] for r in conn.execute(
+        """
+        SELECT opta_code FROM entry_picks
+        WHERE season = :s AND opta_code IS NOT NULL
+          AND (entry_id, gameweek) = (SELECT entry_id, MAX(gameweek) FROM entry_picks
+                                      WHERE season = :s GROUP BY entry_id
+                                      ORDER BY MAX(gameweek) DESC, entry_id LIMIT 1)
+        """, {"s": season})}
+
+def stat_seasons(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT DISTINCT season FROM player_gw ORDER BY season DESC").fetchall()]
+
+
+# How many of a club's latest matches decide whether a player "plays now".
+# 5: long enough that one rest day doesn't define him, short enough that a
+# month out injured is forgotten once he's back; and the same 5 as the
+# fixtures shown ahead.
+RECENT_MATCHES = 5
+
+
+def season_totals(
+    conn: sqlite3.Connection, season: str, pos: str | None = None
+) -> list[dict[str, Any]]:
+    """One row per player for a whole season: minutes, points, G+A, xGI, price.
+
+    `available` is how many minutes the player *could* have played: 90 for
+    every match row FPL lists for him. FPL lists a row for each of his club's
+    matches, played or not, so this handles double gameweeks and mid-season
+    transfers without needing the club's fixture list.
+
+    Price is the one at his latest match that season (player_gw.value), so a
+    past season shows end-of-season prices and every season is measured the
+    same way.
+
+    `recent_minutes` / `recent_available`: the same over his club's last
+    RECENT_MATCHES matches, because "does he play *now*?" is what a transfer
+    depends on (a player back from injury and starting every week shouldn't
+    look like a part-timer because of the matches he missed in September).
+    A match is left out of `recent_available` when he didn't play AND the
+    last snapshot in the 3 days before kickoff had him flagged out (injured,
+    suspended, unavailable, not in squad): missing a match injured isn't
+    rotation. Where there's no such snapshot (early this season, every past
+    season) the match counts as normal; this gets more accurate as the
+    4-hourly snapshots accumulate.
+
+    `status` / `news` / `chance`: his state in the season's latest snapshot,
+    so lists can leave out (and say so) players who are out right now. NULL
+    for past seasons, which have no snapshots.
+    """
+    params: dict[str, Any] = {"season": season, "recent": RECENT_MATCHES}
+    pos_filter = ""
+    if pos in POSITIONS:
+        pos_filter = "WHERE COALESCE(sp.position, p.position) = :pos"
+        params["pos"] = pos
+    return _rows(
+        conn.execute(
+            f"""
+            WITH agg AS (
+                SELECT opta_code,
+                       SUM(minutes)                     AS minutes,
+                       COUNT(*) * 90                    AS available,
+                       SUM(starts)                      AS starts,
+                       SUM(total_points)                AS points,
+                       SUM(goals_scored)                AS goals,
+                       SUM(assists)                     AS assists,
+                       SUM(expected_goal_involvements)  AS xgi
+                FROM player_gw WHERE season = :season
+                GROUP BY opta_code
+            ),
+            recent AS (
+                SELECT g.opta_code, g.minutes,
+                       ROW_NUMBER() OVER (PARTITION BY g.opta_code
+                                          ORDER BY g.kickoff_utc DESC) AS rn,
+                       (SELECT s.status FROM player_snapshots s
+                         WHERE s.opta_code = g.opta_code
+                           AND s.snapshot_ts < g.kickoff_utc
+                           -- Same text format up to the seconds, so the string
+                           -- comparison is a time comparison; a flag older
+                           -- than 3 days says nothing about this match.
+                           AND s.snapshot_ts >= strftime('%Y-%m-%dT%H:%M:%S', g.kickoff_utc, '-3 days')
+                         ORDER BY s.snapshot_ts DESC LIMIT 1) AS status_before
+                FROM player_gw g WHERE g.season = :season
+            ),
+            recent_agg AS (
+                SELECT opta_code,
+                       SUM(minutes) AS recent_minutes,
+                       90 * SUM(CASE WHEN minutes = 0 AND status_before IN ('i', 's', 'u', 'n')
+                                     THEN 0 ELSE 1 END) AS recent_available,
+                       SUM(CASE WHEN minutes = 0 AND status_before IN ('i', 's', 'u', 'n')
+                                THEN 1 ELSE 0 END) AS recent_flagged_out
+                FROM recent WHERE rn <= :recent
+                GROUP BY opta_code
+            ),
+            now_status AS (
+                SELECT opta_code, status, news, chance_of_playing_next_round AS chance
+                FROM player_snapshots
+                WHERE snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
+                                     WHERE season = :season)
+            ),
+            last_price AS (
+                SELECT opta_code, value / 10.0 AS price,
+                       ROW_NUMBER() OVER (PARTITION BY opta_code
+                                          ORDER BY gameweek DESC, kickoff_utc DESC) AS rn
+                FROM player_gw WHERE season = :season
+            )
+            SELECT agg.*, lp.price, p.web_name,
+                   ra.recent_minutes, ra.recent_available, ra.recent_flagged_out,
+                   ns.status, ns.news, ns.chance,
+                   COALESCE(sp.position, p.position) AS position,
+                   t.short_name AS team
+            FROM agg
+            JOIN players p ON p.opta_code = agg.opta_code
+            LEFT JOIN last_price lp ON lp.opta_code = agg.opta_code AND lp.rn = 1
+            LEFT JOIN recent_agg ra ON ra.opta_code = agg.opta_code
+            LEFT JOIN now_status ns ON ns.opta_code = agg.opta_code
+            LEFT JOIN season_players sp ON sp.opta_code = agg.opta_code AND sp.season = :season
+            LEFT JOIN teams t ON t.season = :season AND t.fpl_team_id = sp.fpl_team_id
+            {pos_filter}
+            """,
+            params,
+        )
+    )

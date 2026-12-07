@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_macros.html" import team, photo, fixture_row, pred_note %}
+{% block title %}Best fixtures{% endblock %}
+{% block content %}
+<h1>Best fixtures</h1>
+{% if not ranking %}
+<p class="muted">No fixtures left to rank this season.</p>
+{% else %}
+<p class="muted">Which clubs have the easiest next {{ fx_gws|length or 5 }} gameweeks, and who to
+buy from them. Each match counts <strong>6 − difficulty</strong> (FPL's 1–5 scale), so an easy
+match is worth 5 and a hard one 1. They are added up: a double gameweek counts twice, a blank
+gameweek adds nothing, just as they do for FPL points.</p>
+
+<form class="filters" method="get">
+  <select name="pos" onchange="this.form.submit()" aria-label="Position">
+    <option value="">All positions</option>
+    {% for p in positions %}<option {% if pos == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+  </select>
+  <label>Players from the top
+    <select name="clubs" onchange="this.form.submit()">
+      {% for n in club_choices %}<option {% if n == n_clubs %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select> clubs</label>
+  <noscript><button type="submit">Show</button></noscript>
+</form>
+
+<section class="stat-section">
+  <h2>Who to buy</h2>
+  <p class="muted small">Players from the top {{ n_clubs }} clubs already scoring above the
+  baseline for their price (z &gt; 0, the line on the <a href="/stats">Stats</a> page), best
+  first. At least 270 minutes this season.</p>
+  {% for t in ranking[:n_clubs] %}
+  <div class="easy-team">
+    <span class="easy-team-name">{{ loop.index }}. {{ team(t.short_name) }} {{ t.name }}</span>
+    <span class="muted small">{{ t.n_matches }} matches · average difficulty {{ "%.1f"|format(t.avg_difficulty) }}</span>
+    {{ fixture_row(t.entries) }}
+  </div>
+  <ol class="ranked compact">{% for p in players.get(t.short_name, []) %}
+    <li>{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a>
+      <span class="muted small">{{ p.pos }} · £{{ "%.1f"|format(p.x) }}m · {{ p.y|int }} pts vs {{ p.expected }}</span>
+      <strong class="ranked-value pos">z {{ "%+.1f"|format(p.z) }}</strong>
+      {{ fixture_row(fixtures.get(p.code)) }}</li>
+  {% else %}<li class="muted small">Nobody above the baseline{% if pos %} at {{ pos }}{% endif %}.</li>{% endfor %}</ol>
+  {% endfor %}
+  {{ pred_note(pred, fx_gws) }}
+</section>
+
+<section class="stat-section">
+  <h2>All clubs, easiest first</h2>
+  <div class="table-wrap">
+  <table class="data fixtures">
+    <thead><tr>
+      <th class="num">#</th><th>Club</th><th class="num" title="Sum of 6 − difficulty over the matches">Ease</th>
+      <th class="num">Avg diff.</th>
+      {% for e in ranking[0].entries %}<th>GW{{ e.gameweek }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for t in ranking %}
+      <tr {% if loop.index <= n_clubs %}class="top-club"{% endif %}>
+        <td class="num">{{ loop.index }}</td>
+        <td>{{ team(t.short_name) }}</td>
+        <td class="num"><strong>{{ t.ease }}</strong></td>
+        <td class="num">{{ "%.1f"|format(t.avg_difficulty) }}</td>
+        {% for e in t.entries %}
+        <td class="fx-cell{% if not e.fixtures %} blank{% endif %}">{% for f in e.fixtures %}<span class="fdr fdr-{{ f.difficulty }} fx" title="{{ f.opponent_name }} ({{ 'home' if f.venue == 'H' else 'away' }}), {{ f.kickoff_utc[:16]|replace('T', ' ') }} UTC">{{ f.opponent }} <span class="fx-venue">{{ f.venue }}</span></span>{% endfor %}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

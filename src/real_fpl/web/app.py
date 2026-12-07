@@ -31,7 +31,7 @@ from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 
 from ..config import DB_PATH, PROJECT_ROOT, load_config
-from . import queries
+from . import queries, stats
 from .teams import kit_id, kit_sprite, team_style
 
 HERE = Path(__file__).parent
@@ -55,6 +55,44 @@ def _status(code: str | None) -> tuple[str, str]:
 templates.env.globals["status"] = _status
 templates.env.globals["team_style"] = team_style
 templates.env.globals["kit_id"] = kit_id
+
+
+# How many gameweeks of fixtures My team and the Stats lists show. The model
+# predicts 3 ahead; 5 shows a bit further, which is what transfer planning needs.
+N_FIXTURE_GWS = 5
+# How many of the easiest-fixture clubs the Best fixtures page lists players for.
+CLUB_CHOICES = (3, 5, 10)
+
+# Read once at import, not per photo: a players page renders hundreds.
+PHOTO_URLS: list[str] = load_config().get("photos", [])
+
+
+def _photo_urls(opta_code: str | None) -> list[str]:
+    if not opta_code:
+        return []
+    code = opta_code.removeprefix("p")
+    return [u.format(code=code) for u in PHOTO_URLS]
+
+
+templates.env.globals["photo_urls"] = _photo_urls
+
+
+def _static(name: str) -> str:
+    """/static/<name>?v=<last modified time>.
+
+    Browsers cache CSS and JS, so after a change the page can keep the old
+    look until a hard refresh. A version in the URL that changes whenever the
+    file does makes the browser see a new address and fetch it fresh. Read per
+    request (a stat call, microseconds), so --reload development picks it up.
+    """
+    try:
+        v = int((HERE / "static" / name).stat().st_mtime)
+    except OSError:
+        return f"/static/{name}"
+    return f"/static/{name}?v={v}"
+
+
+templates.env.globals["static"] = _static
 # Built once at import: the shirts never change while the server runs.
 templates.env.globals["kit_sprite"] = kit_sprite()
 
@@ -272,6 +310,15 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
             },
         )
 
+    def _next_fixtures(conn, codes, pred, n: int = N_FIXTURE_GWS):
+        """The next n gameweeks' fixtures for these players, from the upcoming
+        gameweek. Returns ({code: entries}, [gameweek numbers])."""
+        start = queries.upcoming_gameweek(conn, season)
+        if start is None:            # season over: nothing left to show
+            return {}, []
+        gws = [gw for gw in range(start, start + n) if gw <= 38]
+        return queries.player_fixtures(conn, season, codes, start, len(gws), pred), gws
+
     @app.get("/team", response_class=HTMLResponse)
     def team_page(
         request: Request,
@@ -283,8 +330,15 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         # teams are ever stored.
         pred = queries.live_predictions(conn, season)
         squad = queries.my_team(conn, season, pred, _optional_int(entry))
+        verdicts, fixtures, fx_gws = {}, {}, []
+        if squad:
+            codes = {p["opta_code"] for p in squad["picks"] if p["opta_code"]}
+            verdicts = stats.verdicts(queries.season_totals(conn, season), codes)
+            fixtures, fx_gws = _next_fixtures(conn, codes, pred)
         return templates.TemplateResponse(
-            request, "team.html", {"season": season, "squad": squad, "pred": pred},
+            request, "team.html",
+            {"season": season, "squad": squad, "pred": pred, "verdicts": verdicts,
+             "fixtures": fixtures, "fx_gws": fx_gws},
         )
 
     @app.get("/predictions", response_class=HTMLResponse)
@@ -318,6 +372,94 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
             {"season": season, "pred": pred, "models": models, "table": table,
              "pos": pos if pos in queries.POSITIONS else "", "sort": sort,
              "positions": queries.POSITIONS},
+        )
+
+    @app.get("/stats", response_class=HTMLResponse)
+    def stats_page(
+        request: Request,
+        season_param: str | None = Query(None, alias="season"),
+        pos: str | None = None,
+        min_minutes: str | None = None,
+        hl: str | None = None,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        seasons = queries.stat_seasons(conn)
+        # The current squad: highlighted in a past season too, which answers
+        # "how did my players do last year?".
+        mine = queries.squad_codes(conn, season)
+        hl = hl if hl in stats.HIGHLIGHTS else "best"
+        if hl == "mine" and not mine:
+            hl = "best"
+        shown = season_param if season_param in seasons else season
+        pos = pos if pos in queries.POSITIONS else ""
+        # Clamp: 0 would let 5-minute cameos dominate the per-90 charts, and
+        # a huge value would leave nobody to fit a line through.
+        mins = max(0, min(_optional_int(min_minutes) or 270, 3000))
+        rows = queries.season_totals(conn, shown, pos or None)
+        result = stats.analyse(rows, min_minutes=mins, highlight=hl, mine=mine)
+        fit = result["value"]["fit"]
+        # Fixtures only for players named in a list: one query for all of them.
+        listed = {p["code"] for group in (
+            result["value"]["over"],
+            result["minutes"]["nailed"], result["minutes"]["part_timers"],
+            result["xgi"]["over"], result["xgi"]["due"]) for p in group}
+        # Fixtures only, no predictions: Stats is about what players have done;
+        # the predictions live on My team, Predictions and Best fixtures.
+        fixtures, fx_gws = _next_fixtures(conn, listed, pred=None)
+        chart_data = {
+            "value": {k: result["value"][k] for k in ("points", "band")},
+            "minutes": {"points": result["minutes"]["points"],
+                        "median_per90": result["minutes"]["median_per90"],
+                        "recent_n": queries.RECENT_MATCHES},
+            "xgi": {"points": result["xgi"]["points"]},
+            "hl": hl,
+        }
+        return templates.TemplateResponse(
+            request, "stats.html",
+            {"season": season, "shown": shown, "seasons": seasons, "pos": pos,
+             "positions": queries.POSITIONS, "min_minutes": mins,
+             "r": result, "fit": fit, "chart_data": chart_data,
+             "hl": hl, "has_team": bool(mine), "fixtures": fixtures, "fx_gws": fx_gws,
+             "nailed": stats.NAILED, "part_time": stats.PART_TIME,
+             "recent_n": queries.RECENT_MATCHES},
+        )
+
+    @app.get("/best-fixtures", response_class=HTMLResponse)
+    def best_fixtures_page(
+        request: Request,
+        pos: str | None = None,
+        clubs: str | None = None,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        """Clubs ranked by how easy their next gameweeks are, and the players
+        from the easiest ones already scoring above the price baseline.
+
+        Current season only, by design: the fixtures are this season's, so
+        pairing them with another season's form would mix two things.
+        """
+        pos = pos if pos in queries.POSITIONS else ""
+        n_clubs = _optional_int(clubs) or 3
+        n_clubs = n_clubs if n_clubs in CLUB_CHOICES else 3
+        upcoming = queries.upcoming_gameweek(conn, season)
+        ranking, players, fixtures, fx_gws = [], {}, {}, []
+        pred = queries.live_predictions(conn, season)
+        if upcoming is not None:
+            # All 20 ranked (k=20): the table shows every club; only the top
+            # n_clubs get a list of players.
+            ranking = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS, k=20)
+            # The baseline comes from analyse() on the same players the Stats
+            # page uses, so "above the line" means the same thing on both pages.
+            result = stats.analyse(queries.season_totals(conn, season, pos or None),
+                                   highlight="none")
+            players = stats.above_line_by_team(
+                result["value"]["points"], [t["short_name"] for t in ranking[:n_clubs]])
+            codes = {p["code"] for group in players.values() for p in group}
+            fixtures, fx_gws = _next_fixtures(conn, codes, pred)
+        return templates.TemplateResponse(
+            request, "best_fixtures.html",
+            {"season": season, "ranking": ranking, "n_clubs": n_clubs,
+             "club_choices": CLUB_CHOICES, "players": players, "fixtures": fixtures,
+             "fx_gws": fx_gws, "pred": pred, "pos": pos, "positions": queries.POSITIONS},
         )
 
     @app.get("/fixtures", response_class=HTMLResponse)

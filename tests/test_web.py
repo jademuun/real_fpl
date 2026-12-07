@@ -415,3 +415,174 @@ def test_live_gameweek_shows_dashes_not_zeros(db_path):
     r = TestClient(create_app(db_path, season=SEASON)).get("/team")
     assert ">live<" in r.text and "GW1 points" in r.text and ">41<" in r.text
     assert "– pts" in r.text  # Raya has no GW2 match row yet
+
+
+def test_stats_page(client):
+    r = client.get("/stats")
+    assert r.status_code == 200 and 'id="stats-data"' in r.text
+    # One qualifying player (Saka, 270 min) can't support a fit; the page says so.
+    assert "Too few players" in r.text
+    # Bad inputs fall back instead of erroring.
+    assert client.get("/stats?season=1999-00&pos=XX&min_minutes=abc").status_code == 200
+
+
+def test_squad_codes_is_the_newest_squad(db_path):
+    assert queries.squad_codes(sqlite3.connect(db_path), SEASON) == set()
+    _add_team(db_path)
+    # GW2's mapped picks only: GW1's are older, and the unmapped one has no code.
+    assert queries.squad_codes(sqlite3.connect(db_path), SEASON) == {"p1", "p2", "p3"}
+
+
+def test_stats_highlight_mine_needs_a_team(db_path):
+    client = TestClient(create_app(db_path, season=SEASON))
+    # No team stored: "mine" falls back to best, and the option isn't offered.
+    r = client.get("/stats?hl=mine")
+    assert '"hl": "best"' in r.text and 'value="mine"' not in r.text
+    _add_team(db_path)
+    r = client.get("/stats?hl=mine")
+    assert '"hl": "mine"' in r.text and 'value="mine"' in r.text
+
+
+def test_team_page_has_verdicts(db_path):
+    _add_team(db_path)
+    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    assert "How each player is doing" in r.text
+    # Only Saka has 270+ minutes in the fixture, and he's the lone MID: he
+    # gets a row of numbers, the rest are "too little to judge".
+    assert "too little to judge" in r.text
+
+
+def test_auto_subs_marked_on_my_team(db_path):
+    _add_team(db_path)
+    c = sqlite3.connect(db_path)
+    c.row_factory = sqlite3.Row
+    assert all(not p["sub_in"] and not p["sub_out"]
+               for p in queries.my_team(c, SEASON, pred=None)["picks"])
+    # Raya (element 33) didn't play; Salah (22) came off the bench.
+    c.execute("INSERT INTO entry_auto_subs VALUES (?, 1, 2, 33, 22, 'p3', 'p2')", (SEASON,))
+    c.commit()
+    by_name = {p["web_name"]: p for p in queries.my_team(c, SEASON, pred=None)["picks"]}
+    assert by_name["Raya"]["sub_out"] and by_name["Salah"]["sub_in"]
+    assert not by_name["Saka"]["sub_in"] and not by_name["Saka"]["sub_out"]
+    c.close()
+    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    assert "subbed on" in r.text and "subbed off" in r.text
+
+
+def test_my_team_works_without_auto_subs_table(db_path):
+    # A database from before the table existed (e.g. a laptop copy pulled
+    # before the server ran the new code) must still render the team.
+    _add_team(db_path)
+    c = sqlite3.connect(db_path)
+    c.execute("DROP TABLE entry_auto_subs")
+    c.commit()
+    c.close()
+    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    assert r.status_code == 200 and "subbed" not in r.text
+
+
+def test_player_photos_come_from_config_with_a_fallback(client):
+    from real_fpl.web.app import PHOTO_URLS, _photo_urls
+
+    assert _photo_urls(None) == []
+    urls = _photo_urls("p223094")
+    assert len(urls) == len(PHOTO_URLS) >= 2
+    # The "p" is stripped once; templates that want it put it back in the URL.
+    assert all("223094" in u and "pp223094" not in u for u in urls)
+    r = client.get("/player/p1")
+    # First URL in src, the rest queued for the onerror fallback.
+    assert f'src="{_photo_urls("p1")[0]}"' in r.text and "data-next=" in r.text
+    assert 'class="photo avatar"' in client.get("/players").text
+
+
+def test_upcoming_gameweek_is_by_the_clock(conn):
+    from datetime import datetime, timezone
+
+    def at(day):
+        return queries.upcoming_gameweek(conn, SEASON, datetime(2026, 9, day, tzinfo=timezone.utc))
+
+    assert at(1) == 4      # nothing kicked off yet
+    assert at(12) == 5     # GW4 started (10th); GW5's first match is the 17th
+    assert at(18) is None  # GW5 started too, and the test season has no GW6
+
+
+def test_player_fixtures_doubles_blanks_and_predictions(pred_db):
+    c = sqlite3.connect(pred_db)
+    c.row_factory = sqlite3.Row
+    pred = queries.live_predictions(c, SEASON)        # trees_v1, decision GW4
+    fx = queries.player_fixtures(c, SEASON, {"p1", "nobody"}, 4, n=3, pred=pred)
+    assert set(fx) == {"p1"}                          # unknown player: no row, not blanks
+    gw4, gw5, gw6 = fx["p1"]
+    assert [(f["opponent"], f["venue"], f["difficulty"], f["pred"]) for f in gw4["fixtures"]] \
+        == [("LIV", "H", 4, 4.26)]
+    # Double gameweek: two matches, in kickoff order, each from p1's side.
+    assert [(f["venue"], f["difficulty"]) for f in gw5["fixtures"]] == [("A", 5), ("H", 4)]
+    assert all(f["pred"] is None for f in gw5["fixtures"])  # no row for those fixtures
+    assert gw6 == {"gameweek": 6, "fixtures": []}             # blank gameweek
+    # Without predictions, fixtures still come back.
+    assert queries.player_fixtures(c, SEASON, ["p1"], 4, n=1)["p1"][0]["fixtures"][0]["pred"] is None
+
+
+def test_team_page_fixture_columns(pred_db, monkeypatch):
+    _add_team(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/team")
+    assert ">GW4<" in r.text and ">GW5<" in r.text and ">GW8<" in r.text
+    assert "Pred 3 GW" not in r.text and "fdr-4" in r.text and ">4.3<" in r.text
+    assert "out of date" not in r.text
+    # A week later the predictions (made before GW4) no longer cover what's next.
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 5)
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/team")
+    assert "out of date" in r.text and "refresh-predict.sh" in r.text
+
+
+def test_easiest_teams_sums_ease_so_doubles_count(conn):
+    # GW4: ARS (1) at home to LIV, difficulty 4 -> ease 2; LIV (2) difficulty 3 -> ease 3.
+    # GW5 is a double: ARS gets 5 and 4 (ease 1 + 2), LIV gets 2 and 3 (ease 4 + 3).
+    top = queries.easiest_teams(conn, SEASON, 4, n=2, k=3)
+    assert [(t["short_name"], t["ease"], t["n_matches"]) for t in top] == [
+        ("LIV", 10, 3), ("ARS", 5, 3)]
+    assert top[0]["avg_difficulty"] == pytest.approx(8 / 3)
+    # Entries per gameweek, ready for the fixture chips: GW5 holds both matches.
+    assert [len(e["fixtures"]) for e in top[0]["entries"]] == [1, 2]
+    assert queries.easiest_teams(conn, SEASON, 4, n=2, k=1)[0]["short_name"] == "LIV"
+
+
+def test_recent_minutes_skip_matches_missed_while_flagged_out(db_path):
+    c = sqlite3.connect(db_path)
+    c.row_factory = sqlite3.Row
+    gw = {"season": SEASON, "opta_code": "p2", "total_points": 2, "starts": 0,
+          "goals_scored": 0, "assists": 0, "expected_goal_involvements": 0.1, "value": 130}
+    db.upsert(c, "player_gw", [
+        {**gw, "gameweek": 1, "fpl_fixture_id": 101, "minutes": 90, "kickoff_utc": "2026-08-20T15:00:00Z"},
+        # Missed GW2 injured: flagged the day before kickoff -> not held against him.
+        {**gw, "gameweek": 2, "fpl_fixture_id": 102, "minutes": 0, "kickoff_utc": "2026-08-27T15:00:00Z"},
+        # Missed GW3 with no flag -> counts as not picked.
+        {**gw, "gameweek": 3, "fpl_fixture_id": 103, "minutes": 0, "kickoff_utc": "2026-09-03T15:00:00Z"},
+    ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    db.append(c, "player_snapshots", [
+        {"snapshot_ts": "2026-08-26T08:00:00+00:00", "season": SEASON, "opta_code": "p2",
+         "status": "i"},
+        # An old flag (more than 3 days before GW3) says nothing about GW3.
+        {"snapshot_ts": "2026-08-29T08:00:00+00:00", "season": SEASON, "opta_code": "p2",
+         "status": "i"},
+    ])
+    c.commit()
+    salah = {r["opta_code"]: r for r in queries.season_totals(c, SEASON)}["p2"]
+    assert (salah["recent_minutes"], salah["recent_available"], salah["recent_flagged_out"]) \
+        == (90, 180, 1)
+    c.close()
+
+
+def test_best_fixtures_page(db_path, monkeypatch):
+    client = TestClient(create_app(db_path, season=SEASON))
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    r = client.get("/best-fixtures?clubs=99&pos=XX")     # bad inputs fall back
+    assert r.status_code == 200
+    assert "All clubs, easiest first" in r.text and "Who to buy" in r.text
+    assert 'aria-current="page">Best fixtures' in r.text
+    # Not on Stats any more.
+    assert "Easiest fixtures" not in client.get("/stats").text
+    # Season over: nothing to rank, but the page still renders.
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: None)
+    assert "No fixtures left" in client.get("/best-fixtures").text
