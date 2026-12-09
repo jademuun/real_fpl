@@ -8,7 +8,7 @@ How the workflow runs: `docs/operations.md`.
 | # | Task | Area | Status |
 |---|---|---|---|
 | 001 | [Risers page](tasks/001-risers.md) | ui | todo |
-| 003 | [Two-part model](tasks/003-two-part-model.md) | model | todo |
+| 003 | [Two-part model](tasks/003-two-part-model.md) | model | review |
 
 001 and 003 can run in parallel: their "Files to touch" don't overlap (web/ vs model/).
 

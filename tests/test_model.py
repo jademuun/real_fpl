@@ -12,7 +12,8 @@ import pytest
 
 from real_fpl import db
 from real_fpl.model import availability
-from real_fpl.model.evaluate import groups, metrics, poisson_deviance
+from real_fpl.model import train
+from real_fpl.model.evaluate import calibration, groups, log_loss, metrics, poisson_deviance
 from real_fpl.model.predictions import write_predictions
 
 S = "2099-00"
@@ -120,3 +121,35 @@ def test_flag_factor():
     assert f[3] == 1.0                 # injured, a week out: may be back, left alone
     assert f[4] == 0.0                 # unavailable (left the club): every horizon
     assert f[5] == 1.0                 # no snapshot for this deadline: unchanged
+
+
+def test_cap_never_exceeds_chance_where_flag_applies_and_leaves_others():
+    p = pd.Series([0.9, 0.3, 0.9, 0.9, 0.9, 0.5])
+    chance = pd.Series([50, 75, None, 0, 0, 100])
+    horizon = pd.Series([0, 0, 0, 1, 2, 0])
+    status = pd.Series(["d", "d", "a", "i", "u", "a"])
+    c = list(availability.cap(p, chance, horizon, status))
+    assert c == [0.5, 0.3, 0.9, 0.9, 0.0, 0.5]   # min where applied; 0.3 already below 0.75
+
+
+def test_two_part_is_p_times_s_and_non_negative():
+    rng = np.random.default_rng(0)
+    n = 400
+    df = pd.DataFrame({c: rng.normal(size=n) for c in train.FEATURES if c != "position"})
+    df["position"] = pd.Series(rng.choice(["GKP", "DEF", "MID", "FWD"], n)).astype("category")
+    df["actual_minutes"] = np.where(df[train.FEATURES[0]] > 0, 90, 0)
+    df["points"] = np.where(df["actual_minutes"] > 0, rng.integers(-2, 10, n), 0)
+    pm = train.fit_played(df, 20)
+    p = train.predict_played(pm, df)
+    assert ((p >= 0) & (p <= 1)).all()
+    s_model = train.fit_if_played(df, {"loss": "squared_error", "max_iter": 20, "learning_rate": 0.05})
+    out = train.two_part(p, s_model, df)
+    assert (out >= 0).all()
+    assert np.allclose(out, p * train.predict(s_model, df))
+
+
+def test_log_loss_and_calibration():
+    y = np.array([1, 0, 1, 0])
+    assert log_loss(y, np.array([0.5] * 4)) == pytest.approx(np.log(2))
+    t = calibration(np.tile(y, 5), np.linspace(0.05, 0.95, 20), buckets=10)
+    assert len(t) == 10 and t["n"].sum() == 20

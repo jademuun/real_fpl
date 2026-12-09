@@ -1,6 +1,6 @@
 # 003: Two-part model: P(plays) x points-if-played
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-09)
+Status: review   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-09)
 
 ## Goal
 Most rows are 0 because the player didn't play. Model "will he play?" separately from "how good

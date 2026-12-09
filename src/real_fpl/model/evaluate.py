@@ -36,6 +36,22 @@ def poisson_deviance(y: np.ndarray, p: np.ndarray) -> float:
     return float(np.mean(2 * (ylogy - (y - p))))
 
 
+def log_loss(y: np.ndarray, p: np.ndarray) -> float:
+    """Mean log loss of probabilities p for 0/1 outcomes y (lower is better)."""
+    y = np.asarray(y, dtype=float)
+    p = np.clip(np.asarray(p, dtype=float), 1e-15, 1 - 1e-15)
+    return float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p)))
+
+
+def calibration(y: np.ndarray, p: np.ndarray, buckets: int = 10) -> pd.DataFrame:
+    """Per bucket of predicted probability (equal-count): mean predicted vs the
+    actual share. Matters because P is multiplied into the final prediction."""
+    d = pd.DataFrame({"y": np.asarray(y, dtype=float), "p": np.asarray(p, dtype=float)})
+    d["bucket"] = pd.qcut(d["p"].rank(method="first"), buckets, labels=False) + 1
+    return (d.groupby("bucket").agg(n=("y", "size"), mean_pred=("p", "mean"),
+                                    actual=("y", "mean")).reset_index())
+
+
 def metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
     y = np.asarray(y, dtype=float)
     p = np.asarray(p, dtype=float)

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import sqlite3
 
+import numpy as np
 import pandas as pd
 
 # The flag is about the next round, so it applies to horizon 0 -- except
@@ -71,6 +72,20 @@ def factor(chance_next: pd.Series, horizon: pd.Series, status: pd.Series,
     f = (chance_next / 100).where(chance_next.notna(), 1.0)
     applies = horizon.isin(horizons) | status.isin(gone)
     return f.where(applies, 1.0).astype(float)
+
+
+def cap(p: pd.Series, chance_next: pd.Series, horizon: pd.Series, status: pd.Series,
+        horizons=HORIZONS, gone=GONE) -> pd.Series:
+    """min(p, chance/100) where the flag applies, p unchanged elsewhere.
+
+    Why it exists, next to `factor`: P(plays) from the model already reflects
+    some of the reasons a player might be flagged (a poor run of minutes), so
+    multiplying by chance/100 can count the same doubt twice. The cap treats
+    FPL's number as a ceiling instead: a 75% flag on a player the model gives
+    40% stays 40%. Same applicability rule as `factor`.
+    """
+    ceiling = factor(chance_next, horizon, status, horizons, gone)
+    return pd.Series(np.minimum(p, ceiling), index=p.index)
 
 
 def attach(df: pd.DataFrame, conn: sqlite3.Connection) -> pd.DataFrame:
