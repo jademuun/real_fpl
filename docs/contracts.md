@@ -1,0 +1,62 @@
+# Data contracts between worktrees
+
+Moved out of CLAUDE.md on 2026-12-09. Changing a column is a change to both sides: update this file first, in the same PR.
+
+## Contract: `predictions` (model writes, UI reads)
+
+Agreed 2026-11-27 so the UI can be built against fake rows before the model exists. Changing a
+column is a change to both sides: update this section first.
+
+```sql
+CREATE TABLE predictions (
+    season          TEXT    NOT NULL,
+    opta_code       TEXT    NOT NULL,   -- player; join to players / season_players
+    decision_gw     INTEGER NOT NULL,   -- predicted as of just before this gameweek's deadline
+    fpl_fixture_id  INTEGER NOT NULL,   -- the match; join to fixtures
+    gameweek        INTEGER NOT NULL,   -- gameweek of that match
+    horizon         INTEGER NOT NULL,   -- gameweek - decision_gw: 0, 1 or 2
+    pred_points     REAL    NOT NULL,   -- expected FPL points, full precision
+    model_version   TEXT    NOT NULL,   -- e.g. 'baseline_last4', 'trees_v1'
+    created_at      TEXT    NOT NULL,   -- ISO-8601 UTC
+    PRIMARY KEY (season, opta_code, decision_gw, fpl_fixture_id, model_version)
+);
+```
+
+Plus a view `predictions_gw` with one row per (season, opta_code, decision_gw, gameweek,
+model_version): `pred_points` summed over that gameweek's matches and `n_fixtures`
+(2 = double gameweek, **0 = blank gameweek with `pred_points` 0.0**).
+
+Rules for readers:
+- **Display** `pred_points` rounded to one decimal; never round stored values or sums.
+- Several `model_version`s coexist (the baseline and each model, for comparison). Show one at a
+  time; the "current" one is the latest `created_at`.
+- The live predictions are the rows with the season's highest `decision_gw`.
+- Until the model exists the table is absent: show "no predictions yet".
+
+## Contract: entry (fetch writes, UI reads)
+
+Agreed 2026-11-27 for the UI's "My team" page; approved by Jade. One FPL manager's team,
+fetched from two public FPL endpoints (`/entry/{id}/history/`, `/entry/{id}/event/{gw}/picks/`)
+as part of `fetch-fpl --snapshot`, **only when `REAL_FPL_ENTRY_ID` is set**. That is set on the
+server only, in the snapshot service's environment; the id never goes into a committed file.
+No manager names are stored.
+
+- `entry_gw (season, entry_id, gameweek, points, total_points, overall_rank, bank, value,
+  event_transfers, event_transfers_cost, points_on_bench, active_chip)`,
+  PK (season, entry_id, gameweek). `bank`/`value` in tenths of a million; `points` after hits.
+- `entry_picks (season, entry_id, gameweek, slot, fpl_element_id, opta_code, multiplier,
+  is_captain, is_vice_captain)`, PK (season, entry_id, gameweek, slot). `slot` 1-11 = starting
+  XI, 12-15 = bench in order; `multiplier` 0 benched, 2 captain, 3 triple captain.
+  **`opta_code` is NULL** if the element had no `season_players` row; `fpl_element_id` is
+  always kept, so the pick still shows.
+- `entry_auto_subs (season, entry_id, gameweek, element_out, element_in, opta_out, opta_in)`,
+  PK (season, entry_id, gameweek, element_out): FPL's `automatic_subs` from the same picks
+  response. FPL fills it in only once the gameweek has finished, so a gameweek still being
+  played has no rows. The `opta_*` columns are NULL when unmapped, as in `entry_picks`; readers
+  join to `entry_picks` on `fpl_element_id` (same season and gameweek, so the id is stable).
+  Added 2026-12-02; older gameweeks are filled by `real-fpl reparse-entry` from the raw archive.
+- Settled facts once a deadline passes, so upserted. Picks are public only after a deadline:
+  transfers made since the last deadline appear only after the next one.
+- Readers show the entry with the newest gameweek and need no id. Until the tables have rows:
+  "no team yet".
+

@@ -1,0 +1,37 @@
+# Plan
+
+The short index of work. Each line points to a self-contained spec in `tasks/`. The planner
+(main session) edits this file; implementers update only their own task's status line.
+How the workflow runs: `docs/operations.md`.
+
+## Now
+| # | Task | Area | Status |
+|---|---|---|---|
+| 001 | [Risers page](tasks/001-risers.md) | ui | todo |
+| 003 | [Two-part model](tasks/003-two-part-model.md) | model | todo |
+
+001 and 003 can run in parallel: their "Files to touch" don't overlap (web/ vs model/).
+
+## Next
+| # | Task | Area | Status |
+|---|---|---|---|
+| 006 | [Live gameweek + fixture lag](tasks/006-live-deadline.md) | ingest | todo |
+| 004 | [DEF bias + last-season features](tasks/004-def-bias-last-season.md) | model | todo |
+| 002 | [Targets for best-fixture clubs](tasks/002-fixture-targets.md) | ui | todo |
+| 005 | [Schedule-adjusted strength](tasks/005-schedule-adjusted-strength.md) | model | todo |
+| 007 | [Set-piece takers](tasks/007-set-piece-takers.md) | model | todo |
+| 008 | [Position-aware defensive contribution](tasks/008-defensive-contribution.md) | model | todo |
+| 009 | [Injury news return dates](tasks/009-injury-news-dates.md) | model | todo |
+
+Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
+`features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
+
+## Later (no spec yet)
+- LLM picks for best-fixture targets (after 002): code builds the shortlist, the LLM only
+  chooses and explains, returns JSON that code validates. Key in a server-side env var.
+- LLM transfer suggestions (needs a transfer optimiser first).
+- Price-change prediction (data collection is running; needs months of snapshots).
+- Server runs `build-features` + `train` after each fetch (keeps a live track record).
+- Rest days / `dim_date` (blocked: needs a cup and European fixtures source that passes the
+  data-source rules).
+- Team at the time of each match (`players` is Type 1; past rows show today's club).
