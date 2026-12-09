@@ -1,0 +1,30 @@
+# Data sources
+
+Moved out of CLAUDE.md on 2026-12-09 so it loads only when needed. Decided; do not re-litigate.
+
+
+**Use:** the FPL API (`fantasy.premierleague.com/api`) and the Premier League's own API
+(`footballapi.pulselive.com`). Both are public JSON. Neither needs HTML parsing or a browser.
+
+**Also use, for closed seasons only:** the vaastav/Fantasy-Premier-League GitHub mirror
+(`historical:` in `config/sources.yaml`). It is FPL's own data scraped weekly into CSV, so it is
+not a new source of truth, just the only place FPL's per-match history survives once a season
+ends. Approved by Jade 2026-11-27 for the 2024-25 and 2025-26 backfill. Never use it for the
+current season; the live API is authoritative there. Its `teams.csv` strength and fixture
+difficulty are end-of-season values: never features (leakage).
+
+**Deliberately excluded**, each checked live on 2026-09-11:
+
+| Source | Why not |
+|---|---|
+| FBref | HTTP 403 behind a Cloudflare interstitial. Would need a headless browser. |
+| Understat | Page is now client-rendered — the old embedded `JSON.parse(...)` payload is gone. `robots.txt` is a blanket `Disallow: /`. FPL already provides xG/xA. |
+| FotMob | `robots.txt` explicitly disallows `/api/*`. |
+| WhoScored | Incapsula bot protection over licensed Opta data. |
+
+If richer stats are ever needed (progressive passes, touches in box), that is an FBref problem
+and needs a real browser — do not reach for Understat, it no longer works the way tutorials say.
+
+Opta itself is not directly accessible; it's Stats Perform's commercial licensed feed. Both
+sources above *are* Opta data via licensed distribution.
+
