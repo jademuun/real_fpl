@@ -62,6 +62,8 @@ templates.env.globals["kit_id"] = kit_id
 N_FIXTURE_GWS = 5
 # How many of the easiest-fixture clubs the Best fixtures page lists players for.
 CLUB_CHOICES = (3, 5, 10)
+# Rows on the Risers page: past the first screenfuls the changes are noise.
+RISERS_SHOWN = 40
 
 # Read once at import, not per photo: a players page renders hundreds.
 PHOTO_URLS: list[str] = load_config().get("photos", [])
@@ -461,6 +463,13 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
              "club_choices": CLUB_CHOICES, "players": players, "fixtures": fixtures,
              "fx_gws": fx_gws, "pred": pred, "pos": pos, "positions": queries.POSITIONS},
         )
+
+    @app.get("/risers", response_class=HTMLResponse)
+    def risers_page(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
+        """Players whose last 5 club matches beat their earlier ones this season."""
+        rows = stats.risers(queries.risers_input(conn, season))
+        return templates.TemplateResponse(
+            request, "risers.html", {"season": season, "rows": rows[:RISERS_SHOWN]})
 
     @app.get("/fixtures", response_class=HTMLResponse)
     def fixtures_page(

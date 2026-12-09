@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import team, photo %}
+{% block title %}Risers{% endblock %}
+{% block content %}
+<h1>Risers</h1>
+<p class="muted">Players whose last 5 club matches beat their earlier matches this season, ranked
+by the change in <strong>points per club match</strong>. Minutes share counts matches he missed.
+Pts/90 and xGI/90 changes need 180+ minutes in both periods, otherwise "–". Price, price change
+and net transfers are from the latest snapshot: has the market noticed yet?</p>
+{% if not rows %}
+<p class="muted">Nobody qualifies yet (a club needs 9 finished matches: 4 to compare against, 5 in the window).</p>
+{% else %}
+<div class="table-wrap">
+<table class="data">
+  <thead><tr><th>Player</th><th>Team</th><th>Pos</th><th>Price</th><th>Price chg</th>
+    <th>Net transfers</th><th>Pts/match</th><th>Minutes share</th><th>Pts/90</th><th>xGI/90</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td>{{ photo(r.code, "avatar") }}<a href="/player/{{ r.code }}">{{ r.name }}</a></td>
+    <td>{{ team(r.team) if r.team }}</td>
+    <td>{{ r.pos }}</td>
+    <td>{% if r.price is not none %}£{{ "%.1f"|format(r.price) }}m{% else %}–{% endif %}</td>
+    <td>{% if r.cost_change_event is none %}–{% else %}{{ "%+.1f"|format(r.cost_change_event / 10) }}{% endif %}</td>
+    <td>{% if r.net_transfers is none %}–{% else %}{{ "{:+,}".format(r.net_transfers) }}{% endif %}</td>
+    <td><strong>{{ "%+.2f"|format(r.pts_per_match_delta) }}</strong></td>
+    <td>{{ (r.minutes_share_base * 100)|round|int }}% → {{ (r.minutes_share * 100)|round|int }}%
+      <span class="muted small">({{ "%+.0f"|format(r.minutes_share_delta * 100) }})</span></td>
+    <td>{% if r.pts90_delta is none %}–{% else %}{{ "%+.1f"|format(r.pts90_delta) }}{% endif %}</td>
+    <td>{% if r.xgi90_delta is none %}–{% else %}{{ "%+.2f"|format(r.xgi90_delta) }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

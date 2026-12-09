@@ -391,3 +391,54 @@ def _flags(v: dict) -> list[tuple[str, str]]:
         else:
             flags.append(("finishing below his chances: may pick up", "ok"))
     return flags
+
+
+def risers(players: list[dict]) -> list[dict]:
+    """Players whose output just changed: last few club matches vs. earlier ones.
+
+    Each input player is a dict with `matches`: one (minutes, points, xgi) tuple
+    for EVERY match his club has played this season, oldest first (a match he
+    missed is (0, 0, 0): missing games must count against his minutes share),
+    plus whatever display fields the page wants, which are passed through.
+
+    Ranked by the change in points per club match, window minus baseline. That
+    one number captures both a bench player who starts (appearance points) and
+    a starter who plays better, which is why it ranks and the other deltas are
+    only shown next to it.
+    """
+    # The club's last 5 matches: long enough that one game can't fake a trend,
+    # short enough that a change shows before the price has moved.
+    WINDOW = 5
+    # Baseline needs 4+ earlier matches, otherwise "earlier" is mostly noise
+    # (and early in the season there is nothing to compare with at all).
+    MIN_BASELINE_MATCHES = 4
+    # Per-90 rates need 180 minutes (two full games) in BOTH periods; with less,
+    # one good game would look like a change in quality.
+    MIN_MINUTES_PER90 = 180
+
+    out = []
+    for p in players:
+        ms = p["matches"]
+        base, win = ms[:-WINDOW], ms[-WINDOW:]
+        if len(base) < MIN_BASELINE_MATCHES or len(win) < WINDOW:
+            continue
+        w_min, b_min = sum(m[0] for m in win), sum(m[0] for m in base)
+        if w_min == 0:          # not playing lately: not a riser
+            continue
+        w_pts, b_pts = sum(m[1] for m in win), sum(m[1] for m in base)
+
+        def per90(rows, idx, minutes):
+            return sum(m[idx] or 0 for m in rows) / minutes * 90
+
+        enough = w_min >= MIN_MINUTES_PER90 and b_min >= MIN_MINUTES_PER90
+        out.append({
+            **{k: v for k, v in p.items() if k != "matches"},
+            "pts_per_match_delta": w_pts / len(win) - b_pts / len(base),
+            "minutes_share": w_min / (90 * len(win)),
+            "minutes_share_base": b_min / (90 * len(base)),
+            "minutes_share_delta": w_min / (90 * len(win)) - b_min / (90 * len(base)),
+            "pts90_delta": per90(win, 1, w_min) - per90(base, 1, b_min) if enough else None,
+            "xgi90_delta": per90(win, 2, w_min) - per90(base, 2, b_min) if enough else None,
+        })
+    out.sort(key=lambda r: r["pts_per_match_delta"], reverse=True)
+    return out

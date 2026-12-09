@@ -586,3 +586,35 @@ def test_best_fixtures_page(db_path, monkeypatch):
     # Season over: nothing to rank, but the page still renders.
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: None)
     assert "No fixtures left" in client.get("/best-fixtures").text
+
+
+def test_risers_page_and_query(db_path):
+    c = sqlite3.connect(db_path)
+    # Ten finished Arsenal matches; Saka (p1) was benched for the first five.
+    db.upsert(c, "fixtures", [
+        {"season": SEASON, "fpl_fixture_id": 100 + i, "gameweek": i, "team_h": 1, "team_a": 2,
+         "finished": 1, "kickoff_utc": f"2026-10-{i:02d}T15:00:00Z"} for i in range(1, 11)
+    ], key=["season", "fpl_fixture_id"])
+    db.upsert(c, "player_gw", [
+        {"season": SEASON, "gameweek": i, "opta_code": "p1", "fpl_fixture_id": 100 + i,
+         "minutes": 90, "total_points": 7, "expected_goal_involvements": 0.4}
+        for i in range(6, 11)
+    ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    c.commit()
+    c.close()
+    rows = queries.risers_input(_ro(db_path), SEASON)
+    saka = next(r for r in rows if r["code"] == "p1")
+    assert len(saka["matches"]) == 10 and saka["matches"][0] == (0, 0, 0.0)
+    r = TestClient(create_app(db_path, season=SEASON)).get("/risers")
+    assert r.status_code == 200 and "Saka" in r.text and "£10.0m" in r.text
+
+
+def _ro(path):
+    c = sqlite3.connect(path)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def test_risers_page_without_db_is_refreshing(tmp_path):
+    r = TestClient(create_app(tmp_path / "missing.db", season=SEASON)).get("/risers")
+    assert r.status_code == 503
