@@ -95,3 +95,18 @@ import model code into web). Flagged = status 'i' or 's'. Badge if he was flagge
 for at least half of the missed baseline matches that have snapshot data. Snapshots start Sept
 2026; matches without data don't count either way. A small macro in `_macros.html`. Unit test
 with a planted injured player (badge) and a benched one (no badge).
+
+## Revision 3 (2026-12-12, agreed with the human) — midpoint split, supersedes Revision 2's formulas
+Rev 2 valued Role at the baseline rate. On real data that let a thin baseline decide the story
+(Ngumoha 22→73% minutes came out Role +0.11 / Rate +0.65 because his baseline rate came from
+sub cameos; Harwood-Bellis bench→starter came out Role +0.06 because his one 60+ baseline
+match conceded 3.55 xG). Use the symmetric (midpoint) split, which shares the cross term
+Δs·Δr equally and still sums exactly to Δ:
+- MID/FWD: Role = (s_W − s_B)·(r_B + r_W)/2, Rate = (r_W − r_B)·(s_B + s_W)/2.
+  If s_B = 0, r_B := r_W (so Rate = 0, all Role).
+- DEF/GKP: Role = 4κ·(s60_W − s60_B)·(p_B + p_W)/2, Defence = 4κ·(p_W − p_B)·(s60_B + s60_W)/2.
+  If s60_B = 0, p_B := p_W; if s60_W = 0, p_W := p_B.
+- Docstring: state the formula, that it's the midpoint (Shapley) split, and why (above).
+- Tests: keep Role + Rate == Δ on random inputs; add a symmetry test (swapping window and
+  baseline flips the sign of both terms); update expected values in existing tests.
+Injury badge rule unchanged.
