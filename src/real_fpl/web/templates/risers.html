@@ -1,37 +1,88 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo %}
+{% from "_macros.html" import team, photo, fixture_row, injury_badge %}
 {% block title %}Risers{% endblock %}
 {% block content %}
 <h1>Risers</h1>
-<p class="muted">Players whose last 5 club matches beat their earlier matches this season, ranked
-by the change in <strong>points per club match</strong>. Minutes share counts matches he missed.
-Pts/90 and xGI/90 changes need 180+ minutes in both periods, otherwise "–". Price, price change
-and net transfers are from the latest snapshot: has the market noticed yet?</p>
-{% if not rows %}
-<p class="muted">Nobody qualifies yet (a club needs 9 finished matches: 4 to compare against, 5 in the window).</p>
+<form class="filters" method="get">
+  <select name="pos" onchange="this.form.submit()" aria-label="Position">
+    {% for p in positions %}<option {% if pos == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+  </select>
+  <noscript><button type="submit">Show</button></noscript>
+</form>
+{% set defensive = pos in ("DEF", "GKP") %}
+<p class="muted">
+{% if defensive %}
+Ranked by the change in <strong>expected clean-sheet points per club match</strong>: 4 points
+for each match he played 60+ minutes, weighted by the chance his team kept a clean sheet
+(from the opponent's expected goals while he was on the pitch), last 3 club matches against
+his earlier ones this season. Actual clean sheets are shown but not used: they are mostly luck.
 {% else %}
+Ranked by the change in <strong>expected goal involvements (xGI) per club match</strong>, last 3
+club matches against his earlier ones this season. It rises when he plays more or does more
+when he plays; a match he missed counts as zero. Goals and assists are shown but not used: they are mostly luck.
+{% endif %}
+Role is the part of Δ from playing more; {{ "Defence" if defensive else "Rate" }} is the part from doing more when he plays (they add up to Δ).
+Price, price change and net transfers are from the latest snapshot: has the market noticed yet?
+"⟲ back from injury" marks players FPL had flagged injured or suspended for the matches he missed (a hint, not used for ranking).</p>
+{% if not rows %}
+<p class="muted">Nobody qualifies yet (a club needs 7 finished matches: 4 to compare against, 3 in the window).</p>
+{% else %}
+<style>
+  table.risers th, table.risers td { padding: 0.35rem 0.4rem; font-size: 0.85rem; }
+  table.risers td.nm { white-space: normal; min-width: 7rem; }
+</style>
 <div class="table-wrap">
-<table class="data">
-  <thead><tr><th>Player</th><th>Team</th><th>Pos</th><th>Price</th><th>Price chg</th>
-    <th>Net transfers</th><th>Pts/match</th><th>Minutes share</th><th>Pts/90</th><th>xGI/90</th></tr></thead>
+<table class="data risers">
+  <thead><tr>
+    <th>Player</th><th>Team</th>
+    <th title="Price now, and this gameweek's price change">£</th>
+    <th title="Net transfers (in minus out) this gameweek">Net</th>
+    {% if defensive %}
+    <th title="Expected clean-sheet points per club match, before the window → in the last 3: 4·κ·Σ[minutes ≥ 60]·e^(−xGC) / matches">xCS/m</th>
+    <th title="Δ = window minus before, in expected clean-sheet points per club match. This is the ranking.">Δ</th>
+    <th title="Part of Δ from playing 60+ minutes more or less often: 4κ·(s60_W − s60_B)·(p_B + p_W)/2. Midpoint split; Role + Defence = Δ.">Role</th>
+    <th title="Part of Δ from a better or worse clean-sheet chance when he does play: 4κ·(p_W − p_B)·(s60_B + s60_W)/2. Midpoint split; Role + Defence = Δ.">Defence</th>
+    {% else %}
+    <th title="Expected goal involvements per club match, before the window → in the last 3: Σ xGI / matches">xGI/m</th>
+    <th title="Δ = window minus before, in xGI per club match. This is the ranking.">Δ</th>
+    <th title="Part of Δ from playing more minutes: (s_W − s_B)·(r_B + r_W)/2, s = minutes share, r = xGI per 90. Midpoint split; Role + Rate = Δ.">Role</th>
+    <th title="Part of Δ from more xGI per 90 when he plays: (r_W − r_B)·(s_B + s_W)/2. Midpoint split; Role + Rate = Δ.">Rate</th>
+    {% endif %}
+    <th title="Share of his club's minutes he played, before → in the last 3 matches">Mins</th>
+    {% if defensive %}
+    <th title="Expected goals conceded per 90 while on the pitch, before → now. Needs 180+ minutes in each period, else –">xGC/90</th>
+    <th title="Actual clean sheets in the last 3 club matches (not used for ranking: mostly luck)">CS</th>
+    {% endif %}
+    <th title="Actual goals + assists in the last 3 club matches (not used for ranking: mostly luck)">G+A</th>
+    <th title="Next 3 gameweeks: opponent, home/away, FPL difficulty colour">Next 3</th>
+  </tr></thead>
   <tbody>
   {% for r in rows %}
   <tr>
-    <td>{{ photo(r.code, "avatar") }}<a href="/player/{{ r.code }}">{{ r.name }}</a></td>
+    <td class="nm">{{ photo(r.code, "avatar") }}<a href="/player/{{ r.code }}">{{ r.name }}</a> {{ injury_badge(r) }}</td>
     <td>{{ team(r.team) if r.team }}</td>
-    <td>{{ r.pos }}</td>
-    <td>{% if r.price is not none %}£{{ "%.1f"|format(r.price) }}m{% else %}–{% endif %}</td>
-    <td>{% if r.cost_change_event is none %}–{% else %}{{ "%+.1f"|format(r.cost_change_event / 10) }}{% endif %}</td>
-    <td>{% if r.net_transfers is none %}–{% else %}{{ "{:+,}".format(r.net_transfers) }}{% endif %}</td>
-    <td><strong>{{ "%+.2f"|format(r.pts_per_match_delta) }}</strong></td>
-    <td>{{ (r.minutes_share_base * 100)|round|int }}% → {{ (r.minutes_share * 100)|round|int }}%
-      <span class="muted small">({{ "%+.0f"|format(r.minutes_share_delta * 100) }})</span></td>
-    <td>{% if r.pts90_delta is none %}–{% else %}{{ "%+.1f"|format(r.pts90_delta) }}{% endif %}</td>
-    <td>{% if r.xgi90_delta is none %}–{% else %}{{ "%+.2f"|format(r.xgi90_delta) }}{% endif %}</td>
+    <td>{% if r.price is not none %}{{ "%.1f"|format(r.price) }}{% if r.cost_change_event %} <span class="{{ 'pos' if r.cost_change_event > 0 else 'neg' }}">{{ "▲" if r.cost_change_event > 0 else "▼" }}{{ "%.1f"|format(r.cost_change_event|abs / 10) }}</span>{% endif %}{% else %}–{% endif %}</td>
+    <td>{% if r.net_transfers is none %}–{% elif r.net_transfers|abs >= 1000 %}{{ "%+.0f"|format(r.net_transfers / 1000) }}k{% else %}{{ "%+d"|format(r.net_transfers) }}{% endif %}</td>
+    <td>{{ "%.2f"|format(r.score_base) }}→{{ "%.2f"|format(r.score_win) }}</td>
+    <td><strong>{{ "%+.2f"|format(r.score_delta) }}</strong></td>
+    <td>{{ "%+.2f"|format(r.role) }}</td>
+    <td>{{ "%+.2f"|format(r.rate) }}</td>
+    <td>{{ (r.minutes_share_base * 100)|round|int }}→{{ (r.minutes_share * 100)|round|int }}%</td>
+    {% if defensive %}
+    <td>{% if r.xgc90_base is none or r.xgc90_win is none %}–{% else %}{{ "%.2f"|format(r.xgc90_base) }}→{{ "%.2f"|format(r.xgc90_win) }}{% endif %}</td>
+    <td>{{ r.cs_win }}</td>
+    {% endif %}
+    <td>{{ r.gi_win }}</td>
+    <td>{{ fixture_row(fixtures.get(r.code)) }}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+{% endif %}
+{% if defensive %}
+<p class="muted small">Clean-sheet chance is exp(−xGC), scaled by κ = {{ "%.3f"|format(kappa) }}
+(real clean sheets ÷ the formula's total over all defenders' and keepers' full matches this season),
+because the raw formula runs high.</p>
 {% endif %}
 {% endblock %}

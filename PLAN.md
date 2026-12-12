@@ -9,6 +9,7 @@ How the workflow runs: `docs/operations.md`.
 |---|---|---|---|
 | 001 | [Risers page](tasks/001-risers.md) | ui | todo |
 | 003 | [Two-part model](tasks/003-two-part-model.md) | model | review |
+| 011 | [Risers v2: 3-match window, expected output](tasks/011-risers-window-3.md) | ui | review |
 
 001 and 003 can run in parallel: their "Files to touch" don't overlap (web/ vs model/).
 
@@ -29,6 +30,10 @@ Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 →
 010 touches `model/train.py` and `web/queries.py`: not in parallel with 004 or 002.
 
 ## Later (no spec yet)
+- Risers DEF/GKP: "expected defensive points" per club match instead of clean sheets only
+  (after 011): + appearance points (2 for 60+), + clean sheets, − 1 per 2 goals conceded
+  (E[⌊N/2⌋], N ~ Poisson(λ)). Both sides needed: the deduction alone makes starting look
+  worse than the bench. Discuss first: defensive contribution? appearance points for MID/FWD?
 - Three-part model (0 / 1–59 / 60+ minutes), after 003: FPL pays 1 vs 2 appearance points
   and clean sheets only from 60 min, so "plays" isn't one outcome.
 - Make the two-part model the UI default: decided against for now (ties with trees on
