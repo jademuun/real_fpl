@@ -8,7 +8,7 @@ How the workflow runs: `docs/operations.md`.
 | # | Task | Area | Status |
 |---|---|---|---|
 | 001 | [Risers page](tasks/001-risers.md) | ui | todo |
-| 003 | [Two-part model](tasks/003-two-part-model.md) | model | todo |
+| 003 | [Two-part model](tasks/003-two-part-model.md) | model | review |
 
 001 and 003 can run in parallel: their "Files to touch" don't overlap (web/ vs model/).
 
@@ -27,6 +27,11 @@ Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 →
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
 
 ## Later (no spec yet)
+- Three-part model (0 / 1–59 / 60+ minutes), after 003: FPL pays 1 vs 2 appearance points
+  and clean sheets only from 60 min, so "plays" isn't one outcome.
+- "Expected points if fit" in the UI, after 003: the two-part model's points-if-played value.
+  Needs a `docs/contracts.md` change first, then model writer + UI.
+- Make the two-part model the UI default, if 003's test scores win (one line in `train.py`).
 - LLM picks for best-fixture targets (after 002): code builds the shortlist, the LLM only
   chooses and explains, returns JSON that code validates. Key in a server-side env var.
 - LLM transfer suggestions (needs a transfer optimiser first).

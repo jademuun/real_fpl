@@ -133,6 +133,9 @@ def train_cmd(
     print(f"\nchosen: {r.chosen}")
     console.print("\n[bold]Test (2026-27 so far), trained on 2024-25 + 2025-26[/bold]")
     print(r.test[cols].round(3).to_string(index=False))
+    for split, c in (r.calibration or {}).items():
+        print(f"\nP(plays) calibration, {split}: log loss {c['log_loss']:.4f}")
+        print(c["table"].round(3).to_string(index=False))
     for version, n in r.written.items():
         console.print(f"[green]predictions[/green] {version}: {n:,} rows")
 

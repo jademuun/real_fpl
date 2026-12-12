@@ -19,12 +19,12 @@ from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 
 from ..config import load_config
 from ..features.model_rows import FEATURES
 from . import availability
-from .evaluate import SPLIT, report
+from .evaluate import SPLIT, calibration, log_loss, report
 from .predictions import write_predictions
 
 TREES_VERSION = "trees_v1"
@@ -32,6 +32,12 @@ TREES_VERSION = "trees_v1"
 # last, so it's the newest model_version and the one the UI shows; trees_v1
 # stays alongside for comparison.
 AVAIL_VERSION = "trees_v1_avail"
+# Two-part model: P(plays) x points-if-played. Rows with 0 minutes score exactly
+# 0, so E[points] = P(played) x E[points | played] with no approximation.
+TWO_PART_VERSION = "two_part_v1"
+TWO_PART_AVAIL_VERSION = "two_part_v1_avail"  # P x chance/100 (same rule as trees)
+TWO_PART_CAP_VERSION = "two_part_v1_cap"      # min(P, chance/100); test report only
+P_ITERS = (200, 500)
 
 # A deliberately small grid: two losses (the decision from LEARNING §23) and
 # two sizes. Bigger searches come once the first version is understood.
@@ -48,6 +54,9 @@ class Result:
     test: pd.DataFrame
     chosen: dict
     written: dict[str, int]
+    # Classifier quality, because P is multiplied into every prediction:
+    # {"validation"|"test": {"log_loss": float, "table": DataFrame}}
+    calibration: dict | None = None
 
 
 def load(conn: sqlite3.Connection) -> pd.DataFrame:
@@ -96,8 +105,41 @@ def predict(model: HistGradientBoostingRegressor, df: pd.DataFrame) -> pd.Series
     return pd.Series(np.clip(model.predict(df[cols]), 0, None), index=df.index)
 
 
+def usable(df: pd.DataFrame) -> list[str]:
+    """FEATURES with at least one value (see the note in `fit`)."""
+    return [c for c in FEATURES if df[c].notna().any()]
+
+
+def fit_played(df: pd.DataFrame, max_iter: int) -> HistGradientBoostingClassifier:
+    """P(plays): did he get any minutes? `actual_minutes` is the target side, so
+    it only builds the label here and is never a feature."""
+    model = HistGradientBoostingClassifier(
+        loss="log_loss", learning_rate=0.05, max_iter=max_iter,
+        categorical_features="from_dtype", early_stopping=False, random_state=0)
+    return model.fit(df[usable(df)], (df["actual_minutes"] > 0).astype(int))
+
+
+def predict_played(model: HistGradientBoostingClassifier, df: pd.DataFrame) -> pd.Series:
+    cols = list(model.feature_names_in_)
+    return pd.Series(model.predict_proba(df[cols])[:, 1], index=df.index)
+
+
+def fit_if_played(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
+    """Points given that he played: trained on rows with minutes only."""
+    return fit(df[df["actual_minutes"] > 0], params)
+
+
+def two_part(p_played: pd.Series, s_model: HistGradientBoostingRegressor, df: pd.DataFrame) -> pd.Series:
+    """P x S, both non-negative so the product is too."""
+    return p_played * predict(s_model, df)
+
+
 def name(params: dict) -> str:
     return f"trees[{params['loss']}, {params['max_iter']}]"
+
+
+def two_part_name(params: dict) -> str:
+    return f"two_part[{params['loss']}, {params['max_iter']}]"
 
 
 def run(conn: sqlite3.Connection, write: bool = True) -> Result:
@@ -111,19 +153,51 @@ def run(conn: sqlite3.Connection, write: bool = True) -> Result:
     val_preds = {**baselines(val), "fpl_xp (h=0 only)": val["baseline_fpl_xp"]}
     for params in GRID:
         val_preds[name(params)] = predict(fit(train, params), val)
+    # P(plays): size chosen by validation log loss.
+    val_played = (val["actual_minutes"] > 0).astype(int)
+    p_models = {n: fit_played(train, n) for n in P_ITERS}
+    p_val = {n: predict_played(m, val) for n, m in p_models.items()}
+    p_iter = min(P_ITERS, key=lambda n: log_loss(val_played, p_val[n]))
+    # S: chosen by the RMSE of the product over all rows, with the chosen P.
+    tp_names = {}
+    for params in GRID:
+        tp_names[two_part_name(params)] = params
+        val_preds[two_part_name(params)] = two_part(
+            p_val[p_iter], fit_if_played(train, params), val)
     val_report = report(val, val_preds)
     all_rows = val_report[val_report.group == "all"].set_index("model")
     tree_names = [name(p) for p in GRID]
     chosen = GRID[tree_names.index(all_rows.loc[tree_names, "rmse"].idxmin())]
+    tp_list = list(tp_names)
+    chosen_s = tp_names[all_rows.loc[tp_list, "rmse"].idxmin()]
+    # Aliases so the tables show the chosen models under their release names.
+    val_preds[TREES_VERSION] = val_preds[name(chosen)]
+    val_preds[TWO_PART_VERSION] = val_preds[two_part_name(chosen_s)]
+    val_report = report(val, val_preds)
+    calib = {"validation": {"log_loss": log_loss(val_played, p_val[p_iter]),
+                            "table": calibration(val_played, p_val[p_iter])}}
 
     # 2. test once
     # The injury rule needs no tuning, and the training seasons have no
     # snapshots anyway, so it's first scored here, on the test season.
-    model = fit(pd.concat([train, val]), chosen)
+    tv = pd.concat([train, val])
+    model = fit(tv, chosen)
     trees_test = predict(model, test)
+    p_test = predict_played(fit_played(tv, p_iter), test)
+    s_test = fit_if_played(tv, chosen_s)
+    tp_test = two_part(p_test, s_test, test)
+    s_only = predict(s_test, test)
+    f = availability.factor(test["chance_next"], test["horizon"], test["flag_status"])
+    p_cap = availability.cap(p_test, test["chance_next"], test["horizon"], test["flag_status"])
     test_preds = {**baselines(test), TREES_VERSION: trees_test,
-                  AVAIL_VERSION: with_flag(test, trees_test)}
+                  AVAIL_VERSION: with_flag(test, trees_test),
+                  TWO_PART_VERSION: tp_test,
+                  TWO_PART_AVAIL_VERSION: p_test * f * s_only,
+                  TWO_PART_CAP_VERSION: p_cap * s_only}
     test_report = report(test, test_preds)
+    test_played = (test["actual_minutes"] > 0).astype(int)
+    calib["test"] = {"log_loss": log_loss(test_played, p_test),
+                     "table": calibration(test_played, p_test)}
 
     # 3. refit on every known answer, predict the live deadline
     written: dict[str, int] = {}
@@ -132,12 +206,18 @@ def run(conn: sqlite3.Connection, write: bool = True) -> Result:
         live = df[(df.season == season) & (df.decision_gw == df[df.season == season].decision_gw.max())]
         final = fit(known, chosen)
         trees_live = predict(final, live)
+        p_live = predict_played(fit_played(known, p_iter), live)
+        tp_live = two_part(p_live, fit_if_played(known, chosen_s), live)
+        # Order matters: the UI shows the newest model_version, so trees_v1_avail
+        # must be written after both two-part versions.
         outputs = {**baselines(live), TREES_VERSION: trees_live,
+                   TWO_PART_VERSION: tp_live,
+                   TWO_PART_AVAIL_VERSION: with_flag(live, tp_live),
                    AVAIL_VERSION: with_flag(live, trees_live)}
-        for version, p in outputs.items():  # adjusted trees last -> newest created_at
+        for version, p in outputs.items():
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
             rows = zip(live.season, live.opta_code, live.decision_gw, live.fpl_fixture_id,
                        live.gameweek, live.horizon, p.astype(float))
             written[version] = write_predictions(conn, version, rows, created)
 
-    return Result(val_report, test_report, chosen, written)
+    return Result(val_report, test_report, chosen, written, calib)
