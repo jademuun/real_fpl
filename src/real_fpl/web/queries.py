@@ -898,3 +898,60 @@ def season_totals(
             params,
         )
     )
+
+
+def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
+    """Per player, one (minutes, points, xgi) tuple for every finished match of
+    his current club this season, oldest first, plus price and market columns.
+
+    Built from the club's fixtures, not the player's own rows, so a match he
+    didn't play still appears (as zeros) and counts against his minutes share.
+    Market columns come from the latest snapshot: price, price change this
+    gameweek, and net transfers (in minus out) this gameweek.
+    """
+    info = {
+        r["opta_code"]: dict(r)
+        for r in conn.execute(
+            """
+            SELECT sp.opta_code, sp.fpl_team_id, p.web_name AS name,
+                   COALESCE(sp.position, p.position) AS pos, t.short_name AS team,
+                   s.now_cost / 10.0 AS price, s.cost_change_event,
+                   s.transfers_in_event - s.transfers_out_event AS net_transfers
+            FROM season_players sp
+            JOIN players p ON p.opta_code = sp.opta_code
+            LEFT JOIN teams t ON t.season = sp.season AND t.fpl_team_id = sp.fpl_team_id
+            LEFT JOIN player_snapshots s ON s.opta_code = sp.opta_code
+                 AND s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
+                                      WHERE season = :season)
+            WHERE sp.season = :season
+            """,
+            {"season": season},
+        )
+    }
+    club_matches: dict[int, list[int]] = {}
+    for r in conn.execute(
+        """
+        SELECT fpl_fixture_id, team_h, team_a FROM fixtures
+        WHERE season = ? AND finished = 1 AND kickoff_utc IS NOT NULL
+        ORDER BY kickoff_utc, fpl_fixture_id
+        """,
+        (season,),
+    ):
+        club_matches.setdefault(r["team_h"], []).append(r["fpl_fixture_id"])
+        club_matches.setdefault(r["team_a"], []).append(r["fpl_fixture_id"])
+    played: dict[tuple[str, int], tuple] = {
+        (r["opta_code"], r["fpl_fixture_id"]): (
+            r["minutes"] or 0, r["total_points"] or 0, r["expected_goal_involvements"] or 0.0)
+        for r in conn.execute(
+            """SELECT opta_code, fpl_fixture_id, minutes, total_points,
+                      expected_goal_involvements
+               FROM player_gw WHERE season = ?""",
+            (season,),
+        )
+    }
+    out = []
+    for code, p in info.items():
+        fixtures = club_matches.get(p.pop("fpl_team_id"), [])
+        out.append({**p, "code": code,
+                    "matches": [played.get((code, f), (0, 0, 0.0)) for f in fixtures]})
+    return out
