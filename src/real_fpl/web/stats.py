@@ -451,10 +451,10 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
     # Baseline needs 4+ earlier matches, otherwise "earlier" is mostly noise
     # (and early in the season there is nothing to compare with at all).
     MIN_BASELINE_MATCHES = 4
-    # The xGI/90 and xGC/90 columns need 160 minutes (about two games) in each
-    # period; with less, one game would look like a change in quality. 160, not
-    # 180, so a starter subbed off near 80' twice in the window still gets a number.
-    MIN_MINUTES_PER90 = 160
+    # The xGI/90 and xGC/90 columns need 120 minutes in each period: a bit over
+    # one full game plus a sub appearance. Trade-off: more players get a number,
+    # but it is noisier, since one game can look like a change in quality.
+    MIN_MINUTES_PER90 = 120
     defensive = pos in ("DEF", "GKP")
 
     def total(rows, key):

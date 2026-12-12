@@ -51,6 +51,11 @@ noise.
   two lines.
 - Still a marker only: never used for ranking.
 
+## Revision 2 (2026-12-12): per-90 minimum 160 -> 120, chosen by the human
+`MIN_MINUTES_PER90` is now **120** (a bit over one full game plus a sub appearance), for both
+xGI/90 and xGC/90; tooltips say "120+". Trade-off: more players get a number, a bit noisier.
+Above, read "160" as 120 and "159" as 119.
+
 ## Files to touch
 - `src/real_fpl/web/stats.py` (`risers()`)
 - `src/real_fpl/web/queries.py` (`risers_input()`: `g`, `a` instead of `gi`)

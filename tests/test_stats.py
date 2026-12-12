@@ -287,19 +287,21 @@ def test_risers_injury_badge_needs_two_consecutive_flagged_misses():
     assert got["two"]["score_delta"] == pytest.approx(got["benched"]["score_delta"])
 
 
-def test_risers_per90_needs_160_minutes_and_values_are_right():
-    # 1.55 xGI in 198 minutes -> 0.70 per 90; baseline 160 min -> exactly enough
-    mid = _pl("mid", "MID", [_m(40, 0.4)] * 4 + [_m(0, 0)], [_m(66, 1.55 / 3)] * 3)
+def test_risers_per90_needs_120_minutes_and_values_are_right():
+    # 1.55 xGI in 198 minutes -> 0.70 per 90; baseline 120 min -> exactly enough
+    mid = _pl("mid", "MID", [_m(30, 0.4)] * 4 + [_m(0, 0)], [_m(66, 1.55 / 3)] * 3)
     r = stats.risers([mid], "MID")[0]
-    assert r["xgi90_base"] == pytest.approx(1.6 / 160 * 90)
+    assert r["xgi90_base"] == pytest.approx(1.6 / 120 * 90)
     assert round(r["xgi90_win"], 2) == 0.70
-    m_lo = _pl("m", "MID", [_m(40, 0.4)] * 4, [_m(53, 0.5)] * 3)                  # 159 min
-    assert stats.risers([m_lo], "MID")[0]["xgi90_win"] is None
-    d_ok = _pl("d", "DEF", [_m(40, 0, xgc=1.0)] * 4, [_m(54, 0, xgc=1.0)] * 3)    # 162 min
-    d_lo = _pl("d2", "DEF", [_m(40, 0, xgc=1.0)] * 4, [_m(53, 0, xgc=1.0)] * 3)   # 159 min
+    m_ok = _pl("m", "MID", [_m(40, 0.4)] * 4, [_m(40, 0.5)] * 3)                  # 120 min
+    m_lo = _pl("m2", "MID", [_m(40, 0.4)] * 4, [_m(40, 0.5)] * 2 + [_m(39, 0.5)])  # 119 min
+    got = {r["name"]: r for r in stats.risers([m_ok, m_lo], "MID")}
+    assert got["m"]["xgi90_win"] is not None and got["m2"]["xgi90_win"] is None
+    d_ok = _pl("d", "DEF", [_m(30, 0, xgc=1.0)] * 4, [_m(40, 0, xgc=1.0)] * 3)    # 120 min
+    d_lo = _pl("d2", "DEF", [_m(30, 0, xgc=1.0)] * 4, [_m(40, 0, xgc=1.0)] * 2 + [_m(39, 0, xgc=1.0)])
     got = {r["name"]: r for r in stats.risers([d_ok, d_lo], "DEF")}
     assert got["d"]["xgc90_win"] is not None and got["d2"]["xgc90_win"] is None
-    assert got["d"]["xgc90_base"] is not None          # exactly 160 baseline minutes
+    assert got["d"]["xgc90_base"] is not None          # exactly 120 baseline minutes
 
 
 def test_risers_midpoint_split_values_and_symmetry():
