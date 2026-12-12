@@ -272,3 +272,22 @@ def test_risers_injury_badge_is_a_marker_only():
     assert not got["benched"]["back_from_injury"]
     assert not got["nodata"]["back_from_injury"] and got["nodata"]["n_missed_data"] == 0
     assert got["hurt"]["score_delta"] == pytest.approx(got["benched"]["score_delta"])  # no effect on ranking
+
+
+def test_risers_midpoint_split_values_and_symmetry():
+    # MID: s 0.5 -> 1.0, r 0.2 -> 0.6 per 90. Role = 0.5*(0.4) = 0.2, Rate = 0.4*(0.75) = 0.3.
+    a = [_m(45, 0.1)] * 4
+    b = [_m(90, 0.6)] * 3
+    r = stats.risers([_pl("x", "MID", a, b)], "MID")[0]
+    assert r["role"] == pytest.approx(0.2) and r["rate"] == pytest.approx(0.3)
+    # Swapping window and baseline (homogeneous periods, so per-match shares are
+    # identical whatever the period length) flips the sign of both terms.
+    swapped = stats.risers([_pl("y", "MID", [_m(90, 0.6)] * 4, [_m(45, 0.1)] * 3)], "MID")[0]
+    assert swapped["role"] == pytest.approx(-r["role"]) and swapped["rate"] == pytest.approx(-r["rate"])
+    # DEF: s60 0.5 (2 of 4 full) -> 1.0; p = exp(-2) -> exp(-0.5).
+    base = [_m(90, xgc=2.0), _m(90, xgc=2.0), _m(0, xgc=0), _m(0, xgc=0)]
+    win = [_m(90, xgc=0.5)] * 3
+    d = stats.risers([_pl("d", "DEF", base, win)], "DEF")[0]
+    pb, pw = math.exp(-2.0), math.exp(-0.5)
+    assert d["role"] == pytest.approx(4 * 0.5 * (pb + pw) / 2)
+    assert d["rate"] == pytest.approx(4 * (pw - pb) * 0.75)

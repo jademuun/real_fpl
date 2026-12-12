@@ -420,16 +420,19 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
     exp(-lambda) over DEF+GKP full matches this season) rescales it to the real
     clean-sheet rate, since exp(-lambda) runs high. 4 = clean-sheet points.
 
-    Role / rate split (revision 2): the delta always splits exactly into "plays
-    more" (Role) and "does more when he plays" (Rate / Defence).
+    Role / rate split (revision 3, midpoint / Shapley split): the delta always
+    splits exactly into "plays more" (Role) and "does more when he plays"
+    (Rate / Defence). The cross term ds*dr is shared equally between the two,
+    so neither a thin baseline rate (sub cameos) nor a thin window rate can
+    decide the story on its own, and swapping W and B just flips both signs.
       MID / FWD:  s = minutes / (90 |M|),  r = xGI per 90 (= 90 sum x / sum m)
                   X = s r, so   dX = Role + Rate with
-                  Role = (s_W - s_B) r_B,   Rate = s_W (r_W - r_B)
+                  Role = (s_W - s_B)(r_B + r_W)/2,   Rate = (r_W - r_B)(s_B + s_W)/2
                   if s_B = 0 (no baseline minutes): r_B := r_W (all Role).
       DEF / GKP:  s60 = share of club matches with m >= 60,
                   p = mean of exp(-lambda_j) over those matches;  C = 4 kappa s60 p
-                  Role    = 4 kappa (s60_W - s60_B) p_B
-                  Defence = 4 kappa s60_W (p_W - p_B)
+                  Role    = 4 kappa (s60_W - s60_B)(p_B + p_W)/2
+                  Defence = 4 kappa (p_W - p_B)(s60_B + s60_W)/2
                   if s60_B = 0: p_B := p_W (all Role); if s60_W = 0: p_W := p_B
                   (Defence 0).
 
@@ -470,7 +473,7 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
         s_w, s_b = w_m / (90 * len(win)), b_m / (90 * len(base))
         r_w = per90(win, "xgi", w_m) if w_m else 0.0
         r_b = per90(base, "xgi", b_m) if b_m else r_w
-        return (s_w - s_b) * r_b, s_w * (r_w - r_b)
+        return (s_w - s_b) * (r_b + r_w) / 2, (r_w - r_b) * (s_b + s_w) / 2
 
     def split_def(win, base):
         """(role, defence) for DEF/GKP; role + defence == C(W) - C(B)."""
@@ -484,7 +487,8 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
             p_b = p_w if p_w is not None else 0.0
         if p_w is None:
             p_w = p_b
-        return 4 * kappa * (s_w - s_b) * p_b, 4 * kappa * s_w * (p_w - p_b)
+        return (4 * kappa * (s_w - s_b) * (p_b + p_w) / 2,
+                4 * kappa * (p_w - p_b) * (s_b + s_w) / 2)
 
     out = []
     for p in players:
