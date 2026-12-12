@@ -411,7 +411,7 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
                   score = dX = X(W) - X(B)
       DEF / GKP:  C(M) = kappa * 4 * sum_j [m_j >= 60] * exp(-lambda_j) / |M|
                   score = dC = C(W) - C(B)
-      shown, never ranked:  dGI = sum_j g_j / |M|, W minus B (outcome, mostly luck)
+      shown, never ranked:  G+A and clean sheets actually collected in W (outcome, mostly luck)
 
     X is minutes share x xGI/90, so it captures "plays more" and "does more
     when he plays" without a minimum-minutes rule. exp(-lambda) is P(0 goals)
@@ -419,6 +419,26 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
     far less noisy than actual clean sheets. kappa (clean sheets / sum of
     exp(-lambda) over DEF+GKP full matches this season) rescales it to the real
     clean-sheet rate, since exp(-lambda) runs high. 4 = clean-sheet points.
+
+    Role / rate split (revision 2): the delta always splits exactly into "plays
+    more" (Role) and "does more when he plays" (Rate / Defence).
+      MID / FWD:  s = minutes / (90 |M|),  r = xGI per 90 (= 90 sum x / sum m)
+                  X = s r, so   dX = Role + Rate with
+                  Role = (s_W - s_B) r_B,   Rate = s_W (r_W - r_B)
+                  if s_B = 0 (no baseline minutes): r_B := r_W (all Role).
+      DEF / GKP:  s60 = share of club matches with m >= 60,
+                  p = mean of exp(-lambda_j) over those matches;  C = 4 kappa s60 p
+                  Role    = 4 kappa (s60_W - s60_B) p_B
+                  Defence = 4 kappa s60_W (p_W - p_B)
+                  if s60_B = 0: p_B := p_W (all Role); if s60_W = 0: p_W := p_B
+                  (Defence 0).
+
+    Injury badge (a marker, never used for ranking): each match dict may carry
+    `status`, FPL's flag from the newest snapshot before that match's gameweek
+    deadline (None = no snapshot). Over the baseline matches he missed (m = 0)
+    that have a status, n_flagged = those with status 'i' or 's' and
+    n_missed_data = all of them; `back_from_injury` when n_flagged >= 1 and
+    n_flagged >= n_missed_data / 2.
     """
     # The club's last 3 matches: reacts quickly to a new starter, before the
     # price has moved. The cost is noise (one big game is a third of the window),
@@ -427,8 +447,8 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
     # Baseline needs 4+ earlier matches, otherwise "earlier" is mostly noise
     # (and early in the season there is nothing to compare with at all).
     MIN_BASELINE_MATCHES = 4
-    # Per-90 rates need 180 minutes (two full games) in BOTH periods; with less,
-    # one good game would look like a change in quality.
+    # The xGC/90 column needs 180 minutes (two full games) in each period; with
+    # less, one game would look like a change in quality.
     MIN_MINUTES_PER90 = 180
     defensive = pos in ("DEF", "GKP")
 
@@ -444,6 +464,28 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
     def per90(rows, key, minutes):
         return total(rows, key) / minutes * 90
 
+    def split_mid(win, base):
+        """(role, rate) for MID/FWD; role + rate == X(W) - X(B)."""
+        w_m, b_m = total(win, "min"), total(base, "min")
+        s_w, s_b = w_m / (90 * len(win)), b_m / (90 * len(base))
+        r_w = per90(win, "xgi", w_m) if w_m else 0.0
+        r_b = per90(base, "xgi", b_m) if b_m else r_w
+        return (s_w - s_b) * r_b, s_w * (r_w - r_b)
+
+    def split_def(win, base):
+        """(role, defence) for DEF/GKP; role + defence == C(W) - C(B)."""
+        def part(rows):
+            full = [m for m in rows if m["min"] >= 60]
+            s60 = len(full) / len(rows)
+            p = sum(math.exp(-(m["xgc"] or 0.0)) for m in full) / len(full) if full else None
+            return s60, p
+        (s_w, p_w), (s_b, p_b) = part(win), part(base)
+        if p_b is None:
+            p_b = p_w if p_w is not None else 0.0
+        if p_w is None:
+            p_w = p_b
+        return 4 * kappa * (s_w - s_b) * p_b, 4 * kappa * s_w * (p_w - p_b)
+
     out = []
     for p in players:
         if p.get("pos") != pos:
@@ -455,18 +497,21 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
         w_min, b_min = total(win, "min"), total(base, "min")
         if w_min == 0:          # not playing lately: not a riser
             continue
-        enough = w_min >= MIN_MINUTES_PER90 and b_min >= MIN_MINUTES_PER90
         row = {
             **{k: v for k, v in p.items() if k != "matches"},
             "score_base": score(base),
             "score_win": score(win),
             "score_delta": score(win) - score(base),
-            "gi_delta": total(win, "gi") / len(win) - total(base, "gi") / len(base),
+            "gi_win": total(win, "gi"),
             "minutes_share": w_min / (90 * len(win)),
             "minutes_share_base": b_min / (90 * len(base)),
             "minutes_share_delta": w_min / (90 * len(win)) - b_min / (90 * len(base)),
-            "xgi90_delta": per90(win, "xgi", w_min) - per90(base, "xgi", b_min) if enough else None,
         }
+        row["role"], row["rate"] = (split_def if defensive else split_mid)(win, base)
+        missed = [m for m in base if m["min"] == 0 and m.get("status") is not None]
+        flagged = sum(m["status"] in ("i", "s") for m in missed)
+        row["n_flagged"], row["n_missed_data"] = flagged, len(missed)
+        row["back_from_injury"] = flagged >= 1 and 2 * flagged >= len(missed)
         if defensive:
             row["xgc90_base"] = per90(base, "xgc", b_min) if b_min >= MIN_MINUTES_PER90 else None
             row["xgc90_win"] = per90(win, "xgc", w_min) if w_min >= MIN_MINUTES_PER90 else None

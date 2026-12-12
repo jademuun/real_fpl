@@ -600,13 +600,20 @@ def test_risers_page_and_query(db_path):
          "minutes": 90, "total_points": 7, "expected_goal_involvements": 0.4}
         for i in range(6, 11)
     ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    # A snapshot taken during GW1 flags Saka injured before GW2's deadline.
+    db.append(c, "player_snapshots", [
+        {"snapshot_ts": "2026-08-20T08:00:00+00:00", "season": SEASON, "gameweek": 1,
+         "opta_code": "p1", "status": "i"}])
     c.commit()
     c.close()
     rows = queries.risers_input(_ro(db_path), SEASON)
     saka = next(r for r in rows if r["code"] == "p1")
     assert len(saka["matches"]) == 10 and saka["matches"][0]["min"] == 0 and saka["matches"][-1]["gi"] == 0
+    assert saka["matches"][1]["status"] == "i"      # GW2 match: snapshot of gameweek 1
+    assert saka["matches"][3]["status"] == "a"      # GW4 match: the gameweek-3 snapshot
+    assert saka["matches"][0]["status"] is None     # no snapshot before GW1
     r = TestClient(create_app(db_path, season=SEASON)).get("/risers")
-    assert r.status_code == 200 and "Saka" in r.text and "£10.0m" in r.text
+    assert r.status_code == 200 and "Saka" in r.text and "10.0" in r.text
     d = TestClient(create_app(db_path, season=SEASON)).get("/risers?pos=DEF")
     assert d.status_code == 200 and "clean-sheet" in d.text and "κ" in d.text
     assert queries.clean_sheet_kappa(_ro(db_path), SEASON) == 1.0     # no DEF/GKP data

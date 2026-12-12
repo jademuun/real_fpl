@@ -63,3 +63,13 @@ GW{{ gws[0] }} onwards: run <code>scripts/refresh-predict.sh</code> in the model
 predict the coming gameweeks.{% endif %}</p>
 {%- endif -%}
 {%- endmacro %}
+
+
+{#- "Back from injury" marker next to a name. A hint only, never used for ranking:
+    `r` is a risers() row; the tooltip says how many of the matches he missed
+    (that have snapshot data) FPL had him flagged injured/suspended for. #}
+{% macro injury_badge(r) -%}
+{%- if r.back_from_injury -%}
+<span class="badge warn" title="flagged in {{ r.n_flagged }} of {{ r.n_missed_data }} missed matches">⟲ back from injury</span>
+{%- endif -%}
+{%- endmacro %}

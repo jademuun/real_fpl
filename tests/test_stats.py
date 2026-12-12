@@ -196,7 +196,7 @@ def test_risers_gi_is_shown_not_ranked():
     real = _pl("real", "MID", [_m(90, 0.2)] * 6, [_m(90, 0.5)] * 3)
     got = stats.risers([lucky, real], "MID")
     assert [r["name"] for r in got] == ["real", "lucky"]
-    assert got[1]["score_delta"] == pytest.approx(0) and got[1]["gi_delta"] == pytest.approx(2)
+    assert got[1]["score_delta"] == pytest.approx(0) and got[1]["gi_win"] == 6
 
 
 def test_risers_missed_match_counts_and_exclusions():
@@ -205,10 +205,11 @@ def test_risers_missed_match_counts_and_exclusions():
     assert stats.risers([gone, short], "MID") == []    # no minutes lately / baseline too short
     up = _pl("up", "MID", [_m(90, 0.1)] * 4, [_m(90, 0.5)] * 3)
     r = stats.risers([up], "MID")[0]
-    assert r["xgi90_delta"] == pytest.approx(0.4)
+    assert r["rate"] == pytest.approx(0.4) and r["role"] == pytest.approx(0)
     assert r["minutes_share_delta"] == pytest.approx(0)
     benched = _pl("b", "MID", [_m(0, 0)] * 4, [_m(90, 0.5)] * 3)
-    assert stats.risers([benched], "MID")[0]["xgi90_delta"] is None   # no baseline minutes
+    b = stats.risers([benched], "MID")[0]               # no baseline minutes: all Role
+    assert b["rate"] == pytest.approx(0) and b["role"] == pytest.approx(b["score_delta"])
 
 
 def test_risers_def_ignores_lucky_clean_sheets_and_ranks_starters():
@@ -229,3 +230,45 @@ def test_risers_def_uses_only_60_plus_minutes_and_kappa():
     assert r1["score_base"] == 0 and r1["score_win"] == pytest.approx(4 * math.exp(-0.5))
     r2 = stats.risers([p], "DEF", kappa=0.5)[0]
     assert r2["score_delta"] == pytest.approx(0.5 * r1["score_delta"])
+
+
+def test_risers_role_plus_rate_equals_delta_on_random_inputs():
+    import random
+    rng = random.Random(7)
+    for _ in range(200):
+        def ms(n):
+            return [_m(rng.choice([0, 0, 20, 60, 75, 90]), rng.random(), xgc=rng.random() * 2.5)
+                    for _ in range(n)]
+        for pos in ("MID", "DEF"):
+            kappa = rng.uniform(0.3, 1.2)
+            got = stats.risers([_pl("x", pos, ms(rng.randint(4, 12)), ms(3))], pos, kappa)
+            for r in got:
+                assert r["role"] + r["rate"] == pytest.approx(r["score_delta"], abs=1e-9)
+
+
+def test_risers_role_vs_rate_cases():
+    starter = _pl("s", "MID", [_m(0, 0)] * 5, [_m(90, 0.3)] * 3)       # bench -> starter
+    r = stats.risers([starter], "MID")[0]
+    assert r["role"] == pytest.approx(r["score_delta"]) and r["rate"] == pytest.approx(0)
+    better = _pl("b", "MID", [_m(90, 0.2)] * 5, [_m(90, 0.5)] * 3)     # same minutes, more xGI
+    r = stats.risers([better], "MID")[0]
+    assert r["role"] == pytest.approx(0) and r["rate"] == pytest.approx(0.3)
+    d = _pl("d", "DEF", [_m(0, xgc=0)] * 5, [_m(90, xgc=1.0)] * 3)     # DEF bench -> starter
+    r = stats.risers([d], "DEF")[0]
+    assert r["role"] == pytest.approx(r["score_delta"]) and r["rate"] == pytest.approx(0)
+    d2 = _pl("d2", "DEF", [_m(90, xgc=2.0)] * 5, [_m(90, xgc=0.5)] * 3)  # same minutes, better defence
+    r = stats.risers([d2], "DEF")[0]
+    assert r["role"] == pytest.approx(0) and r["rate"] > 0
+
+
+def test_risers_injury_badge_is_a_marker_only():
+    def missed(status):
+        return {**_m(0, 0), "status": status}
+    hurt = _pl("hurt", "MID", [_m(90, 0.2)] * 2 + [missed("i"), missed("i"), missed("a")], [_m(90, 0.2)] * 3)
+    benched = _pl("benched", "MID", [_m(90, 0.2)] * 2 + [missed("a")] * 3, [_m(90, 0.2)] * 3)
+    nodata = _pl("nodata", "MID", [_m(90, 0.2)] * 2 + [missed(None)] * 3, [_m(90, 0.2)] * 3)
+    got = {r["name"]: r for r in stats.risers([hurt, benched, nodata], "MID")}
+    assert got["hurt"]["back_from_injury"] and (got["hurt"]["n_flagged"], got["hurt"]["n_missed_data"]) == (2, 3)
+    assert not got["benched"]["back_from_injury"]
+    assert not got["nodata"]["back_from_injury"] and got["nodata"]["n_missed_data"] == 0
+    assert got["hurt"]["score_delta"] == pytest.approx(got["benched"]["score_delta"])  # no effect on ranking

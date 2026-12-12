@@ -9,6 +9,7 @@ How the workflow runs: `docs/operations.md`.
 |---|---|---|---|
 | 001 | [Risers page](tasks/001-risers.md) | ui | todo |
 | 003 | [Two-part model](tasks/003-two-part-model.md) | model | review |
+| 011 | [Risers v2: 3-match window, expected output](tasks/011-risers-window-3.md) | ui | review |
 
 001 and 003 can run in parallel: their "Files to touch" don't overlap (web/ vs model/).
 
