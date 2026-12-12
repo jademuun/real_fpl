@@ -438,11 +438,11 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
 
     Injury badge (a marker, never used for ranking): each match dict may carry
     `status`, FPL's flag from the newest snapshot before that match's gameweek
-    deadline (None = no snapshot). Over the baseline matches he missed (m = 0)
-    that have a status: `injury_run` = longest run of consecutive club matches
-    with 0 minutes AND status 'i'/'s' before them (None or a played match ends
-    a run); badge when injury_run >= 2. One flagged miss among many unknown
-    ones (a snapshot gap) is too thin to call an injury return.
+    deadline (None = no snapshot). `injury_run` = the longest run of consecutive
+    baseline club matches with 0 minutes and status 'i' or 's'; a None status or
+    a match he played ends the run. Badge when injury_run >= 2. One flagged miss
+    among many unknown ones (a snapshot gap, e.g. Emegha) is too thin to call
+    an injury return.
     """
     # The club's last 3 matches: reacts quickly to a new starter, before the
     # price has moved. The cost is noise (one big game is a third of the window),
