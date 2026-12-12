@@ -1,6 +1,6 @@
 # 011a: Risers polish: xGI/90 column, G+A split, stricter injury badge
 
-Status: todo   ·   Area: ui   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
+Status: review   ·   Area: ui   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
 
 ## Goal
 Three follow-ups to 011 (Risers v2), agreed with the human after using the page. Numbered "a"

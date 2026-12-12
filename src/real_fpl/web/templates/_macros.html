@@ -66,10 +66,10 @@ predict the coming gameweeks.{% endif %}</p>
 
 
 {#- "Back from injury" marker next to a name. A hint only, never used for ranking:
-    `r` is a risers() row; the tooltip says how many of the matches he missed
-    (that have snapshot data) FPL had him flagged injured/suspended for. #}
+    `r` is a risers() row; the tooltip gives injury_run, his longest run of
+    consecutive missed matches with FPL flagging him injured/suspended. #}
 {% macro injury_badge(r) -%}
 {%- if r.back_from_injury -%}
-<span class="badge warn" title="flagged in {{ r.n_flagged }} of {{ r.n_missed_data }} missed matches">⟲ back from injury</span>
+<span class="badge warn" title="missed {{ r.injury_run }} club matches in a row while flagged injured or suspended">⟲ back from injury</span>
 {%- endif -%}
 {%- endmacro %}

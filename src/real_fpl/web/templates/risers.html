@@ -49,8 +49,11 @@ Price, price change and net transfers are from the latest snapshot: has the mark
     <th title="Part of Δ from more xGI per 90 when he plays: (r_W − r_B)·(s_B + s_W)/2. Midpoint split; Role + Rate = Δ.">Rate</th>
     {% endif %}
     <th title="Share of his club's minutes he played, before → in the last 3 matches">Mins</th>
+    {% if not defensive %}
+    <th title="Expected goal involvements per 90 minutes he played, before → in the last 3 club matches. Needs 160+ minutes in each period, else –">xGI/90</th>
+    {% endif %}
     {% if defensive %}
-    <th title="Expected goals conceded per 90 while on the pitch, before → now. Needs 180+ minutes in each period, else –">xGC/90</th>
+    <th title="Expected goals conceded per 90 while on the pitch, before → now. Needs 160+ minutes in each period, else –">xGC/90</th>
     <th title="Actual clean sheets in the last 3 club matches (not used for ranking: mostly luck)">CS</th>
     {% endif %}
     <th title="Actual goals + assists in the last 3 club matches (not used for ranking: mostly luck)">G+A</th>
@@ -68,11 +71,14 @@ Price, price change and net transfers are from the latest snapshot: has the mark
     <td>{{ "%+.2f"|format(r.role) }}</td>
     <td>{{ "%+.2f"|format(r.rate) }}</td>
     <td>{{ (r.minutes_share_base * 100)|round|int }}→{{ (r.minutes_share * 100)|round|int }}%</td>
+    {% if not defensive %}
+    <td>{% if r.xgi90_base is none or r.xgi90_win is none %}–{% else %}{{ "%.2f"|format(r.xgi90_base) }}→{{ "%.2f"|format(r.xgi90_win) }}{% endif %}</td>
+    {% endif %}
     {% if defensive %}
     <td>{% if r.xgc90_base is none or r.xgc90_win is none %}–{% else %}{{ "%.2f"|format(r.xgc90_base) }}→{{ "%.2f"|format(r.xgc90_win) }}{% endif %}</td>
     <td>{{ r.cs_win }}</td>
     {% endif %}
-    <td>{{ r.gi_win }}</td>
+    <td>{{ r.goals_win }} + {{ r.assists_win }}</td>
     <td>{{ fixture_row(fixtures.get(r.code)) }}</td>
   </tr>
   {% endfor %}

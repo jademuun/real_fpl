@@ -647,7 +647,7 @@ def test_risers_page_and_query(db_path):
     c.close()
     rows = queries.risers_input(_ro(db_path), SEASON)
     saka = next(r for r in rows if r["code"] == "p1")
-    assert len(saka["matches"]) == 10 and saka["matches"][0]["min"] == 0 and saka["matches"][-1]["gi"] == 0
+    assert len(saka["matches"]) == 10 and saka["matches"][0]["min"] == 0 and saka["matches"][-1]["g"] == 0
     assert saka["matches"][1]["status"] == "i"      # GW2 match: snapshot of gameweek 1
     assert saka["matches"][3]["status"] == "a"      # GW4 match: the gameweek-3 snapshot
     assert saka["matches"][0]["status"] is None     # no snapshot before GW1
