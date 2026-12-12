@@ -62,8 +62,13 @@ git worktree remove ../real_fpl-wt/001-risers   # refuses if anything is uncommi
 git branch -d task/001-risers                    # -d refuses if the branch isn't merged
 ```
 
-New specs for later work are added on the branch that implements them (the spec is the first
-commit), so the PR shows the spec and the code side by side.
+New specs reach `master` first, through a small **planning PR** on branch `plan/NNN-name`
+that holds only the spec and its `PLAN.md` line. The human merges it, then the task branch
+starts from that `master` and holds only code. Why (changed 2026-12-12): the main checkout
+stays on `master`, so a spec that lived only on its task branch was invisible there until
+the code was merged, and `PLAN.md` on `master` didn't show what was planned. The task's
+own PR still links its spec, and the spec's later edits (status line, clarifications) go
+on the task branch.
 
 ## Running tasks in parallel
 

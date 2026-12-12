@@ -25,6 +25,7 @@ How the workflow runs: `docs/operations.md`.
 | 008 | [Position-aware defensive contribution](tasks/008-defensive-contribution.md) | model | todo |
 | 009 | [Injury news return dates](tasks/009-injury-news-dates.md) | model | todo |
 | 010 | [Points if he plays](tasks/010-points-if-plays.md) | model + ui | in review |
+| 012 | [Hello Gemini: first LLM API call](tasks/012-llm-hello.md) | ingest | todo |
 
 Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
@@ -39,9 +40,10 @@ Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 →
   and clean sheets only from 60 min, so "plays" isn't one outcome.
 - Make the two-part model the UI default: decided against for now (ties with trees on
   2026-27); revisit later in the season.
-- LLM picks for best-fixture targets (after 002): code builds the shortlist, the LLM only
-  chooses and explains, returns JSON that code validates. Key in a server-side env var.
-- LLM transfer suggestions (needs a transfer optimiser first).
+- LLM transfer advice, after 012. Code does the search, the LLM the judgement:
+  012a legal single transfers + 3-GW gain + "roll" in code (free transfers aren't stored yet);
+  012b factors (debrief first) + prompt, the LLM picks or rolls, code validates the JSON;
+  012c "optimise" button in the UI. Also possible later: LLM picks for best-fixture targets (002).
 - Price-change prediction (data collection is running; needs months of snapshots).
 - Server runs `build-features` + `train` after each fetch (keeps a live track record).
 - Rest days / `dim_date` (blocked: needs a cup and European fixtures source that passes the
