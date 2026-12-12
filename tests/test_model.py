@@ -153,3 +153,34 @@ def test_log_loss_and_calibration():
     assert log_loss(y, np.array([0.5] * 4)) == pytest.approx(np.log(2))
     t = calibration(np.tile(y, 5), np.linspace(0.05, 0.95, 20), buckets=10)
     assert len(t) == 10 and t["n"].sum() == 20
+
+
+# --- task 010: points if he plays (S) ---------------------------------------
+
+def test_if_plays_sums_over_double_gw_and_is_null_for_blank_and_missing(conn):
+    s_rows = [r + (v,) for r, v in zip(ROWS, (4.0, 2.0, 3.0))]
+    write_predictions(conn, "two", s_rows)
+    write_predictions(conn, "plain", ROWS)           # no S: stored as NULL
+    q = ("SELECT gameweek, pred_points_if_plays FROM predictions_gw "
+         "WHERE opta_code='p1' AND model_version=? ORDER BY gameweek")
+    assert [tuple(r) for r in conn.execute(q, ("two",))] == [(5, 4.0), (6, None), (7, 5.0)]
+    assert [r[1] for r in conn.execute(q, ("plain",))] == [None, None, None]
+
+
+def test_ensure_schema_adds_the_column_to_an_old_table_and_is_idempotent(tmp_path):
+    from real_fpl.model.predictions import ensure_schema
+    c = db.connect(tmp_path / "old.db")
+    db.init_db(c)
+    c.executescript("""
+        CREATE TABLE predictions (
+            season TEXT NOT NULL, opta_code TEXT NOT NULL, decision_gw INTEGER NOT NULL,
+            fpl_fixture_id INTEGER NOT NULL, gameweek INTEGER NOT NULL, horizon INTEGER NOT NULL,
+            pred_points REAL NOT NULL, model_version TEXT NOT NULL, created_at TEXT NOT NULL,
+            PRIMARY KEY (season, opta_code, decision_gw, fpl_fixture_id, model_version));
+        INSERT INTO predictions VALUES ('2099-00','p1',5,51,5,0,2.0,'old','t');
+    """)
+    ensure_schema(c)
+    ensure_schema(c)
+    assert [tuple(r) for r in c.execute(
+        "SELECT pred_points, pred_points_if_plays FROM predictions")] == [(2.0, None)]
+    c.execute("SELECT pred_points_if_plays FROM predictions_gw").fetchall()  # view has the column

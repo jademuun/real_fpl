@@ -16,6 +16,8 @@ CREATE TABLE predictions (
     gameweek        INTEGER NOT NULL,   -- gameweek of that match
     horizon         INTEGER NOT NULL,   -- gameweek - decision_gw: 0, 1 or 2
     pred_points     REAL    NOT NULL,   -- expected FPL points, full precision
+    pred_points_if_plays REAL,          -- expected points IF HE PLAYS (S of the two-part model);
+                                        -- NULL for versions that don't have it. Full precision
     model_version   TEXT    NOT NULL,   -- e.g. 'baseline_last4', 'trees_v1'
     created_at      TEXT    NOT NULL,   -- ISO-8601 UTC
     PRIMARY KEY (season, opta_code, decision_gw, fpl_fixture_id, model_version)
@@ -24,7 +26,16 @@ CREATE TABLE predictions (
 
 Plus a view `predictions_gw` with one row per (season, opta_code, decision_gw, gameweek,
 model_version): `pred_points` summed over that gameweek's matches and `n_fixtures`
-(2 = double gameweek, **0 = blank gameweek with `pred_points` 0.0**).
+(2 = double gameweek, **0 = blank gameweek with `pred_points` 0.0**). It also carries
+`pred_points_if_plays`: the sum over that gameweek's matches (a double gameweek = "if he plays
+both"), **NULL** for a blank gameweek or a version without it.
+
+`pred_points_if_plays` (added by task 010) is filled only for `two_part_v1` and
+`two_part_v1_avail`. The UI keeps showing the newest version (`trees_v1_avail`) and reads S from
+`two_part_v1_avail` at the same season and `decision_gw`; the two come from different models and
+are **not** a factor of each other (say so in the UI). Display to one decimal, "–" when NULL or
+when the column doesn't exist yet (a database not rebuilt since). Label it "if he plays", never
+"if fit".
 
 Rules for readers:
 - **Display** `pred_points` rounded to one decimal; never round stored values or sums.

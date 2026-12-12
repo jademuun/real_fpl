@@ -53,7 +53,7 @@
 <table class="data">
   <thead><tr>
     <th>Player</th><th>Team</th>{{ th("price", "£m") }}
-    {% for gw in table.gameweeks %}{{ th("gw%d" % loop.index0, "GW%d" % gw) }}{% endfor %}
+    {% for gw in table.gameweeks %}{{ th("gw%d" % loop.index0, "GW%d" % gw) }}<th class="num" title="Expected points if he plays (two-part model; not a factor of the prediction)">GW{{ gw }} if he plays</th>{% endfor %}
     {{ th("total", "3 GW total") }}{{ th("per_m", "Pts per £m") }}
   </tr></thead>
   <tbody>
@@ -69,16 +69,17 @@
             {%- elif c.n == 0 %} <span class="tag" title="Blank gameweek">blank</span>{% endif %}
           {%- else %}<span class="muted">–</span>{% endif -%}
         </td>
+        <td class="num muted">{{ "%.1f"|format(c.if_plays) if c and c.if_plays is not none else "–" }}</td>
       {% endfor %}
       <td class="num"><strong>{{ "%.1f"|format(r.total) }}</strong></td>
       <td class="num">{{ "%.2f"|format(r.per_m) if r.per_m is not none else "" }}</td>
     </tr>
   {% else %}
-    <tr><td colspan="8" class="muted">No predictions for this selection.</td></tr>
+    <tr><td colspan="12" class="muted">No predictions for this selection.</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
-<p class="muted small">Predicted points are rounded for display only. "Pts per £m" = 3 GW total ÷ current price.</p>
+<p class="muted small">Predicted points are rounded for display only. "Pts per £m" = 3 GW total ÷ current price. "If he plays" comes from the two-part model (<code>two_part_v1_avail</code>) and is not a factor of the prediction; a double gameweek means "if he plays both".</p>
 {% endif %}
 {% endblock %}

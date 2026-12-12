@@ -36,12 +36,13 @@
       <div class="pred-card">
         <span class="muted">GW{{ r.gameweek }}</span>
         <strong>{{ "%.1f"|format(r.pred_points) }}</strong>
+        <span class="muted small" title="From the two-part model; not a factor of the prediction">if he plays: {{ "%.1f"|format(r.if_plays) if r.if_plays is not none else "–" }}</span>
         {% if r.n_fixtures == 2 %}<span class="tag">Double GW</span>
         {% elif r.n_fixtures == 0 %}<span class="tag">Blank GW</span>{% endif %}
       </div>
     {% endfor %}
     </div>
-    <p class="muted small">Model <code>{{ pred.model_version }}</code>, as of before GW{{ pred.decision_gw }}.</p>
+    <p class="muted small">Model <code>{{ pred.model_version }}</code>, as of before GW{{ pred.decision_gw }}. "If he plays" is from the two-part model (<code>two_part_v1_avail</code>); it is not a factor of the prediction.</p>
   {% elif pred %}
     <p class="muted">The current model has no prediction for this player.</p>
   {% else %}

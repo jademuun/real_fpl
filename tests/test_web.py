@@ -229,6 +229,45 @@ def pred_db(db_path):
     return db_path
 
 
+def _add_if_plays(path):
+    """Give pred_db the task-010 column, with two-part S for p1 only."""
+    c = sqlite3.connect(path)
+    c.execute("ALTER TABLE predictions_gw ADD COLUMN pred_points_if_plays REAL")
+    c.executemany(
+        "INSERT INTO predictions_gw VALUES (?,?,?,?,?,?,?,?)",
+        [(SEASON, "p1", 4, 4, "two_part_v1_avail", 1.0, 1, 6.7),
+         (SEASON, "p1", 4, 5, "two_part_v1_avail", 2.0, 2, 12.3),
+         (SEASON, "p1", 4, 6, "two_part_v1_avail", 0.0, 0, None)])
+    c.commit()
+    c.close()
+
+
+def test_if_plays_dashes_without_the_column(pred_db):
+    # pred_db's predictions_gw has no pred_points_if_plays: a not-yet-rebuilt DB.
+    client = TestClient(create_app(pred_db, season=SEASON))
+    player = client.get("/player/p1")
+    assert player.status_code == 200 and "if he plays: –" in player.text
+    page = client.get("/predictions")
+    assert page.status_code == 200 and "if he plays" in page.text
+
+
+def test_if_plays_shown_when_present_and_dash_when_missing(pred_db):
+    _add_if_plays(pred_db)
+    client = TestClient(create_app(pred_db, season=SEASON))
+    player = client.get("/player/p1").text
+    assert "if he plays: 6.7" in player and "if he plays: 12.3" in player
+    assert "if he plays: –" in player                      # blank GW6
+    page = client.get("/predictions").text
+    assert "6.7" in page and "12.3" in page
+    c = sqlite3.connect(pred_db)
+    c.row_factory = sqlite3.Row
+    live = queries.live_predictions(c, SEASON)
+    t = queries.predictions_table(c, SEASON, live)
+    salah = next(r for r in t["rows"] if r["web_name"] == "Salah")
+    assert salah["cells"][0]["if_plays"] is None           # no two-part row for him
+    c.close()
+
+
 def test_no_predictions_yet(conn, client):
     assert queries.live_predictions(conn, SEASON) is None
     assert "No predictions yet" in client.get("/players").text
