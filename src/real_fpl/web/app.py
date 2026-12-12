@@ -466,7 +466,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
 
     @app.get("/risers", response_class=HTMLResponse)
     def risers_page(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
-        """Players whose last 5 club matches beat their earlier ones this season."""
+        """Players whose last 3 club matches beat their earlier ones this season."""
         rows = stats.risers(queries.risers_input(conn, season))
         return templates.TemplateResponse(
             request, "risers.html", {"season": season, "rows": rows[:RISERS_SHOWN]})
