@@ -30,7 +30,6 @@ Price, price change and net transfers are from the latest snapshot: has the mark
 <style>
   table.risers th, table.risers td { padding: 0.35rem 0.4rem; font-size: 0.85rem; }
   table.risers td.nm { white-space: normal; min-width: 7rem; }
-  table.risers .avatar { display: none; }
 </style>
 <div class="table-wrap">
 <table class="data risers">
@@ -41,13 +40,13 @@ Price, price change and net transfers are from the latest snapshot: has the mark
     {% if defensive %}
     <th title="Expected clean-sheet points per club match, before the window → in the last 3: 4·κ·Σ[minutes ≥ 60]·e^(−xGC) / matches">xCS/m</th>
     <th title="Δ = window minus before, in expected clean-sheet points per club match. This is the ranking.">Δ</th>
-    <th title="Part of Δ from playing 60+ minutes more or less often: 4κ·(share60_W − share60_B)·p_B">Role</th>
-    <th title="Part of Δ from a better or worse clean-sheet chance when he does play: 4κ·share60_W·(p_W − p_B)">Defence</th>
+    <th title="Part of Δ from playing 60+ minutes more or less often: 4κ·(s60_W − s60_B)·(p_B + p_W)/2. Midpoint split; Role + Defence = Δ.">Role</th>
+    <th title="Part of Δ from a better or worse clean-sheet chance when he does play: 4κ·(p_W − p_B)·(s60_B + s60_W)/2. Midpoint split; Role + Defence = Δ.">Defence</th>
     {% else %}
     <th title="Expected goal involvements per club match, before the window → in the last 3: Σ xGI / matches">xGI/m</th>
     <th title="Δ = window minus before, in xGI per club match. This is the ranking.">Δ</th>
-    <th title="Part of Δ from playing more minutes: (share_W − share_B)·xGI/90_B">Role</th>
-    <th title="Part of Δ from more xGI per 90 when he plays: share_W·(xGI/90_W − xGI/90_B)">Rate</th>
+    <th title="Part of Δ from playing more minutes: (s_W − s_B)·(r_B + r_W)/2, s = minutes share, r = xGI per 90. Midpoint split; Role + Rate = Δ.">Role</th>
+    <th title="Part of Δ from more xGI per 90 when he plays: (r_W − r_B)·(s_B + s_W)/2. Midpoint split; Role + Rate = Δ.">Rate</th>
     {% endif %}
     <th title="Share of his club's minutes he played, before → in the last 3 matches">Mins</th>
     {% if defensive %}
