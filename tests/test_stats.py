@@ -177,9 +177,9 @@ def _matches(base, win):
 
 
 def test_risers_ranks_bench_to_starter_first():
-    bench_to_starter = {"name": "riser", "matches": _matches([(0, 0, 0)] * 6, [(90, 6, 0.3)] * 5)}
-    steady = {"name": "steady", "matches": _matches([(90, 5, 0.3)] * 6, [(90, 5, 0.3)] * 5)}
-    slump = {"name": "slump", "matches": _matches([(90, 6, 0.3)] * 6, [(90, 2, 0.1)] * 5)}
+    bench_to_starter = {"name": "riser", "matches": _matches([(0, 0, 0)] * 6, [(90, 6, 0.3)] * 3)}
+    steady = {"name": "steady", "matches": _matches([(90, 5, 0.3)] * 6, [(90, 5, 0.3)] * 3)}
+    slump = {"name": "slump", "matches": _matches([(90, 6, 0.3)] * 6, [(90, 2, 0.1)] * 3)}
     got = stats.risers([steady, slump, bench_to_starter])
     assert [r["name"] for r in got] == ["riser", "steady", "slump"]
     r = got[0]
@@ -189,9 +189,9 @@ def test_risers_ranks_bench_to_starter_first():
 
 
 def test_risers_per90_when_enough_minutes_and_exclusions():
-    up = {"name": "up", "matches": _matches([(90, 2, 0.1)] * 4, [(90, 6, 0.5)] * 5)}
+    up = {"name": "up", "matches": _matches([(90, 2, 0.1)] * 4, [(90, 6, 0.5)] * 3)}
     r = stats.risers([up])[0]
     assert r["pts90_delta"] == pytest.approx(4.0) and r["xgi90_delta"] == pytest.approx(0.4)
-    gone = {"name": "gone", "matches": _matches([(90, 5, 0)] * 6, [(0, 0, 0)] * 5)}
-    short = {"name": "short", "matches": _matches([(90, 2, 0)] * 3, [(90, 9, 0)] * 5)}
+    gone = {"name": "gone", "matches": _matches([(90, 5, 0)] * 6, [(0, 0, 0)] * 3)}
+    short = {"name": "short", "matches": _matches([(90, 2, 0)] * 3, [(90, 9, 0)] * 3)}
     assert stats.risers([gone, short]) == []     # no minutes lately / baseline too short

@@ -3,12 +3,12 @@
 {% block title %}Risers{% endblock %}
 {% block content %}
 <h1>Risers</h1>
-<p class="muted">Players whose last 5 club matches beat their earlier matches this season, ranked
+<p class="muted">Players whose last 3 club matches beat their earlier matches this season, ranked
 by the change in <strong>points per club match</strong>. Minutes share counts matches he missed.
 Pts/90 and xGI/90 changes need 180+ minutes in both periods, otherwise "–". Price, price change
 and net transfers are from the latest snapshot: has the market noticed yet?</p>
 {% if not rows %}
-<p class="muted">Nobody qualifies yet (a club needs 9 finished matches: 4 to compare against, 5 in the window).</p>
+<p class="muted">Nobody qualifies yet (a club needs 7 finished matches: 4 to compare against, 3 in the window).</p>
 {% else %}
 <div class="table-wrap">
 <table class="data">

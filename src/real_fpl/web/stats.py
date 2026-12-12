@@ -406,9 +406,10 @@ def risers(players: list[dict]) -> list[dict]:
     a starter who plays better, which is why it ranks and the other deltas are
     only shown next to it.
     """
-    # The club's last 5 matches: long enough that one game can't fake a trend,
-    # short enough that a change shows before the price has moved.
-    WINDOW = 5
+    # The club's last 3 matches: reacts quickly to a new starter, before the
+    # price has moved. The cost is noise (one big game is a third of the window),
+    # which is accepted.
+    WINDOW = 3
     # Baseline needs 4+ earlier matches, otherwise "earlier" is mostly noise
     # (and early in the season there is nothing to compare with at all).
     MIN_BASELINE_MATCHES = 4
