@@ -22,7 +22,7 @@ How the workflow runs: `docs/operations.md`.
 | 007 | [Set-piece takers](tasks/007-set-piece-takers.md) | model | todo |
 | 008 | [Position-aware defensive contribution](tasks/008-defensive-contribution.md) | model | todo |
 | 009 | [Injury news return dates](tasks/009-injury-news-dates.md) | model | todo |
-| 010 | [Points if he plays](tasks/010-points-if-plays.md) | model + ui | todo (after 001 + 003 merge) |
+| 010 | [Points if he plays](tasks/010-points-if-plays.md) | model + ui | in review |
 
 Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.

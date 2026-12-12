@@ -207,7 +207,11 @@ def run(conn: sqlite3.Connection, write: bool = True) -> Result:
         final = fit(known, chosen)
         trees_live = predict(final, live)
         p_live = predict_played(fit_played(known, p_iter), live)
-        tp_live = two_part(p_live, fit_if_played(known, chosen_s), live)
+        s_model = fit_if_played(known, chosen_s)
+        tp_live = two_part(p_live, s_model, live)
+        # S itself, shown in the UI as "if he plays". The availability flag acts
+        # on P only, so both two-part versions share the same S.
+        s_live = predict(s_model, live).clip(lower=0)
         # Order matters: the UI shows the newest model_version, so trees_v1_avail
         # must be written after both two-part versions.
         outputs = {**baselines(live), TREES_VERSION: trees_live,
@@ -216,8 +220,10 @@ def run(conn: sqlite3.Connection, write: bool = True) -> Result:
                    AVAIL_VERSION: with_flag(live, trees_live)}
         for version, p in outputs.items():
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+            s_col = (s_live.astype(float) if version in (TWO_PART_VERSION, TWO_PART_AVAIL_VERSION)
+                     else [None] * len(live))
             rows = zip(live.season, live.opta_code, live.decision_gw, live.fpl_fixture_id,
-                       live.gameweek, live.horizon, p.astype(float))
+                       live.gameweek, live.horizon, p.astype(float), s_col)
             written[version] = write_predictions(conn, version, rows, created)
 
     return Result(val_report, test_report, chosen, written, calib)

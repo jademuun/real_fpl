@@ -452,6 +452,33 @@ def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
+IF_PLAYS_VERSION = "two_part_v1_avail"
+
+
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    """Like _has_table: a database not rebuilt since task 010 lacks the column."""
+    try:
+        return any(r[1] == column for r in conn.execute(f"PRAGMA table_info({table})"))
+    except sqlite3.Error:
+        return False
+
+
+def if_plays_by_gw(
+    conn: sqlite3.Connection, season: str, decision_gw: int
+) -> dict[tuple[str, int], float]:
+    """{(opta_code, gameweek): expected points if he plays} from the two-part
+    model at the same deadline as the shown prediction. Missing entries (no
+    two-part row, a blank gameweek, an old database) mean "show a dash"."""
+    if not (_has_table(conn, "predictions_gw")
+            and _has_column(conn, "predictions_gw", "pred_points_if_plays")):
+        return {}
+    return {(r[0], r[1]): r[2] for r in conn.execute(
+        "SELECT opta_code, gameweek, pred_points_if_plays FROM predictions_gw "
+        "WHERE season = ? AND decision_gw = ? AND model_version = ? "
+        "AND pred_points_if_plays IS NOT NULL",
+        (season, decision_gw, IF_PLAYS_VERSION))}
+
+
 def model_versions(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
     """Every model that has predictions this season, newest first."""
     if not _has_table(conn, "predictions"):
@@ -511,7 +538,7 @@ def player_predictions(
     n_fixtures says why a number is high or zero: 2 is a double gameweek,
     0 a blank one (pred_points 0.0, no match to score in).
     """
-    return _rows(
+    rows = _rows(
         conn.execute(
             """
             SELECT gameweek, pred_points, n_fixtures
@@ -522,6 +549,10 @@ def player_predictions(
             (season, opta_code, pred["decision_gw"], pred["model_version"]),
         )
     )
+    s = if_plays_by_gw(conn, season, pred["decision_gw"])
+    for r in rows:
+        r["if_plays"] = s.get((opta_code, r["gameweek"]))
+    return rows
 
 
 # --- home page ----------------------------------------------------------------
@@ -615,6 +646,7 @@ def predictions_table(
         """,
         params,
     )
+    s_by_gw = if_plays_by_gw(conn, season, dgw)
     players: dict[str, dict[str, Any]] = {}
     for r in cur.fetchall():
         row = players.setdefault(r["opta_code"], {
@@ -622,7 +654,9 @@ def predictions_table(
             "team": r["team"], "price": r["price"], "cells": {gw: None for gw in gws},
         })
         if r["gameweek"] in row["cells"]:
-            row["cells"][r["gameweek"]] = {"pred": r["pred_points"], "n": r["n_fixtures"]}
+            row["cells"][r["gameweek"]] = {
+                "pred": r["pred_points"], "n": r["n_fixtures"],
+                "if_plays": s_by_gw.get((r["opta_code"], r["gameweek"]))}
 
     out = []
     for row in players.values():
