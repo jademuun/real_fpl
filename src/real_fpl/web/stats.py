@@ -399,12 +399,12 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
 
     Each input player is a dict with `pos` and `matches`: one dict for EVERY
     match his club has played this season, oldest first, with keys
-    min (minutes), pts, xgi (expected goal involvements), gi (goals + assists),
+    min (minutes), pts, xgi (expected goal involvements), g (goals), a (assists),
     xgc (expected_goals_conceded: opponent xG while he was on the pitch) and
     cs (actual clean sheet, 0/1). A match he missed is all zeros and still
     counts in |M|: missing games count against him. Other keys pass through.
 
-    For a set M of club matches, with m_j minutes, x_j xGI, g_j goals+assists,
+    For a set M of club matches, with m_j minutes, x_j xGI,
     lambda_j xGC:
 
       MID / FWD:  X(M) = sum_j x_j / |M|         (expected GI per club match)
@@ -438,10 +438,11 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
 
     Injury badge (a marker, never used for ranking): each match dict may carry
     `status`, FPL's flag from the newest snapshot before that match's gameweek
-    deadline (None = no snapshot). Over the baseline matches he missed (m = 0)
-    that have a status, n_flagged = those with status 'i' or 's' and
-    n_missed_data = all of them; `back_from_injury` when n_flagged >= 1 and
-    n_flagged >= n_missed_data / 2.
+    deadline (None = no snapshot). `injury_run` = the longest run of consecutive
+    baseline club matches with 0 minutes and status 'i' or 's'; a None status or
+    a match he played ends the run. Badge when injury_run >= 2. One flagged miss
+    among many unknown ones (a snapshot gap, e.g. Emegha) is too thin to call
+    an injury return.
     """
     # The club's last 3 matches: reacts quickly to a new starter, before the
     # price has moved. The cost is noise (one big game is a third of the window),
@@ -450,9 +451,10 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
     # Baseline needs 4+ earlier matches, otherwise "earlier" is mostly noise
     # (and early in the season there is nothing to compare with at all).
     MIN_BASELINE_MATCHES = 4
-    # The xGC/90 column needs 180 minutes (two full games) in each period; with
-    # less, one game would look like a change in quality.
-    MIN_MINUTES_PER90 = 180
+    # The xGI/90 and xGC/90 columns need 120 minutes in each period: a bit over
+    # one full game plus a sub appearance. Trade-off: more players get a number,
+    # but it is noisier, since one game can look like a change in quality.
+    MIN_MINUTES_PER90 = 120
     defensive = pos in ("DEF", "GKP")
 
     def total(rows, key):
@@ -506,16 +508,21 @@ def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[di
             "score_base": score(base),
             "score_win": score(win),
             "score_delta": score(win) - score(base),
-            "gi_win": total(win, "gi"),
+            "goals_win": total(win, "g"),
+            "assists_win": total(win, "a"),
             "minutes_share": w_min / (90 * len(win)),
             "minutes_share_base": b_min / (90 * len(base)),
             "minutes_share_delta": w_min / (90 * len(win)) - b_min / (90 * len(base)),
         }
         row["role"], row["rate"] = (split_def if defensive else split_mid)(win, base)
-        missed = [m for m in base if m["min"] == 0 and m.get("status") is not None]
-        flagged = sum(m["status"] in ("i", "s") for m in missed)
-        row["n_flagged"], row["n_missed_data"] = flagged, len(missed)
-        row["back_from_injury"] = flagged >= 1 and 2 * flagged >= len(missed)
+        run = best = 0
+        for m in base:
+            run = run + 1 if m["min"] == 0 and m.get("status") in ("i", "s") else 0
+            best = max(best, run)
+        row["injury_run"], row["back_from_injury"] = best, best >= 2
+        if not defensive:
+            row["xgi90_base"] = per90(base, "xgi", b_min) if b_min >= MIN_MINUTES_PER90 else None
+            row["xgi90_win"] = per90(win, "xgi", w_min) if w_min >= MIN_MINUTES_PER90 else None
         if defensive:
             row["xgc90_base"] = per90(base, "xgc", b_min) if b_min >= MIN_MINUTES_PER90 else None
             row["xgc90_win"] = per90(win, "xgc", w_min) if w_min >= MIN_MINUTES_PER90 else None

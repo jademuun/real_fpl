@@ -172,8 +172,8 @@ def test_minutes_use_recent_share_and_leave_out_players_out_now():
 
 
 
-def _m(minutes=90, xgi=0.0, gi=0, xgc=1.0, cs=0, pts=0):
-    return {"min": minutes, "pts": pts, "xgi": xgi, "gi": gi, "xgc": xgc, "cs": cs}
+def _m(minutes=90, xgi=0.0, g=0, a=0, xgc=1.0, cs=0, pts=0):
+    return {"min": minutes, "pts": pts, "xgi": xgi, "g": g, "a": a, "xgc": xgc, "cs": cs}
 
 
 def _pl(name, pos, base, win):
@@ -192,11 +192,11 @@ def test_risers_mid_ranks_by_expected_output_per_club_match():
 
 
 def test_risers_gi_is_shown_not_ranked():
-    lucky = _pl("lucky", "MID", [_m(90, 0.2)] * 6, [_m(90, 0.2, gi=2)] * 3)
+    lucky = _pl("lucky", "MID", [_m(90, 0.2)] * 6, [_m(90, 0.2, g=1, a=1)] * 3)
     real = _pl("real", "MID", [_m(90, 0.2)] * 6, [_m(90, 0.5)] * 3)
     got = stats.risers([lucky, real], "MID")
     assert [r["name"] for r in got] == ["real", "lucky"]
-    assert got[1]["score_delta"] == pytest.approx(0) and got[1]["gi_win"] == 6
+    assert got[1]["score_delta"] == pytest.approx(0) and (got[1]["goals_win"], got[1]["assists_win"]) == (3, 3)
 
 
 def test_risers_missed_match_counts_and_exclusions():
@@ -261,17 +261,47 @@ def test_risers_role_vs_rate_cases():
     assert r["role"] == pytest.approx(0) and r["rate"] > 0
 
 
-def test_risers_injury_badge_is_a_marker_only():
+def test_risers_injury_badge_needs_two_consecutive_flagged_misses():
     def missed(status):
         return {**_m(0, 0), "status": status}
-    hurt = _pl("hurt", "MID", [_m(90, 0.2)] * 2 + [missed("i"), missed("i"), missed("a")], [_m(90, 0.2)] * 3)
-    benched = _pl("benched", "MID", [_m(90, 0.2)] * 2 + [missed("a")] * 3, [_m(90, 0.2)] * 3)
-    nodata = _pl("nodata", "MID", [_m(90, 0.2)] * 2 + [missed(None)] * 3, [_m(90, 0.2)] * 3)
-    got = {r["name"]: r for r in stats.risers([hurt, benched, nodata], "MID")}
-    assert got["hurt"]["back_from_injury"] and (got["hurt"]["n_flagged"], got["hurt"]["n_missed_data"]) == (2, 3)
-    assert not got["benched"]["back_from_injury"]
-    assert not got["nodata"]["back_from_injury"] and got["nodata"]["n_missed_data"] == 0
-    assert got["hurt"]["score_delta"] == pytest.approx(got["benched"]["score_delta"])  # no effect on ranking
+    ok = [_m(90, 0.2)]
+    win = [_m(90, 0.2)] * 3
+
+    def run(name, seq):
+        return _pl(name, "MID", ok * 2 + seq, win)
+    pl = [
+        # Emegha: one flagged miss, 8 with no snapshot, then a cameo
+        run("emegha", [missed("i")] + [missed(None)] * 8 + [_m(20, 0.0)]),
+        run("two", [missed("i"), missed("s")]),
+        run("gap", [missed("i"), missed("a"), missed("i")]),
+        run("played", [missed("i"), _m(30, 0.0), missed("i")]),
+        run("benched", [missed("a")] * 2),
+    ]
+    got = {r["name"]: r for r in stats.risers(pl, "MID")}
+    assert (got["emegha"]["injury_run"], got["emegha"]["back_from_injury"]) == (1, False)
+    assert (got["two"]["injury_run"], got["two"]["back_from_injury"]) == (2, True)
+    assert not got["gap"]["back_from_injury"] and got["gap"]["injury_run"] == 1
+    assert not got["played"]["back_from_injury"]
+    assert not got["benched"]["back_from_injury"] and got["benched"]["injury_run"] == 0
+    # marker only: ranking unaffected
+    assert got["two"]["score_delta"] == pytest.approx(got["benched"]["score_delta"])
+
+
+def test_risers_per90_needs_120_minutes_and_values_are_right():
+    # 1.55 xGI in 198 minutes -> 0.70 per 90; baseline 120 min -> exactly enough
+    mid = _pl("mid", "MID", [_m(30, 0.4)] * 4 + [_m(0, 0)], [_m(66, 1.55 / 3)] * 3)
+    r = stats.risers([mid], "MID")[0]
+    assert r["xgi90_base"] == pytest.approx(1.6 / 120 * 90)
+    assert round(r["xgi90_win"], 2) == 0.70
+    m_ok = _pl("m", "MID", [_m(40, 0.4)] * 4, [_m(40, 0.5)] * 3)                  # 120 min
+    m_lo = _pl("m2", "MID", [_m(40, 0.4)] * 4, [_m(40, 0.5)] * 2 + [_m(39, 0.5)])  # 119 min
+    got = {r["name"]: r for r in stats.risers([m_ok, m_lo], "MID")}
+    assert got["m"]["xgi90_win"] is not None and got["m2"]["xgi90_win"] is None
+    d_ok = _pl("d", "DEF", [_m(30, 0, xgc=1.0)] * 4, [_m(40, 0, xgc=1.0)] * 3)    # 120 min
+    d_lo = _pl("d2", "DEF", [_m(30, 0, xgc=1.0)] * 4, [_m(40, 0, xgc=1.0)] * 2 + [_m(39, 0, xgc=1.0)])
+    got = {r["name"]: r for r in stats.risers([d_ok, d_lo], "DEF")}
+    assert got["d"]["xgc90_win"] is not None and got["d2"]["xgc90_win"] is None
+    assert got["d"]["xgc90_base"] is not None          # exactly 120 baseline minutes
 
 
 def test_risers_midpoint_split_values_and_symmetry():

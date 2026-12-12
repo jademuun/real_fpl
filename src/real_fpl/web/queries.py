@@ -936,9 +936,9 @@ def season_totals(
 
 
 def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
-    """Per player, one dict (min, pts, xgi, gi, xgc, cs) for every finished
+    """Per player, one dict (min, pts, xgi, g, a, xgc, cs) for every finished
     match of his current club this season, oldest first, plus price and market
-    columns. gi = goals + assists, xgc = expected goals conceded while he was
+    columns. g = goals, a = assists, xgc = expected goals conceded while he was
     on the pitch, cs = actual clean sheet.
 
     Built from the club's fixtures, not the player's own rows, so a match he
@@ -980,7 +980,7 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
         (r["opta_code"], r["fpl_fixture_id"]): {
             "min": r["minutes"] or 0, "pts": r["total_points"] or 0,
             "xgi": r["expected_goal_involvements"] or 0.0,
-            "gi": (r["goals_scored"] or 0) + (r["assists"] or 0),
+            "g": r["goals_scored"] or 0, "a": r["assists"] or 0,
             "xgc": r["expected_goals_conceded"] or 0.0, "cs": r["clean_sheets"] or 0}
         for r in conn.execute(
             """SELECT opta_code, fpl_fixture_id, minutes, total_points,
@@ -1014,7 +1014,7 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
         matches = []
         for fid, gw in club_matches.get(p.pop("fpl_team_id"), []):
             m = played.get((code, fid)) or {
-                "min": 0, "pts": 0, "xgi": 0.0, "gi": 0, "xgc": 0.0, "cs": 0}
+                "min": 0, "pts": 0, "xgi": 0.0, "g": 0, "a": 0, "xgc": 0.0, "cs": 0}
             if m["min"] == 0:   # missed (no row, or a 0-minute row): add FPL's flag then
                 m = {**m, "status": status_before.get((code, gw))}
             matches.append(m)
