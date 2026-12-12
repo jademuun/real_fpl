@@ -28,6 +28,10 @@ Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 →
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
 
 ## Later (no spec yet)
+- Risers DEF/GKP: "expected defensive points" per club match instead of clean sheets only
+  (after 011): + appearance points (2 for 60+), + clean sheets, − 1 per 2 goals conceded
+  (E[⌊N/2⌋], N ~ Poisson(λ)). Both sides needed: the deduction alone makes starting look
+  worse than the bench. Discuss first: defensive contribution? appearance points for MID/FWD?
 - Three-part model (0 / 1–59 / 60+ minutes), after 003: FPL pays 1 vs 2 appearance points
   and clean sheets only from 60 min, so "plays" isn't one outcome.
 - "Expected points if fit" in the UI, after 003: the two-part model's points-if-played value.
