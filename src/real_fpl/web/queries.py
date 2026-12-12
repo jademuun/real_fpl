@@ -12,6 +12,7 @@ means in one place (config/sources.yaml).
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
@@ -901,8 +902,10 @@ def season_totals(
 
 
 def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
-    """Per player, one (minutes, points, xgi) tuple for every finished match of
-    his current club this season, oldest first, plus price and market columns.
+    """Per player, one dict (min, pts, xgi, gi, xgc, cs) for every finished
+    match of his current club this season, oldest first, plus price and market
+    columns. gi = goals + assists, xgc = expected goals conceded while he was
+    on the pitch, cs = actual clean sheet.
 
     Built from the club's fixtures, not the player's own rows, so a match he
     didn't play still appears (as zeros) and counts against his minutes share.
@@ -939,19 +942,46 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
     ):
         club_matches.setdefault(r["team_h"], []).append(r["fpl_fixture_id"])
         club_matches.setdefault(r["team_a"], []).append(r["fpl_fixture_id"])
-    played: dict[tuple[str, int], tuple] = {
-        (r["opta_code"], r["fpl_fixture_id"]): (
-            r["minutes"] or 0, r["total_points"] or 0, r["expected_goal_involvements"] or 0.0)
+    played: dict[tuple[str, int], dict] = {
+        (r["opta_code"], r["fpl_fixture_id"]): {
+            "min": r["minutes"] or 0, "pts": r["total_points"] or 0,
+            "xgi": r["expected_goal_involvements"] or 0.0,
+            "gi": (r["goals_scored"] or 0) + (r["assists"] or 0),
+            "xgc": r["expected_goals_conceded"] or 0.0, "cs": r["clean_sheets"] or 0}
         for r in conn.execute(
             """SELECT opta_code, fpl_fixture_id, minutes, total_points,
-                      expected_goal_involvements
+                      expected_goal_involvements, goals_scored, assists,
+                      expected_goals_conceded, clean_sheets
                FROM player_gw WHERE season = ?""",
             (season,),
         )
     }
+    missed = {"min": 0, "pts": 0, "xgi": 0.0, "gi": 0, "xgc": 0.0, "cs": 0}
     out = []
     for code, p in info.items():
         fixtures = club_matches.get(p.pop("fpl_team_id"), [])
         out.append({**p, "code": code,
-                    "matches": [played.get((code, f), (0, 0, 0.0)) for f in fixtures]})
+                    "matches": [played.get((code, f), missed) for f in fixtures]})
     return out
+
+
+def clean_sheet_kappa(conn: sqlite3.Connection, season: str) -> float:
+    """kappa = actual clean sheets / sum of exp(-xGC), over every DEF and GKP
+    full match (60+ minutes) this season so far. exp(-xGC) is the Poisson
+    chance of conceding nothing and runs higher than reality; kappa rescales
+    it to the real clean-sheet rate. 1.0 when there is no data."""
+    cs = expected = 0.0
+    for r in conn.execute(
+        """
+        SELECT g.clean_sheets, g.expected_goals_conceded AS xgc
+        FROM player_gw g
+        JOIN season_players sp ON sp.season = g.season AND sp.opta_code = g.opta_code
+        JOIN players p ON p.opta_code = g.opta_code
+        WHERE g.season = ? AND g.minutes >= 60
+          AND COALESCE(sp.position, p.position) IN ('DEF', 'GKP')
+        """,
+        (season,),
+    ):
+        cs += r["clean_sheets"] or 0
+        expected += math.exp(-(r["xgc"] or 0.0))
+    return cs / expected if expected > 0 else 1.0

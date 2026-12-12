@@ -465,11 +465,20 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         )
 
     @app.get("/risers", response_class=HTMLResponse)
-    def risers_page(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
-        """Players whose last 3 club matches beat their earlier ones this season."""
-        rows = stats.risers(queries.risers_input(conn, season))
+    def risers_page(
+        request: Request,
+        pos: str | None = None,
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        """Players of one position whose last 3 club matches beat their earlier ones."""
+        pos = pos if pos in queries.POSITIONS else "MID"
+        kappa = queries.clean_sheet_kappa(conn, season)
+        rows = stats.risers(queries.risers_input(conn, season), pos, kappa)[:RISERS_SHOWN]
+        fixtures, fx_gws = _next_fixtures(conn, {r["code"] for r in rows}, pred=None, n=3)
         return templates.TemplateResponse(
-            request, "risers.html", {"season": season, "rows": rows[:RISERS_SHOWN]})
+            request, "risers.html",
+            {"season": season, "rows": rows, "pos": pos, "positions": queries.POSITIONS,
+             "kappa": kappa, "fixtures": fixtures, "fx_gws": fx_gws})
 
     @app.get("/fixtures", response_class=HTMLResponse)
     def fixtures_page(

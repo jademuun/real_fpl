@@ -393,18 +393,32 @@ def _flags(v: dict) -> list[tuple[str, str]]:
     return flags
 
 
-def risers(players: list[dict]) -> list[dict]:
-    """Players whose output just changed: last few club matches vs. earlier ones.
+def risers(players: list[dict], pos: str = "MID", kappa: float = 1.0) -> list[dict]:
+    """Players of one position whose expected output just rose: last 3 club
+    matches (the window W) vs. all his club's earlier matches this season (B).
 
-    Each input player is a dict with `matches`: one (minutes, points, xgi) tuple
-    for EVERY match his club has played this season, oldest first (a match he
-    missed is (0, 0, 0): missing games must count against his minutes share),
-    plus whatever display fields the page wants, which are passed through.
+    Each input player is a dict with `pos` and `matches`: one dict for EVERY
+    match his club has played this season, oldest first, with keys
+    min (minutes), pts, xgi (expected goal involvements), gi (goals + assists),
+    xgc (expected_goals_conceded: opponent xG while he was on the pitch) and
+    cs (actual clean sheet, 0/1). A match he missed is all zeros and still
+    counts in |M|: missing games count against him. Other keys pass through.
 
-    Ranked by the change in points per club match, window minus baseline. That
-    one number captures both a bench player who starts (appearance points) and
-    a starter who plays better, which is why it ranks and the other deltas are
-    only shown next to it.
+    For a set M of club matches, with m_j minutes, x_j xGI, g_j goals+assists,
+    lambda_j xGC:
+
+      MID / FWD:  X(M) = sum_j x_j / |M|         (expected GI per club match)
+                  score = dX = X(W) - X(B)
+      DEF / GKP:  C(M) = kappa * 4 * sum_j [m_j >= 60] * exp(-lambda_j) / |M|
+                  score = dC = C(W) - C(B)
+      shown, never ranked:  dGI = sum_j g_j / |M|, W minus B (outcome, mostly luck)
+
+    X is minutes share x xGI/90, so it captures "plays more" and "does more
+    when he plays" without a minimum-minutes rule. exp(-lambda) is P(0 goals)
+    under Poisson(lambda): its conditional mean removes finishing luck, so it is
+    far less noisy than actual clean sheets. kappa (clean sheets / sum of
+    exp(-lambda) over DEF+GKP full matches this season) rescales it to the real
+    clean-sheet rate, since exp(-lambda) runs high. 4 = clean-sheet points.
     """
     # The club's last 3 matches: reacts quickly to a new starter, before the
     # price has moved. The cost is noise (one big game is a third of the window),
@@ -416,30 +430,47 @@ def risers(players: list[dict]) -> list[dict]:
     # Per-90 rates need 180 minutes (two full games) in BOTH periods; with less,
     # one good game would look like a change in quality.
     MIN_MINUTES_PER90 = 180
+    defensive = pos in ("DEF", "GKP")
+
+    def total(rows, key):
+        return sum(m[key] or 0 for m in rows)
+
+    def score(rows):
+        if defensive:
+            return kappa * 4 * sum(
+                math.exp(-(m["xgc"] or 0.0)) for m in rows if m["min"] >= 60) / len(rows)
+        return total(rows, "xgi") / len(rows)
+
+    def per90(rows, key, minutes):
+        return total(rows, key) / minutes * 90
 
     out = []
     for p in players:
+        if p.get("pos") != pos:
+            continue
         ms = p["matches"]
         base, win = ms[:-WINDOW], ms[-WINDOW:]
         if len(base) < MIN_BASELINE_MATCHES or len(win) < WINDOW:
             continue
-        w_min, b_min = sum(m[0] for m in win), sum(m[0] for m in base)
+        w_min, b_min = total(win, "min"), total(base, "min")
         if w_min == 0:          # not playing lately: not a riser
             continue
-        w_pts, b_pts = sum(m[1] for m in win), sum(m[1] for m in base)
-
-        def per90(rows, idx, minutes):
-            return sum(m[idx] or 0 for m in rows) / minutes * 90
-
         enough = w_min >= MIN_MINUTES_PER90 and b_min >= MIN_MINUTES_PER90
-        out.append({
+        row = {
             **{k: v for k, v in p.items() if k != "matches"},
-            "pts_per_match_delta": w_pts / len(win) - b_pts / len(base),
+            "score_base": score(base),
+            "score_win": score(win),
+            "score_delta": score(win) - score(base),
+            "gi_delta": total(win, "gi") / len(win) - total(base, "gi") / len(base),
             "minutes_share": w_min / (90 * len(win)),
             "minutes_share_base": b_min / (90 * len(base)),
             "minutes_share_delta": w_min / (90 * len(win)) - b_min / (90 * len(base)),
-            "pts90_delta": per90(win, 1, w_min) - per90(base, 1, b_min) if enough else None,
-            "xgi90_delta": per90(win, 2, w_min) - per90(base, 2, b_min) if enough else None,
-        })
-    out.sort(key=lambda r: r["pts_per_match_delta"], reverse=True)
+            "xgi90_delta": per90(win, "xgi", w_min) - per90(base, "xgi", b_min) if enough else None,
+        }
+        if defensive:
+            row["xgc90_base"] = per90(base, "xgc", b_min) if b_min >= MIN_MINUTES_PER90 else None
+            row["xgc90_win"] = per90(win, "xgc", w_min) if w_min >= MIN_MINUTES_PER90 else None
+            row["cs_win"] = total(win, "cs")
+        out.append(row)
+    out.sort(key=lambda r: r["score_delta"], reverse=True)
     return out

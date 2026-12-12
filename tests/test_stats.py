@@ -171,27 +171,61 @@ def test_minutes_use_recent_share_and_leave_out_players_out_now():
     assert "doubt" in [p["name"] for p in m["nailed"]]         # doubtful still listed
 
 
-def _matches(base, win):
-    """(minutes, points, xgi) per club match: `base` earlier ones, then `win`."""
-    return list(base) + list(win)
+
+def _m(minutes=90, xgi=0.0, gi=0, xgc=1.0, cs=0, pts=0):
+    return {"min": minutes, "pts": pts, "xgi": xgi, "gi": gi, "xgc": xgc, "cs": cs}
 
 
-def test_risers_ranks_bench_to_starter_first():
-    bench_to_starter = {"name": "riser", "matches": _matches([(0, 0, 0)] * 6, [(90, 6, 0.3)] * 3)}
-    steady = {"name": "steady", "matches": _matches([(90, 5, 0.3)] * 6, [(90, 5, 0.3)] * 3)}
-    slump = {"name": "slump", "matches": _matches([(90, 6, 0.3)] * 6, [(90, 2, 0.1)] * 3)}
-    got = stats.risers([steady, slump, bench_to_starter])
-    assert [r["name"] for r in got] == ["riser", "steady", "slump"]
-    r = got[0]
-    assert r["pts_per_match_delta"] == pytest.approx(6.0)
-    assert r["minutes_share_delta"] == pytest.approx(1.0)
-    assert r["pts90_delta"] is None and r["xgi90_delta"] is None   # no baseline minutes
+def _pl(name, pos, base, win):
+    return {"name": name, "pos": pos, "matches": list(base) + list(win)}
 
 
-def test_risers_per90_when_enough_minutes_and_exclusions():
-    up = {"name": "up", "matches": _matches([(90, 2, 0.1)] * 4, [(90, 6, 0.5)] * 3)}
-    r = stats.risers([up])[0]
-    assert r["pts90_delta"] == pytest.approx(4.0) and r["xgi90_delta"] == pytest.approx(0.4)
-    gone = {"name": "gone", "matches": _matches([(90, 5, 0)] * 6, [(0, 0, 0)] * 3)}
-    short = {"name": "short", "matches": _matches([(90, 2, 0)] * 3, [(90, 9, 0)] * 3)}
-    assert stats.risers([gone, short]) == []     # no minutes lately / baseline too short
+def test_risers_mid_ranks_by_expected_output_per_club_match():
+    # The human's example: A 0 -> 100% minutes, xGI/90 0 -> 0.05;
+    # B 10% -> 85% minutes, xGI/90 0.02 -> 0.6. B must rank above A.
+    a = _pl("A", "MID", [_m(0, 0)] * 6, [_m(90, 0.05)] * 3)
+    b = _pl("B", "MID", [_m(9, 0.02 * 9 / 90)] * 6, [_m(76.5, 0.6 * 76.5 / 90)] * 3)
+    got = stats.risers([a, b], "MID")
+    assert [r["name"] for r in got] == ["B", "A"]
+    assert got[0]["score_delta"] == pytest.approx(0.6 * 0.85 - 0.02 * 0.1)
+    assert stats.risers([a, b], "DEF") == []           # other positions are not ranked here
+
+
+def test_risers_gi_is_shown_not_ranked():
+    lucky = _pl("lucky", "MID", [_m(90, 0.2)] * 6, [_m(90, 0.2, gi=2)] * 3)
+    real = _pl("real", "MID", [_m(90, 0.2)] * 6, [_m(90, 0.5)] * 3)
+    got = stats.risers([lucky, real], "MID")
+    assert [r["name"] for r in got] == ["real", "lucky"]
+    assert got[1]["score_delta"] == pytest.approx(0) and got[1]["gi_delta"] == pytest.approx(2)
+
+
+def test_risers_missed_match_counts_and_exclusions():
+    gone = _pl("gone", "MID", [_m(90, 0.3)] * 6, [_m(0, 0)] * 3)
+    short = _pl("short", "MID", [_m(90, 0.1)] * 3, [_m(90, 0.9)] * 3)
+    assert stats.risers([gone, short], "MID") == []    # no minutes lately / baseline too short
+    up = _pl("up", "MID", [_m(90, 0.1)] * 4, [_m(90, 0.5)] * 3)
+    r = stats.risers([up], "MID")[0]
+    assert r["xgi90_delta"] == pytest.approx(0.4)
+    assert r["minutes_share_delta"] == pytest.approx(0)
+    benched = _pl("b", "MID", [_m(0, 0)] * 4, [_m(90, 0.5)] * 3)
+    assert stats.risers([benched], "MID")[0]["xgi90_delta"] is None   # no baseline minutes
+
+
+def test_risers_def_ignores_lucky_clean_sheets_and_ranks_starters():
+    xgc = 1.5
+    lucky = _pl("lucky", "DEF", [_m(90, xgc=xgc)] * 6,
+                [_m(90, xgc=xgc, cs=1), _m(90, xgc=xgc, cs=1), _m(90, xgc=xgc)])
+    starter = _pl("starter", "DEF", [_m(0, xgc=0)] * 6, [_m(90, xgc=xgc)] * 3)
+    got = stats.risers([lucky, starter], "DEF")
+    assert [r["name"] for r in got] == ["starter", "lucky"]
+    assert got[1]["score_delta"] == pytest.approx(0) and got[1]["cs_win"] == 2
+    assert got[0]["score_delta"] == pytest.approx(4 * math.exp(-xgc))
+
+
+def test_risers_def_uses_only_60_plus_minutes_and_kappa():
+    # 59 minutes earns nothing; 60 does. kappa scales the score (and delta).
+    p = _pl("p", "DEF", [_m(59, xgc=0.5)] * 4, [_m(60, xgc=0.5)] * 3)
+    r1 = stats.risers([p], "DEF")[0]
+    assert r1["score_base"] == 0 and r1["score_win"] == pytest.approx(4 * math.exp(-0.5))
+    r2 = stats.risers([p], "DEF", kappa=0.5)[0]
+    assert r2["score_delta"] == pytest.approx(0.5 * r1["score_delta"])

@@ -604,9 +604,12 @@ def test_risers_page_and_query(db_path):
     c.close()
     rows = queries.risers_input(_ro(db_path), SEASON)
     saka = next(r for r in rows if r["code"] == "p1")
-    assert len(saka["matches"]) == 10 and saka["matches"][0] == (0, 0, 0.0)
+    assert len(saka["matches"]) == 10 and saka["matches"][0]["min"] == 0 and saka["matches"][-1]["gi"] == 0
     r = TestClient(create_app(db_path, season=SEASON)).get("/risers")
     assert r.status_code == 200 and "Saka" in r.text and "£10.0m" in r.text
+    d = TestClient(create_app(db_path, season=SEASON)).get("/risers?pos=DEF")
+    assert d.status_code == 200 and "clean-sheet" in d.text and "κ" in d.text
+    assert queries.clean_sheet_kappa(_ro(db_path), SEASON) == 1.0     # no DEF/GKP data
 
 
 def _ro(path):
