@@ -64,3 +64,34 @@ didn't play). A missed match is in M with zeros: it counts against him.
 ## Out of scope
 - Defensive-contribution points, a combined expected-points score, model features
 - Changing other pages or the fixture-difficulty source
+
+## Revision 2 (2026-12-12, agreed with the human after seeing v2) — supersedes "Page" columns above
+
+**Role / rate split** (replaces the Δ xGI/90 column; always sums exactly to Δ):
+- MID/FWD, with s = minutes / (90·|M|) and r = xGI per 90:
+  Role = (s_W − s_B)·r_B, Rate = s_W·(r_W − r_B). If s_B = 0 (no baseline minutes), set
+  r_B := r_W, so it is all Role.
+- DEF/GKP, with s60 = share of club matches with m ≥ 60 and p = mean e^(−λ) over those matches:
+  Role = 4κ·(s60_W − s60_B)·p_B, Defence = 4κ·s60_W·(p_W − p_B). If s60_B = 0, set
+  p_B := p_W (all Role); if s60_W = 0, set p_W := p_B (Defence 0).
+- Unit test: Role + Rate (and Role + Defence) == Δ to 1e-9 on random inputs; the bench→starter
+  case is mostly Role; same-minutes-better-output is all Rate.
+
+**Columns** (short headers, each with a `title` tooltip giving meaning and formula):
+- MID/FWD (11): Player (+ badge) · Team · £ "5.6 ▲0.1" (price + `cost_change_event`) · Net
+  ("+26k") · xGI/m "before→now" · Δ · Role · Rate · Mins "22→73%" · G+A (actual count, last
+  3) · Next 3 (`fixture_chips` compact/mini mode).
+- DEF/GKP (13): Player (+ badge) · Team · £ · Net · xCS/m "before→now" · Δ · Role · Defence ·
+  Mins · xGC/90 "before→now" (keeps the 180-min rule, "–" below) · CS (last 3) · G+A (last 3)
+  · Next 3.
+- Dropped: Δ xGI/90, Δ pts/90, separate price-change column, Δ GI/match.
+- Goal: the table fits without horizontal scroll at ~1280 px width.
+
+**Injury badge** (marker only, never affects ranking): next to the name, "⟲ back from injury"
+with tooltip "flagged in N of M missed matches". For each baseline match he missed (m_j = 0),
+take FPL's status from the newest snapshot taken before that gameweek's deadline — the same
+rule as `model/availability.py` (`snapshot.gameweek = match gameweek − 1`; read it, don't
+import model code into web). Flagged = status 'i' or 's'. Badge if he was flagged for ≥ 1 and
+for at least half of the missed baseline matches that have snapshot data. Snapshots start Sept
+2026; matches without data don't count either way. A small macro in `_macros.html`. Unit test
+with a planted injured player (badge) and a benched one (no badge).
