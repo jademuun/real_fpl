@@ -124,3 +124,25 @@ def test_missing_key_gives_hint(monkeypatch) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(llm.LLMError, match="aistudio.google.com"):
         llm.make_fetcher()
+
+
+def test_429_exhausted_is_a_clean_error(tmp_path: Path, monkeypatch, capsys) -> None:
+    from typer.testing import CliRunner
+
+    from real_fpl.cli import app
+
+    monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
+    # Skip tenacity's backoff sleep so five attempts take no time.
+    monkeypatch.setattr(Fetcher._request.retry, "sleep", lambda s: None)
+    bad = _fetcher(tmp_path, 429, b'{"error": {"message": "quota"}}')
+    with pytest.raises(llm.LLMError, match="rate limit") as exc:
+        llm.generate("hi", fetcher=bad)
+    assert bad.session.request.call_count == 5
+    assert FAKE_KEY not in str(exc.value)
+
+    # Through the CLI: exit 1, one-line message, no traceback.
+    monkeypatch.setattr(llm, "make_fetcher", lambda: _fetcher(tmp_path, 429, b"{}"))
+    res = CliRunner().invoke(app, ["ask-llm", "hi"])
+    assert res.exit_code == 1
+    assert "rate limit" in res.output and FAKE_KEY not in res.output
+    assert "Traceback" not in res.output

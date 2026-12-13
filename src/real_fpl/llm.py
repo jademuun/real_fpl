@@ -13,7 +13,7 @@ from typing import Any
 import requests
 
 from .config import DB_PATH, load_config
-from .http import Fetcher
+from .http import Fetcher, RetryableStatus
 from .transform import llm as t
 
 KEY_HINT = (
@@ -53,6 +53,14 @@ def generate(prompt: str, schema: dict[str, Any] | None = None, fetcher: Fetcher
             msg = (resp.text or "")[:300]
         # Status + URL + Google's message; never the request headers.
         raise LLMError(f"HTTP {resp.status_code} from {url}: {msg}") from None
+    except RetryableStatus as exc:
+        # Raised by Fetcher._request once 429/5xx has outlasted its retries; its
+        # text is "<status> for <url>", with no headers.
+        if str(exc).startswith("429"):
+            raise LLMError(
+                f"HTTP 429 from {url}: free-tier rate limit hit. Wait a minute and try again."
+            ) from None
+        raise LLMError(f"{exc} (server error, retries exhausted)") from None
     except requests.RequestException as exc:
         raise LLMError(f"request to {url} failed: {type(exc).__name__}") from None
 
