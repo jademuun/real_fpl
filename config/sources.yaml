@@ -67,3 +67,14 @@ historical:
     players_raw: "/{season}/players_raw.csv"
     fixtures: "/{season}/fixtures.csv"
     teams: "/{season}/teams.csv"
+
+# Google's Gemini API, called with plain HTTP (no SDK). The key comes from the
+# GEMINI_API_KEY environment variable, never from this file.
+llm:
+  base_url: "https://generativelanguage.googleapis.com/v1beta"
+  # Model id confirmed working by a live call on 2026-12-13 (cheapest and
+  # fastest tier, chosen for development). Ids get retired: if a call returns
+  # 404, check Google's model list and change it here, not in code.
+  model: "gemini-3.5-flash-lite"
+  # Free tier is rate limited per minute; one call every 5 s is plenty.
+  rate_limit_per_sec: 0.2
