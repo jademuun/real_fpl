@@ -66,6 +66,15 @@ No manager names are stored.
   played has no rows. The `opta_*` columns are NULL when unmapped, as in `entry_picks`; readers
   join to `entry_picks` on `fpl_element_id` (same season and gameweek, so the id is stable).
   Added 2026-12-02; older gameweeks are filled by `real-fpl reparse-entry` from the raw archive.
+- `entry_transfers (season, entry_id, event, time, element_in, element_in_cost, element_out,
+  element_out_cost, opta_in, opta_out)`, PK (season, entry_id, time, element_in): every transfer
+  this season from `/entry/{id}/transfers/`, costs in tenths of a million, `time` ISO-8601 UTC as
+  FPL serves it. `opta_*` NULL when unmapped, as in `entry_picks`. Added 2026-12-13 (task 012a)
+  so readers can compute selling prices: **purchase price** of a squad player = `element_in_cost`
+  of his latest transfer in, skipping gameweeks whose `entry_gw.active_chip` is `'freehit'` (the
+  squad reverts); a player with no transfer in was in the GW1 squad, so his price at season start.
+  Selling price = paid + ⌊(now − paid) / 2⌋ if now > paid, else now. Transfers made since the
+  last fetch appear at the next fetch; unlike picks they are visible before the deadline.
 - Settled facts once a deadline passes, so upserted. Picks are public only after a deadline:
   transfers made since the last deadline appear only after the next one.
 - Readers show the entry with the newest gameweek and need no id. Until the tables have rows:
