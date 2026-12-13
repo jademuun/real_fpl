@@ -55,7 +55,8 @@ def fetch_fpl(
         try:
             r = fpl_source.ingest_entry(conn, eid)
             console.print(f"[green]entry[/green] {r['gameweeks']} gameweeks, picks for "
-                          f"{r['picks_fetched_for'] or 'nothing new'}, {r['auto_subs']} auto subs")
+                          f"{r['picks_fetched_for'] or 'nothing new'}, {r['auto_subs']} auto subs, "
+                          f"{r['transfers']} transfers")
         except Exception as exc:  # noqa: BLE001
             console.print(f"[yellow]entry fetch failed:[/yellow] {exc}")
 
@@ -210,7 +211,7 @@ def export_cmd(
 
 @app.command("reparse-entry")
 def reparse_entry() -> None:
-    """Re-store the tracked team's picks and auto subs from the raw archive (no network).
+    """Re-store the tracked team's picks, auto subs and transfers from the raw archive (no network).
 
     Needs REAL_FPL_ENTRY_ID and the raw archive, so in practice it runs on the
     server: a one-off after auto subs were added, or after any fix to the
@@ -225,7 +226,8 @@ def reparse_entry() -> None:
     conn = db.connect()
     db.init_db(conn)
     r = fpl_source.reparse_entry(conn, eid)
-    console.print(f"[green]reparsed[/green] gameweeks {r['gameweeks']}: {r['auto_subs']} auto subs"
+    console.print(f"[green]reparsed[/green] gameweeks {r['gameweeks']}: {r['auto_subs']} auto subs, "
+                  f"{r['transfers']} transfers"
                   + (f", [yellow]{r['missing_files']} archive files missing[/yellow]"
                      if r["missing_files"] else ""))
 

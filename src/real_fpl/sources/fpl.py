@@ -168,8 +168,17 @@ def ingest_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
         n_picks, n_subs, unmapped = n_picks + p, n_subs + s, unmapped + u
     if unmapped:
         log.warning("entry %s: %d picks had no opta_code mapping (stored with NULL)", entry_id, unmapped)
+    # Always re-fetched: one small request, and transfers can be added until the
+    # next deadline. The response holds the whole season, so upsert is idempotent.
+    transfers = fetcher.get_json(_url("entry_transfers", entry_id=entry_id), label="entry-transfers")
+    n_transfers = _store_transfers(conn, transfers, season, entry_id, mapping)
     return {"gameweeks": len(gw_rows), "picks_fetched_for": todo, "picks": n_picks,
-            "auto_subs": n_subs, "unmapped": unmapped}
+            "auto_subs": n_subs, "unmapped": unmapped, "transfers": n_transfers}
+
+
+def _store_transfers(conn, transfers, season, entry_id, mapping) -> int:
+    rows = entry.entry_transfers_rows(transfers, season, entry_id, mapping)
+    return upsert(conn, "entry_transfers", rows, key=("season", "entry_id", "time", "element_in"))
 
 
 def _element_mapping(conn: sqlite3.Connection, season: str) -> dict[int, str]:
@@ -215,5 +224,18 @@ def reparse_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
         with gzip.open(full, "rb") as fh:
             picks = json.load(fh)
         n_subs += _store_picks(conn, picks, season, entry_id, gw, mapping)[1]
+    # Each transfers response holds the whole season, so the newest one is enough.
+    n_transfers = 0
+    t_fetches = conn.execute(
+        "SELECT path FROM raw_fetches WHERE url LIKE ? AND http_status = 200 "
+        "ORDER BY fetched_at DESC", (f"%/entry/{entry_id}/transfers/%",)).fetchall()
+    if t_fetches:
+        full = PROJECT_ROOT / t_fetches[0][0]
+        if full.exists():
+            with gzip.open(full, "rb") as fh:
+                n_transfers = _store_transfers(conn, json.load(fh), season, entry_id, mapping)
+        else:
+            missing += 1
     conn.commit()
-    return {"gameweeks": sorted(newest), "auto_subs": n_subs, "missing_files": missing}
+    return {"gameweeks": sorted(newest), "auto_subs": n_subs, "transfers": n_transfers,
+            "missing_files": missing}

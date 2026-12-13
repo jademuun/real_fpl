@@ -22,6 +22,8 @@ fpl:
     # only become visible after that gameweek's deadline.
     entry_history: "/entry/{entry_id}/history/"
     entry_picks: "/entry/{entry_id}/event/{gw}/picks/"
+    # Every transfer of the season in one list; visible before the deadline.
+    entry_transfers: "/entry/{entry_id}/transfers/"
 
 # Player photos, for display only. The *browser* loads them straight from the
 # Premier League's image server, exactly as the FPL site does; nothing here

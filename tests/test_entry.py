@@ -41,6 +41,34 @@ def picks(gw):
     }
 
 
+TRANSFERS = [
+    {"element_in": 20, "element_in_cost": 55, "element_out": 10, "element_out_cost": 50,
+     "entry": 1, "event": 2, "time": "2026-08-20T10:00:00.5Z"},
+    {"element_in": 10, "element_in_cost": 50, "element_out": 20, "element_out_cost": 56,
+     "entry": 1, "event": 3, "time": "2026-08-27T10:00:00Z"},
+    {"element_in": 99, "element_in_cost": 40, "element_out": 10, "element_out_cost": 51,
+     "entry": 1, "event": 3, "time": "2026-08-27T10:00:01Z"},
+]
+
+
+def test_transfers_rows_map_opta_and_keep_unmapped_as_null():
+    rows = entry.entry_transfers_rows(TRANSFERS, S, 1, {10: "p10", 20: "p20"})
+    assert len(rows) == 3
+    assert rows[0] == {"season": S, "entry_id": 1, "event": 2, "time": "2026-08-20T10:00:00.5Z",
+                       "element_in": 20, "element_in_cost": 55, "element_out": 10,
+                       "element_out_cost": 50, "opta_in": "p20", "opta_out": "p10"}
+    assert rows[2]["opta_in"] is None and rows[2]["opta_out"] == "p10"
+    assert entry.entry_transfers_rows([], S, 1, {}) == []
+
+
+def test_ingest_stores_transfers_and_a_second_run_does_not_duplicate(conn, monkeypatch):
+    monkeypatch.setattr(fpl_source, "fpl_fetcher", lambda conn: StubFetcher(HISTORY))
+    assert fpl_source.ingest_entry(conn, 1)["transfers"] == 3
+    fpl_source.ingest_entry(conn, 1)
+    assert conn.execute("SELECT COUNT(*) FROM entry_transfers").fetchone()[0] == 3
+    assert conn.execute("SELECT opta_in FROM entry_transfers WHERE element_in=99").fetchone()[0] is None
+
+
 def test_entry_gw_rows_carry_the_chip_of_each_gameweek():
     rows = entry.entry_gw_rows(HISTORY, S, 1)
     assert [(r["gameweek"], r["active_chip"]) for r in rows] == [(1, "bboost"), (2, None)]
@@ -64,6 +92,8 @@ class StubFetcher:
 
     def get_json(self, url, params=None, *, label, archive=True):
         self.urls.append(url)
+        if url.endswith("/transfers/"):
+            return TRANSFERS
         if url.endswith("/history/"):
             return self.history
         return picks(int(url.rstrip("/").split("/")[-2]))
@@ -132,6 +162,7 @@ def test_fetch_stores_auto_subs_once_they_appear(conn, monkeypatch):
     # GW2 finishes; FPL now lists a sub in its picks response.
     stub_picks = picks
     monkeypatch.setattr(stub, "get_json", lambda url, params=None, *, label, archive=True: (
+        TRANSFERS if url.endswith("/transfers/") else
         HISTORY if url.endswith("/history/") else
         {**stub_picks(2), "automatic_subs": [{"element_in": 99, "element_out": 10, "event": 2}]}))
     assert fpl_source.ingest_entry(conn, 1)["auto_subs"] == 2  # GW1 and GW2 re-fetched
@@ -158,7 +189,19 @@ def test_reparse_uses_the_newest_archived_response(conn, tmp_path, monkeypatch):
     archive("b.json.gz", SUBBED, "2026-08-19T10:00:00+00:00")
     conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
                  " VALUES ('https://x/api/entry/1/event/2/picks/', 'fpl', 'z', 200, 'gone.json.gz')")
+    # Two transfers responses: the older has one transfer, the newest all three.
+    with gzip.open(tmp_path / "t1.json.gz", "wt") as fh:
+        json.dump(TRANSFERS[:1], fh)
+    conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
+                 " VALUES ('https://x/api/entry/1/transfers/', 'fpl', ?, 200, 't1.json.gz')",
+                 ("2026-08-20T11:00:00+00:00",))
+    with gzip.open(tmp_path / "t2.json.gz", "wt") as fh:
+        json.dump(TRANSFERS, fh)
+    conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
+                 " VALUES ('https://x/api/entry/1/transfers/', 'fpl', ?, 200, 't2.json.gz')",
+                 ("2026-08-28T11:00:00+00:00",))
     r = fpl_source.reparse_entry(conn, 1)
-    assert r == {"gameweeks": [1, 2], "auto_subs": 1, "missing_files": 1}
+    assert r == {"gameweeks": [1, 2], "auto_subs": 1, "transfers": 3, "missing_files": 1}
+    assert conn.execute("SELECT COUNT(*) FROM entry_transfers").fetchone()[0] == 3
     assert conn.execute("SELECT COUNT(*) FROM entry_picks").fetchone()[0] == 3
     assert [tuple(r) for r in conn.execute("SELECT element_in FROM entry_auto_subs")] == [(99,)]
