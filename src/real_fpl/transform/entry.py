@@ -1,4 +1,4 @@
-"""FPL entry (one manager's team) -> entry_gw, entry_picks.
+"""FPL entry (one manager's team) -> entry_gw, entry_picks, entry_transfers.
 
 history/  -> current[]: one row per gameweek whose deadline has passed
              chips[]:   which chip was played in which gameweek
@@ -88,5 +88,33 @@ def entry_auto_subs_rows(
             "element_in": in_,
             "opta_out": element_to_opta.get(out),
             "opta_in": element_to_opta.get(in_),
+        })
+    return rows
+
+
+def entry_transfers_rows(
+    transfers: list[dict[str, Any]],
+    season: str,
+    entry_id: int,
+    element_to_opta: dict[int, str],
+) -> list[dict[str, Any]]:
+    """transfers/ -> one row per transfer. Costs stay in tenths of a million."""
+    rows = []
+    for t in transfers or []:
+        in_, event, time = to_int(t.get("element_in")), to_int(t.get("event")), to_str(t.get("time"))
+        if in_ is None or event is None or time is None:
+            continue
+        out = to_int(t.get("element_out"))
+        rows.append({
+            "season": season,
+            "entry_id": entry_id,
+            "event": event,
+            "time": time,
+            "element_in": in_,
+            "element_in_cost": to_int(t.get("element_in_cost")),
+            "element_out": out,
+            "element_out_cost": to_int(t.get("element_out_cost")),
+            "opta_in": element_to_opta.get(in_),
+            "opta_out": element_to_opta.get(out) if out is not None else None,
         })
     return rows

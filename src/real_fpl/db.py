@@ -215,6 +215,24 @@ CREATE TABLE IF NOT EXISTS entry_auto_subs (
     PRIMARY KEY (season, entry_id, gameweek, element_out)
 );
 
+-- Every transfer the team made this season (task 012a), costs in tenths of a
+-- million. Stored as facts only: purchase/selling-price logic belongs to readers.
+-- Contract: docs/contracts.md, "Contract: entry". Natural key is (time,
+-- element_in): one timestamped move per player bought.
+CREATE TABLE IF NOT EXISTS entry_transfers (
+    season           TEXT    NOT NULL,
+    entry_id         INTEGER NOT NULL,
+    event            INTEGER NOT NULL,   -- gameweek the transfer counts for
+    time             TEXT    NOT NULL,   -- ISO-8601 UTC, as FPL serves it
+    element_in       INTEGER NOT NULL,
+    element_in_cost  INTEGER,            -- price paid
+    element_out      INTEGER,
+    element_out_cost INTEGER,            -- price received
+    opta_in          TEXT,               -- NULL if unmapped, as in entry_picks
+    opta_out         TEXT,
+    PRIMARY KEY (season, entry_id, time, element_in)
+);
+
 -- APPEND ONLY. Never UPDATE a row in this table; see module docstring.
 CREATE TABLE IF NOT EXISTS player_snapshots (
     snapshot_ts     TEXT    NOT NULL,
@@ -271,7 +289,7 @@ END;
 
 # Tables whose contents are derived and can be rebuilt from data/raw/.
 FACT_TABLES = ("teams", "players", "season_players", "fixtures", "player_gw", "player_season",
-               "entry_gw", "entry_picks", "entry_auto_subs")
+               "entry_gw", "entry_picks", "entry_auto_subs", "entry_transfers")
 ALL_TABLES = FACT_TABLES + ("player_snapshots", "raw_fetches")
 
 

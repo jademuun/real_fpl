@@ -26,7 +26,7 @@ How the workflow runs: `docs/operations.md`.
 | 009 | [Injury news return dates](tasks/009-injury-news-dates.md) | model | todo |
 | 010 | [Points if he plays](tasks/010-points-if-plays.md) | model + ui | in review |
 | 012 | [Hello Gemini: first LLM API call](tasks/012-llm-hello.md) | ingest | done |
-| 012a | [Fetch team transfers (purchase prices)](tasks/012a-entry-transfers.md) | ingest | todo |
+| 012a | [Fetch team transfers (purchase prices)](tasks/012a-entry-transfers.md) | ingest | review |
 
 Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
