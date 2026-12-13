@@ -79,9 +79,15 @@ class Fetcher:
         stop=stop_after_attempt(5),
         reraise=True,
     )
-    def _request(self, url: str, params: dict[str, Any] | None) -> requests.Response:
+    def _request(
+        self,
+        url: str,
+        params: dict[str, Any] | None,
+        method: str = "GET",
+        json_body: Any = None,
+    ) -> requests.Response:
         self.limiter.wait()
-        resp = self.session.get(url, params=params, timeout=30)
+        resp = self.session.request(method, url, params=params, json=json_body, timeout=30)
         if resp.status_code == 429 or resp.status_code >= 500:
             # Honour Retry-After when the server sends one.
             retry_after = resp.headers.get("Retry-After")
@@ -129,6 +135,27 @@ class Fetcher:
     ) -> Any:
         """Fetch JSON, archiving the raw body first."""
         return json.loads(self.get_bytes(url, params, label=label, ext="json", archive=archive))
+
+    def post_json(self, url: str, body: Any, *, label: str) -> Any:
+        """POST a JSON body and return the parsed JSON reply, archiving both first.
+
+        Same raw-first rule as the GETs, through the same `_archive`: the request
+        body is saved as `<label>-request` *before* it is sent (so even a call
+        that fails leaves a record of what we asked), and the reply is saved as
+        `<label>` before it is parsed. Only bodies are archived, never headers:
+        an API key travels in a header and must not end up on disk.
+
+        An error reply (e.g. 400) is archived too, then raised as HTTPError;
+        callers can read `exc.response` for the provider's message. No
+        raw_fetches row is written (conn stays None): this is not source data.
+        """
+        self._archive(f"{label}-request", json.dumps(body, indent=2).encode(), "json")
+        resp = self._request(url, None, "POST", body)
+        reply = resp.content
+        path = self._archive(label, reply, "json")
+        self._record(url, resp.status_code, reply, path)
+        resp.raise_for_status()
+        return json.loads(reply)
 
     def get_text(
         self,

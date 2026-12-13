@@ -140,6 +140,61 @@ def train_cmd(
         console.print(f"[green]predictions[/green] {version}: {n:,} rows")
 
 
+@app.command("ask-llm")
+def ask_llm(
+    prompt: str = typer.Argument("", help="What to ask Gemini (ignored with --json)."),
+    as_json: bool = typer.Option(False, "--json", help="Pick one of our top 5 predicted players, as checked JSON."),
+) -> None:
+    """Send a prompt to Gemini and print the reply and token counts."""
+    import json
+
+    from . import llm
+    from .transform import llm as t
+
+    def fail(msg: str) -> None:
+        # markup=False: error text may contain [brackets] that rich would eat.
+        console.print(msg, style="red", markup=False, soft_wrap=True)
+        raise typer.Exit(1)
+
+    shortlist = None
+    if as_json:
+        shortlist = llm.top_predictions()
+        if not shortlist:
+            console.print("no predictions yet")
+            raise typer.Exit(0)
+        prompt = (
+            "You are helping with Fantasy Premier League. Here are the top 5 players by "
+            "predicted points for the next gameweek (JSON):\n"
+            + json.dumps(shortlist)
+            + "\nPick the one to buy. Give his opta_code as `pick` and a short `reason`."
+        )
+    elif not prompt:
+        fail("give a prompt, e.g. real-fpl ask-llm \"What is FPL?\"")
+
+    try:
+        reply = llm.generate(prompt, t.PICK_SCHEMA if as_json else None)
+        text = t.extract_text(reply)
+    except (llm.LLMError, t.BadReply) as exc:
+        fail(str(exc))
+    usage = t.extract_usage(reply)
+
+    if as_json:
+        try:
+            pick = t.validate_pick(text, {r["opta_code"] for r in shortlist})
+        except t.BadReply as exc:
+            print(text)
+            fail(f"rejected: {exc}")
+        who = next(r for r in shortlist if r["opta_code"] == pick["pick"])
+        print(f"pick:   {who['name']} ({who['team']}, {who['position']}) {pick['pick']}")
+        print(f"reason: {pick['reason']}")
+    else:
+        print(text)
+    print(
+        f"tokens: prompt {usage['promptTokenCount']}, reply {usage['candidatesTokenCount']}, "
+        f"total {usage['totalTokenCount']}"
+    )
+
+
 @app.command("export")
 def export_cmd(
     table: str = typer.Option("player_gw_enriched", "--table"),

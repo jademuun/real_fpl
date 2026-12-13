@@ -1,0 +1,30 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "{\n  \"pick\": \"p517052\",\n  \"reason\": \"N.Jackson leads the projections for the upcoming gameweek with the highest predicted points of 5.62 at a reasonable price of 7.1.\"\n}"
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 337,
+    "candidatesTokenCount": 56,
+    "totalTokenCount": 393,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 337
+      }
+    ],
+    "serviceTier": "standard"
+  },
+  "modelVersion": "gemini-3.5-flash-lite",
+  "responseId": "NOUea9vBHMmDkdUPzOWLmAQ"
+}

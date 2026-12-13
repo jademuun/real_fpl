@@ -31,8 +31,14 @@ arithmetic, which LLMs get wrong while sounding sure. So:
   products. Fine for FPL data. Never put the FPL entry id in a prompt.)
 - **Config**: new `llm:` section in `config/sources.yaml`: `base_url`
   (`https://generativelanguage.googleapis.com/v1beta`), `model`, `rate_limit_per_sec` (keep it
-  low, e.g. 0.2). The model name lives in config, not code. Check the current free-tier "Flash"
-  model in Google's docs and write the date checked in a comment, like the other entries.
+  low, e.g. 0.2). The model name lives in config, not code. Use **`gemini-3.5-flash-lite`**
+  (Erik's pick, 2026-12-13: cheapest and fastest for development); confirm the id in Google's
+  model list and write the date checked in a comment, like the other entries.
+- **The key never leaves the header.** Read it from the environment at call time and put it
+  only in the session headers. Never in the URL, a log line, an exception message, the
+  archive (archive request *body* and reply *body* only, never headers) or `repr()` of any
+  object. On an HTTP error, print status + URL + the reply's error message, never the
+  request headers.
 - **Invariant 2 (raw-first) applies.** Add `Fetcher.post_json(url, body, *, label)` in
   `src/real_fpl/http.py`. It must go through the same `_archive` path as `get_bytes` (refactor
   `_request` to take the method and an optional JSON body; keep retry/backoff for 429/5xx).
@@ -73,6 +79,9 @@ arithmetic, which LLMs get wrong while sounding sure. So:
 - [ ] Tests cover: payload has the prompt and schema; text + usage pulled from the sample
       reply; a pick outside the shortlist is rejected; a reply that isn't JSON is rejected;
       `post_json` archives before returning (use `tmp_path` and a mocked session)
+- [ ] A test sets a fake key (`AIzaFAKE...`), makes a mocked call that succeeds and one that
+      fails (HTTP 400), and asserts the fake key appears in neither archived file, in no
+      exception message and in no captured stdout/stderr
 - [ ] With no key: `uv run real-fpl ask-llm "hi"` prints the one-line hint and exits non-zero
 - [ ] With Erik's key: `ask-llm "In one sentence, what is FPL?"` prints a reply and token counts
 - [ ] With Erik's key: `ask-llm --json` prints a validated pick and reason from the top 5
