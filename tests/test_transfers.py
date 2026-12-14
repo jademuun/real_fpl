@@ -211,3 +211,80 @@ def test_trend_by_rank_and_price_flags():
     # paid 50, now 53 -> selling 51; now 52 -> 51? 50+1 = 51 -> same; now 54 -> 52, at 53 -> 51: drop costs
     assert t.sell_drop_costs("down", 50, 54) and not t.sell_drop_costs("down", 50, 53)
     assert t.sell_drop_costs("down", 50, 49) and not t.sell_drop_costs("flat", 50, 49)
+
+
+# --- Reference implementation: naive, written straight from the spec ------------------
+# Deliberately shares no helper with the fast code, so a bug in either shows up as a
+# difference. Slow (C(15,11) x 2^11), hence only a handful of squads.
+
+def naive_cover(players):
+    """players = 15 (position, pred_points, P). Returns (cover, sum of scenario probs)."""
+    import itertools
+
+    lim = {"DEF": (3, 5), "MID": (2, 5), "FWD": (1, 3)}
+    order = {"GKP": 0, "DEF": 1, "MID": 2, "FWD": 3}
+
+    def legal(counts):
+        return all(lim[k][0] <= counts[k] <= lim[k][1] for k in lim)
+
+    best = None
+    for combo in itertools.combinations(range(15), 11):
+        counts = {k: sum(1 for i in combo if players[i][0] == k) for k in ("GKP", *lim)}
+        if counts["GKP"] == 1 and legal(counts):
+            total = sum(players[i][1] for i in combo)
+            if best is None or total > best[0]:
+                best = (total, combo)
+    xi = sorted((players[i] for i in best[1]), key=lambda p: (order[p[0]], -p[1]))
+    bench = sorted((players[i] for i in range(15) if i not in best[1]), key=lambda p: -p[1])
+
+    cover = prob_sum = 0.0
+    for missing in itertools.product([False, True], repeat=11):
+        prob = 1.0
+        for gone, p in zip(missing, xi):
+            prob *= (1 - p[2]) if gone else p[2]
+        prob_sum += prob
+        counts = {k: sum(1 for p in xi if p[0] == k) for k in lim}
+        used, gain = set(), 0.0
+        for gap in (p for gone, p in zip(missing, xi) if gone):  # xi is in GKP-first order
+            for b, sub in enumerate(bench):
+                if b in used:
+                    continue
+                if gap[0] == "GKP" or sub[0] == "GKP":
+                    if gap[0] == sub[0]:
+                        used.add(b); gain += sub[1]
+                        break
+                    continue
+                after = dict(counts)
+                after[gap[0]] -= 1
+                after[sub[0]] += 1
+                if legal(after):
+                    counts = after
+                    used.add(b); gain += sub[1]
+                    break
+        cover += prob * gain
+    return cover, prob_sum
+
+
+def test_cover_matches_naive_reference_hand_built_squad():
+    squad = (
+        [("GKP", 4.0, 0.95), ("GKP", 1.5, 0.9)]
+        + [("DEF", 5.0, 0.95), ("DEF", 4.5, 0.2), ("DEF", 4.0, 0.9), ("DEF", 3.0, 0.9), ("DEF", 2.0, 0.85)]
+        + [("MID", 7.0, 0.95), ("MID", 6.0, 0.6), ("MID", 5.0, 0.9), ("MID", 3.5, 0.85), ("MID", 1.0, 0.9)]
+        + [("FWD", 8.0, 0.95), ("FWD", 5.5, 0.7), ("FWD", 2.5, 0.9)]
+    )
+    want, prob_sum = naive_cover(squad)
+    assert abs(prob_sum - 1.0) < 1e-9 and want > 0
+    got = t.gw_value(squad)["cover"]
+    assert abs(got - want) < 1e-9
+
+
+def test_cover_matches_naive_reference_random_squads():
+    import random
+
+    rng = random.Random(20261214)
+    for _ in range(30):
+        positions = ["GKP"] * 2 + ["DEF"] * 5 + ["MID"] * 5 + ["FWD"] * 3
+        squad = [(p, rng.uniform(0, 8), rng.uniform(0.05, 1.0)) for p in positions]
+        want, prob_sum = naive_cover(squad)
+        assert abs(prob_sum - 1.0) < 1e-9
+        assert abs(t.gw_value(squad)["cover"] - want) < 1e-9
