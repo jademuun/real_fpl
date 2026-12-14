@@ -28,13 +28,36 @@ P = 1 (no cover), and count those players in the output. In a double gameweek th
 fixture-weighted average P; accept that approximation.
 Why P(minutes > 0) is the right P: FPL auto-subs a starter only if he plays 0 minutes.
 
-**2. Bench cover, added to the team value.** For each gameweek g, keep the best XI exactly as
-012b picks it (by `pred_points`). The other 4 are the bench. Then
-`cover_g = Σ over starters s of (1 − P_s) × max over eligible bench b of pred_points_b`,
-eligible = GKP only for GKP; an outfielder b only if XI − s + b is still a legal formation.
-`V(squad) = Σ_g (best_xi_g + cover_g)`; transfer `gain` uses this V. Approximations, say so in
-the docstring: starters independent; one bench player may cover several starters; FPL goes down
-the bench **in the order the manager sets**, we assume the best eligible one.
+**2. Bench cover by scenarios, added to the team value** (decided with Erik 2026-12-14, instead
+of a first-order sum that lets one bench player "cover" several starters). For each gameweek g:
+- Keep the best XI exactly as 012b picks it (by `pred_points`); the other 4 are the bench,
+  sorted by `pred_points`, best first (we assume the manager orders the bench sensibly; FPL
+  itself follows the order the manager sets).
+- **Risky starters** R = starters with P < 0.98 (constant `RISK_P`). Starters above it are
+  treated as certain: this keeps the scenario count small (2^|R|, typically 4–16), and the
+  ~4 % baseline risk every player carries mostly cancels between squads anyway.
+- For every subset A ⊆ R ("these starters play 0 minutes"), with probability
+  `prob(A) = Π_{s∈A} (1 − P_s) × Π_{s∈R∖A} P_s` (independence assumed):
+  fill the gaps the way FPL auto-subs do: go through the missing starters, and for each take the
+  first bench player (best first) not already used who keeps the XI legal (GKP only for GKP;
+  DEF 3–5, MID 2–5, FWD 1–3 after the swap). Process the missing GKP first, then outfielders in
+  XI order. A gap with no legal bench player stays empty.
+  `gain_A = Σ pred_points of the bench players who came in`.
+- `cover_g = Σ_A prob(A) × gain_A`, and `V(squad) = Σ_g (best_xi_g + cover_g)`; transfer `gain`
+  uses this V.
+- Why it's right to use a bench player's `pred_points` (which already includes his own P): if he
+  doesn't play either, FPL moves to the next bench player; we ignore that second step (small).
+- If |R| > 10, keep the 10 lowest-P starters in R and treat the rest as certain (guard against
+  2^15 scenarios on odd data); say so in the output.
+- Performance: cache the squad's scenario result per gameweek; a candidate only changes one
+  player, so recompute only when the swap touches the XI or the bench. Target: the full
+  `transfers` run stays under ~3 s on the laptop.
+
+Why P is the right probability here (checked with Erik on real data, 2026-12-14): P is the
+chance of **any** minutes. Partial minutes live in S, not in P: Eze featured in 12 of 15
+(4 times 60+, 38 % of minutes) and has P 0.92, S 3.30. So a regular substitute gets little
+cover (1 − 0.92), exactly matching FPL, which auto-subs only at 0 minutes. A flagged player's
+P is multiplied by FPL's chance, so he gets large cover, as he should.
 Refactor while here: `best_xi` returns the chosen players as well as the sum, and the "In XI"
 display uses that (removes the duplicate search `_xi_members`, reviewer note on 012b).
 
@@ -76,7 +99,8 @@ player isn't in that output.
 - Print how many squad players had no `two_part_v1_avail` row (P defaulted to 1).
 
 ## Files to touch
-- `src/real_fpl/transform/transfers.py` (P, cover, best_xi members, outlook, trend, urgency: pure)
+- `src/real_fpl/transform/transfers.py` (P, scenario cover, best_xi members, outlook, trend,
+  urgency: pure)
 - `src/real_fpl/transfers.py` (load two_part rows, fixtures, snapshots, riser + season inputs)
 - `src/real_fpl/cli.py` (`transfers` output)
 - `tests/test_transfers.py`
@@ -84,13 +108,17 @@ player isn't in that output.
 
 ## Acceptance checks
 - [ ] `uv run pytest -q` passes, no network
-- [ ] Tests: P from the ratio, clipping, missing → 1; cover is 0 when every starter has P = 1;
+- [ ] Tests: P from the ratio, clipping, missing → 1; cover is 0 when every starter has P ≥ 0.98;
+      one risky starter with P = 0.5 gives cover = 0.5 × the best legal bench player;
+      **two risky DEF with one bench DEF: the bench DEF is used once** (scenario 'both miss' fills
+      one gap only), so cover < the first-order sum; scenario probabilities sum to 1;
       a GKP is covered only by the bench GKP; cover respects formation (a DEF can't be replaced
-      by a MID if that leaves 2 DEF); outlook with a blank and a double; ease mapping; trend by
+      by a MID if that leaves 2 DEF); the |R| > 10 guard; outlook with a blank and a double; ease mapping; trend by
       rank; buy urgency only when trending up and bank_after = 0; sell urgency true for a drop
       that changes the selling price and false for one that doesn't
 - [ ] Live on the laptop: `real-fpl transfers --free 1` shows the new columns; bench cover
-      changes some gains vs 012b (report the top 10 before/after); no P outside [0, 1]
+      changes some gains vs 012b (report the top 10 before/after); no P outside [0, 1];
+      report each squad gameweek's |R|, cover, and the run time
 - [ ] Spot-check by hand (report it): one squad player's P vs his two_part numbers; one club's
       outlook from `fixtures`
 
