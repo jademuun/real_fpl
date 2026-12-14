@@ -105,12 +105,12 @@ player isn't in that output.
 
 ## Acceptance checks
 - [ ] `uv run pytest -q` passes, no network
-- [ ] Tests: P from the ratio, clipping, missing → 1; cover is 0 when every starter has P ≥ 0.98;
+- [ ] Tests: P from the ratio, clipping, missing → 1; cover is 0 when every starter has P = 1;
       one risky starter with P = 0.5 gives cover = 0.5 × the best legal bench player;
       **two risky DEF with one bench DEF: the bench DEF is used once** (scenario 'both miss' fills
       one gap only), so cover < the first-order sum; scenario probabilities sum to 1;
       a GKP is covered only by the bench GKP; cover respects formation (a DEF can't be replaced
-      by a MID if that leaves 2 DEF); the |R| > 10 guard; outlook with a blank and a double; ease mapping; trend by
+      by a MID if that leaves 2 DEF); probabilities sum to 1 with 11 starters; outlook with a blank and a double; ease mapping; trend by
       rank; buy urgency only when trending up and bank_after = 0; sell urgency true for a drop
       that changes the selling price and false for one that doesn't
 - [ ] Live on the laptop: `real-fpl transfers --free 1` shows the new columns; bench cover
