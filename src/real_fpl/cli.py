@@ -196,10 +196,15 @@ def ask_llm(
     )
 
 
+def _fmt(v, spec: str) -> str:
+    return "-" if v is None else spec.format(v)
+
+
 @app.command("transfers")
 def transfers_cmd(
     free: int = typer.Option(1, "--free", min=0, max=5, help="Free transfers you have this week (0-5)."),
     top: int = typer.Option(20, "--top", min=1, help="How many candidates to print."),
+    wide: bool = typer.Option(False, "--wide", help="Also show riser score and season quality."),
 ) -> None:
     """List the best single transfers for the tracked team, plus the roll row (read-only)."""
     from . import transfers as tr
@@ -216,28 +221,49 @@ def transfers_cmd(
         f"model {r['model_version']}, decision GW {r['decision_gw']} "
         f"(squad from GW {r['pick_gw']} + {r['applied_transfers']} newer transfer(s)), free transfers {free}",
         markup=False)
-    sq = Table(title="Current squad (points for the next 3 GWs)")
-    for col in ("Pos", "Player", "Club", "Now", "Paid", "Sell", "GW+0", "GW+1", "GW+2", "In XI (of 3)"):
-        sq.add_column(col)
+    # Plain lines, not a rich Table: this many columns wrap badly in a narrow terminal.
+    console.print("Current squad: points GW+0/1/2 | weeks in XI | P(plays) GW+0/1/2 | fixture outlook "
+                  "(GW+3..+7, higher = easier) | price trend | owned %", markup=False)
     for p in r["squad"]:
-        sq.add_row(p["position"], p["name"], p["club"] or "?", m(p["now"]), m(p["paid"]), m(p["sell"]),
-                   *(f"{x:.2f}" for x in p["points"]), str(p["xi_weeks"]))
-    console.print(sq)
+        f = p["factors"]
+        console.print(
+            f"{p['position']} {p['name']} ({p['club'] or '?'}) now {m(p['now'])} paid {m(p['paid'])} "
+            f"sell {m(p['sell'])} | {pts(p['points'])} | XI {p['xi_weeks']}/3 | "
+            f"P {'/'.join(f'{x:.2f}' for x in f['p'])} | outlook {f['outlook']:.2f} | "
+            f"{f['trend']} | own {_fmt(f['owned'], '{:.1f}')}%" + ("  SELL NOW" if p["sell_urgency"] else ""),
+            markup=False, soft_wrap=True)
     console.print(f"bank {m(r['bank'])}  ({r['bank']} tenths)", markup=False)
-    console.print(f"V(current) = {r['value']:.2f}  per GW: {pts(r['value_per_gw'])}", markup=False)
+    console.print(f"V(current) = {r['value']:.2f} (best XI + bench cover)  per GW: {pts(r['value_per_gw'])}",
+                  markup=False)
+    for g, (cv, ci) in enumerate(zip(r["cover_per_gw"], r["cover_info"])):
+        extra = ", only the 10 lowest-P starters counted as risky" if ci["truncated"] else ""
+        console.print(f"  GW+{g}: bench cover {cv:.2f}, risky starters |R| = {ci['n_risky']} "
+                      f"({ci['scenarios']} scenarios){extra}", markup=False)
     if r["no_prediction"]:
         console.print(f"{r['no_prediction']} squad player(s) have no prediction (counted as 0)", markup=False)
+    console.print(f"{len(r['no_p_plays'])} squad player(s) have no two_part_v1_avail row (P = 1)"
+                  + (": " + ", ".join(r["no_p_plays"]) if r["no_p_plays"] else ""), markup=False)
+    console.print(f"computed in {r['elapsed']:.1f} s", markup=False)
 
     # Plain lines, not a rich Table: ten columns of names wrap badly in a narrow terminal.
-    console.print(f"Top {top} of {len(r['candidates'])} candidates by net (gain per GW+0/+1/+2)", markup=False)
+    console.print(f"Top {top} of {len(r['candidates'])} candidates by net "
+                  "(gain incl. bench cover, per GW+0/+1/+2)", markup=False)
     for c in r["candidates"][:top]:
         o, i = c["out"], c["in"]
-        console.print(
+        fi, fo = c["in_factors"], c["out_factors"]
+        flags = ("  BUY BEFORE RISE" if c["buy_urgency"] else "") + ("  SELL NOW" if c["sell_urgency"] else "")
+        line = (
             f"{o['name']} ({o['club']}) sell {m(c['sell_out'])} -> {i['name']} ({i['club']}) "
             f"{m(c['price_in'])}  bank after {m(c['bank_after'])}  "
-            f"gain {c['gain_gw'][0]:+.2f} {c['gain_gw'][1]:+.2f} {c['gain_gw'][2]:+.2f} = {c['gain']:+.2f}  "
-            f"hit {c['hit']}  net {c['net']:+.2f}",
-            markup=False, soft_wrap=True)
+            f"gain {c['gain_gw'][0]:+.2f} {c['gain_gw'][1]:+.2f} {c['gain_gw'][2]:+.2f} = {c['gain']:+.2f} "
+            f"(cover {c['gain'] - c['gain_xi']:+.2f})  hit {c['hit']}  net {c['net']:+.2f}  "
+            f"| IN P {'/'.join(f'{x:.2f}' for x in fi['p'])} outlook {fi['outlook']:.2f} vs {fo['outlook']:.2f} "
+            f"trend {fi['trend']} own {_fmt(fi['owned'], '{:.1f}')}% riser {_fmt(fi['riser'], '{:+.2f}')}{flags}")
+        if wide:
+            line += (f" | xGI/90 {_fmt(fi['xgi90'], '{:.2f}')} mins {_fmt(fi['minutes_share'], '{:.0%}')} "
+                     f"pts/m {_fmt(fi['points_per_m'], '{:.1f}')} (OUT: trend {fo['trend']} "
+                     f"own {_fmt(fo['owned'], '{:.1f}')}%)")
+        console.print(line, markup=False, soft_wrap=True)
     ro = r["roll"]
     console.print(
         f"ROLL: gain 0, hit 0, net 0, free transfers next week: {ro['free_next_week']}", markup=False)

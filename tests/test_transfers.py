@@ -38,7 +38,9 @@ def test_best_xi_formation_limits():
     # 6 great DEF: only 5 can start; the 6th is wasted
     players = [("GKP", 1), ("GKP", 1)] + [("DEF", 10)] * 6 + [("MID", 1)] * 5 + [("FWD", 1)] * 3
     # 5 DEF (50) + 4 MID? d+m+f=10 -> 5 DEF, 2 MID, 3 FWD (5+2+3) = 50+2+3, GK 1
-    assert t.best_xi(players) == 1 + 50 + 2 + 3
+    total, members = t.best_xi(players)
+    assert total == 1 + 50 + 2 + 3
+    assert len(members) == 11 and sorted(players[i][0] for i in members).count("DEF") == 5
 
 
 def squad15():
@@ -87,3 +89,126 @@ def test_current_squad_rejects_inconsistent_transfer():
     picks = [f"x{n}" for n in range(15)]
     with pytest.raises(ValueError, match="GW4.*ghost"):
         t.current_squad(picks, 3, [tr(4, "t1", "d", 60, "ghost", 50)], set())
+
+
+# --- P(plays), bench cover, outlook, trend, urgency ---------------------------------
+
+def test_p_plays_ratio_clip_and_missing():
+    assert t.p_plays(2.0, 4.0) == 0.5
+    assert t.p_plays(5.0, 4.0) == 1.0      # clipped above
+    assert t.p_plays(-1.0, 4.0) == 0.0     # clipped below
+    assert t.p_plays(None, 4.0) == 1.0     # no row
+    assert t.p_plays(2.0, None) == 1.0
+    assert t.p_plays(0.0, 0.0) == 1.0      # if_plays <= 0
+
+
+def xi11(p_def=1.0, p_gk=1.0, n_def=4):
+    """GKP + n_def DEF + MID + FWD to make 11. Returns (position, pts, P) triples."""
+    mids, fwds = (10 - n_def) - 2, 2
+    xi = [("GKP", 3.0, p_gk)] + [("DEF", 4.0, p_def)] * n_def
+    xi += [("MID", 5.0, 1.0)] * mids + [("FWD", 6.0, 1.0)] * fwds
+    assert len(xi) == 11
+    return xi
+
+
+def test_cover_zero_when_all_certain():
+    bench = [("GKP", 2.0, 1.0), ("DEF", 3.0, 1.0), ("MID", 4.0, 1.0), ("FWD", 5.0, 1.0)]
+    r = t.bench_cover(xi11(p_def=0.99), bench)
+    assert r["cover"] == 0 and r["n_risky"] == 0 and r["scenarios"] == 1
+
+
+def test_one_risky_starter_gets_half_the_best_legal_bench_player():
+    xi = xi11()
+    xi[1] = ("DEF", 4.0, 0.5)
+    # best bench player is a GKP (illegal for a DEF), then MID 4.0 > DEF 3.0
+    bench = [("GKP", 9.0, 1.0), ("MID", 4.0, 1.0), ("DEF", 3.0, 1.0), ("FWD", 1.0, 1.0)]
+    r = t.bench_cover(xi, bench)
+    # 4 DEF -> 3 DEF is legal, so the MID (4.0) comes in: 0.5 x 4.0
+    assert abs(r["cover"] - 0.5 * 4.0) < 1e-9
+    assert abs(r["prob_sum"] - 1.0) < 1e-9
+
+
+def test_two_risky_def_one_bench_def_used_once():
+    xi = xi11(n_def=3)          # 3 DEF: neither can be replaced by a MID/FWD
+    xi[1] = ("DEF", 4.0, 0.5)
+    xi[2] = ("DEF", 4.0, 0.5)
+    bench = [("GKP", 1.0, 1.0), ("DEF", 3.0, 1.0), ("MID", 4.0, 1.0), ("FWD", 4.0, 1.0)]
+    r = t.bench_cover(xi, bench)
+    # one of them misses (prob 0.5) -> DEF 3.0; both miss (0.25) -> still only one DEF 3.0
+    assert abs(r["cover"] - 0.75 * 3.0) < 1e-9
+    first_order = 2 * 0.5 * 3.0
+    assert r["cover"] < first_order
+    assert abs(r["prob_sum"] - 1.0) < 1e-9 and r["scenarios"] == 4
+
+
+def test_gkp_covered_only_by_bench_gkp():
+    xi = xi11(p_gk=0.6)
+    bench = [("DEF", 9.0, 1.0), ("MID", 9.0, 1.0), ("FWD", 9.0, 1.0), ("GKP", 2.0, 1.0)]
+    assert abs(t.bench_cover(xi, bench)["cover"] - 0.4 * 2.0) < 1e-9
+    no_gk = [("DEF", 9.0, 1.0), ("MID", 9.0, 1.0), ("FWD", 9.0, 1.0), ("DEF", 2.0, 1.0)]
+    assert t.bench_cover(xi, no_gk)["cover"] == 0.0
+
+
+def test_cover_respects_formation():
+    # 3 DEF in the XI, one misses: a bench MID would leave 2 DEF (illegal), the bench DEF is fine
+    xi = xi11(n_def=3)
+    xi[1] = ("DEF", 4.0, 0.5)
+    bench = [("GKP", 1.0, 1.0), ("MID", 8.0, 1.0), ("FWD", 8.0, 1.0), ("DEF", 2.0, 1.0)]
+    assert abs(t.bench_cover(xi, bench)["cover"] - 0.5 * 2.0) < 1e-9
+    # a FWD at the FWD minimum (1) can't be replaced by a MID either
+    xi = [("GKP", 3.0, 1.0)] + [("DEF", 4.0, 1.0)] * 4 + [("MID", 5.0, 1.0)] * 5 + [("FWD", 6.0, 0.5)]
+    bench = [("GKP", 1.0, 1.0), ("MID", 8.0, 1.0), ("DEF", 8.0, 1.0), ("FWD", 2.0, 1.0)]
+    assert abs(t.bench_cover(xi, bench)["cover"] - 0.5 * 2.0) < 1e-9
+
+
+def test_more_than_ten_risky_is_truncated():
+    xi = [("GKP", 3.0, 0.9)] + [("DEF", 4.0, 0.9)] * 4 + [("MID", 5.0, 0.9)] * 4 + [("FWD", 6.0, 0.9)] * 2
+    bench = [("GKP", 1.0, 1.0), ("DEF", 2.0, 1.0), ("MID", 2.0, 1.0), ("FWD", 2.0, 1.0)]
+    r = t.bench_cover(xi, bench)
+    assert r["truncated"] and r["n_risky"] == 10 and r["scenarios"] == 1024
+    assert abs(r["prob_sum"] - 1.0) < 1e-9
+
+
+def test_gw_value_adds_cover_and_candidates_use_it():
+    pos = squad15()
+    squad = list(pos)
+    pts = {p: [2.0] * 3 for p in squad}
+    p_play = {p: [0.5] * 3 for p in squad}
+    with_cover = t.squad_value(squad, pos, pts, p_play)
+    without = t.squad_value(squad, pos, pts)
+    assert all(a > b for a, b in zip(with_cover, without))
+    assert t.squad_detail(squad, pos, pts, p_play)[0]["cover_info"]["truncated"]
+
+
+def test_outlook_blank_double_and_ease():
+    assert t.ease(2) == 1.0 and t.ease(5) == 0.0 and abs(t.ease(3) - 2 / 3) < 1e-12
+    fx = [
+        {"gameweek": 18, "team_h": 1, "team_a": 2, "team_h_difficulty": 2, "team_a_difficulty": 5},
+        # GW19 is a double for club 1 (home, then away) and a blank for club 2
+        {"gameweek": 19, "team_h": 1, "team_a": 3, "team_h_difficulty": 2, "team_a_difficulty": 5},
+        {"gameweek": 19, "team_h": 4, "team_a": 1, "team_h_difficulty": 3, "team_a_difficulty": 5},
+        {"gameweek": 15, "team_h": 1, "team_a": 2, "team_h_difficulty": 2, "team_a_difficulty": 2},  # out of range
+    ]
+    o = t.club_outlooks(fx, 15)   # GW18 weight 0.6, GW19 weight 0.45
+    assert abs(o[1] - (0.6 * 1.0 + 0.45 * (1.0 + 0.0))) < 1e-12   # double: two terms
+    assert abs(o[2] - 0.6 * 0.0) < 1e-12 and 2 in o
+    assert abs(o[3] - 0.45 * 0.0) < 1e-12
+    assert o.get(9, 0.0) == 0.0                                    # blank adds 0
+
+
+def test_trend_by_rank_and_urgency():
+    nets = list(range(-50, 50))            # 100 players, 5 % tails
+    low, high = t.trend_cutoffs(nets)
+    assert t.trend(49, low, high) == "up" and t.trend(45, low, high) == "up"
+    assert t.trend(44, low, high) == "flat"
+    assert t.trend(-50, low, high) == "down" and t.trend(-45, low, high) == "flat"
+    zeros = [0] * 100                      # all tied at 0: no trend
+    lo, hi = t.trend_cutoffs(zeros)
+    assert t.trend(0, lo, hi) == "flat"
+    # buy urgency: only trending up with nothing left in the bank
+    assert t.buy_urgency("up", 0) and not t.buy_urgency("up", 1) and not t.buy_urgency("flat", 0)
+    # sell urgency: paid 50, now 51 -> selling 50 either way (drop costs nothing)
+    assert not t.sell_urgency("down", 50, 51)
+    # paid 50, now 53 -> selling 51; now 52 -> 51? 50+1 = 51 -> same; now 54 -> 52, at 53 -> 51: drop costs
+    assert t.sell_urgency("down", 50, 54) and not t.sell_urgency("down", 50, 53)
+    assert t.sell_urgency("down", 50, 49) and not t.sell_urgency("flat", 50, 49)

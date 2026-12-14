@@ -7,11 +7,12 @@ The pure logic is in `transform/transfers.py`. The DB is opened with mode=ro, as
 from __future__ import annotations
 
 import sqlite3
+import time
 from typing import Any
 
 from .config import DB_PATH, load_config
 from .transform import transfers as t
-from .web import queries
+from .web import queries, stats
 
 
 class NoData(RuntimeError):
@@ -40,6 +41,7 @@ def load_and_search(free: int = 1, db_path=None) -> dict[str, Any]:
 
 
 def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
+    t0 = time.perf_counter()
     season = load_config()["current_season"]
     pred = queries.live_predictions(conn, season)
     if pred is None:
@@ -84,7 +86,9 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
     info = {}
     for r in conn.execute(
         """
-        SELECT s.opta_code, s.now_cost, s.cost_change_start, s.status,
+        SELECT s.opta_code, s.now_cost, s.cost_change_start, s.status, s.snapshot_ts,
+               s.cost_change_event, s.selected_by_percent,
+               s.transfers_in_event - s.transfers_out_event AS net_transfers,
                COALESCE(p.web_name, s.opta_code) AS name,
                COALESCE(sp.position, p.position) AS position,
                COALESCE(sp.fpl_team_id, p.fpl_team_id) AS club_id,
@@ -119,26 +123,41 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
     paid = t.purchase_prices(squad, transfers, freehit_gws, start)
     sell = {p: t.selling_price(paid[p], price[p]) for p in squad}
 
+    # P(plays) from the two-part model only: P = pred_points / pred_points_if_plays, both
+    # from the SAME version (never mix versions). Missing -> 1 (no cover), counted below.
+    p_play: dict[str, list[float]] = {}
+    has_two_part: set[str] = set()
+    for r in conn.execute(
+        "SELECT opta_code, gameweek, pred_points, pred_points_if_plays FROM predictions_gw "
+        "WHERE season = ? AND decision_gw = ? AND model_version = ? AND gameweek BETWEEN ? AND ?",
+        (season, d, queries.IF_PLAYS_VERSION, d, d + 2)):
+        p_play.setdefault(r["opta_code"], [1.0, 1.0, 1.0])[r["gameweek"] - d] = t.p_plays(
+            r["pred_points"], r["pred_points_if_plays"])
+        if (r["pred_points_if_plays"] or 0) > 0:
+            has_two_part.add(r["opta_code"])
+    no_p = [p for p in squad if p not in has_two_part]
+
     # Buy candidates: only players the model has predictions for (anyone else scores 0
     # and can never raise the team's value).
     pool = [c for c in points if c in info and info[c]["position"] in t.POSITIONS]
-    cands = t.candidates(squad, pool, positions, clubs, price, sell, bank, points, free)
-    per_gw = t.squad_value(squad, positions, points)
+    cands = t.candidates(squad, pool, positions, clubs, price, sell, bank, points, free, p_play)
+    detail = t.squad_detail(squad, positions, points, p_play)
+    per_gw = [x["value"] for x in detail]
 
     # Who is in the best XI in each week: shown as the number of weeks (of 3).
-    xi_weeks = {p: 0 for p in squad}
-    for g in range(3):
-        for p in _xi_members(squad, positions, points, g):
-            xi_weeks[p] += 1
+    xi_weeks = {p: sum(p in x["xi_ids"] for x in detail) for p in squad}
 
+    factors = _factors(conn, season, d, info, p_play)
     rows = []
     for p in squad:
         i = info[p]
+        f = factors[p]
         rows.append({
             "opta_code": p, "position": i["position"], "name": i["name"], "club": i["club"],
             "now": price[p], "paid": paid[p], "sell": sell[p],
             "points": points.get(p, [0.0] * 3), "has_prediction": p in points,
-            "xi_weeks": xi_weeks[p],
+            "xi_weeks": xi_weeks[p], "factors": f,
+            "sell_urgency": t.sell_urgency(f["trend"], paid[p], price[p]),
         })
     rows.sort(key=lambda r: (t.POSITIONS.index(r["position"]), -sum(r["points"])))
 
@@ -146,31 +165,74 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
         return {"opta_code": c, "name": info[c]["name"], "club": info[c]["club"],
                 "position": info[c]["position"]}
     for c in cands:
-        c["out"], c["in"] = label(c["out"]), label(c["in"])
+        o, i = c["out"], c["in"]
+        c["buy_urgency"] = t.buy_urgency(factors[i]["trend"], c["bank_after"])
+        c["sell_urgency"] = t.sell_urgency(
+            factors[o]["trend"], paid[o], price[o])
+        c["out_factors"], c["in_factors"] = factors[o], factors[i]
+        c["out"], c["in"] = label(o), label(i)
 
     return {
         "model_version": pred["model_version"], "decision_gw": d, "pick_gw": pick_gw,
         "free": free, "squad": rows, "bank": bank, "value_per_gw": per_gw,
         "value": sum(per_gw), "no_prediction": sum(1 for r in rows if not r["has_prediction"]),
         "candidates": cands, "roll": t.roll(free), "applied_transfers": len(applied),
+        "cover_per_gw": [x["cover"] for x in detail],
+        "cover_info": [x["cover_info"] for x in detail],
+        "no_p_plays": [info[p]["name"] for p in no_p],
+        "elapsed": time.perf_counter() - t0,
     }
 
 
-def _xi_members(squad, positions, points, g) -> list[str]:
-    """The players in the best XI for window gameweek g (same search as best_xi)."""
-    zero = [0.0] * 3
-    by = {pos: sorted((p for p in squad if positions[p] == pos),
-                      key=lambda p: points.get(p, zero)[g], reverse=True) for pos in t.POSITIONS}
-    best, pick = float("-inf"), []
-    for dd in range(3, 6):
-        for mm in range(2, 6):
-            ff = 10 - dd - mm
-            if not 1 <= ff <= 3:
-                continue
-            xi = by["GKP"][:1] + by["DEF"][:dd] + by["MID"][:mm] + by["FWD"][:ff]
-            if len(xi) != 11:
-                continue
-            s = sum(points.get(p, zero)[g] for p in xi)
-            if s > best:
-                best, pick = s, xi
-    return pick
+def _factors(conn, season: str, d: int, info: dict, p_play: dict) -> dict[str, dict[str, Any]]:
+    """Every factor 012d will weigh, per player (all players with a snapshot).
+
+    p: P(plays) per window gameweek. outlook: fixture outlook of his club (GW D+3..D+7).
+    trend / net_transfers / cost_change_event / owned: price signals from his own latest
+    snapshot row; the 5 % cut-offs come from the players in the newest snapshot, so
+    stale rows of players who left the league do not distort them.
+    riser: score_delta from stats.risers (MID/FWD: dX, DEF/GKP: dC), None if not listed.
+    xgi90, minutes_share, points_per_m: this season (from the same per-match data the
+    Risers page uses), None without minutes.
+    """
+    fixtures = [dict(r) for r in conn.execute(
+        "SELECT gameweek, team_h, team_a, team_h_difficulty, team_a_difficulty "
+        "FROM fixtures WHERE season = ? AND gameweek BETWEEN ? AND ?",
+        (season, d + t.OUTLOOK_FIRST, d + t.OUTLOOK_FIRST + len(t.OUTLOOK_WEIGHTS) - 1))]
+    outlook = t.club_outlooks(fixtures, d)
+
+    newest = max((i["snapshot_ts"] for i in info.values()), default=None)
+    low, high = t.trend_cutoffs(
+        [i["net_transfers"] or 0 for i in info.values() if i["snapshot_ts"] == newest])
+
+    inputs = queries.risers_input(conn, season)
+    kappa = queries.clean_sheet_kappa(conn, season)
+    riser = {}
+    for pos in t.POSITIONS:
+        for r in stats.risers(inputs, pos, kappa):
+            riser[r["code"]] = r["score_delta"]
+    season_q = {}
+    for p in inputs:
+        mins = sum(m["min"] for m in p["matches"])
+        n = len(p["matches"])
+        cur = info.get(p["code"], {}).get("now_cost")
+        season_q[p["code"]] = {
+            "xgi90": sum(m["xgi"] for m in p["matches"]) / mins * 90 if mins else None,
+            "minutes_share": mins / (90 * n) if n else None,
+            "points_per_m": sum(m["pts"] for m in p["matches"]) / (cur / 10) if cur else None,
+        }
+
+    out = {}
+    for code, i in info.items():
+        q = season_q.get(code, {})
+        out[code] = {
+            "p": p_play.get(code, [1.0, 1.0, 1.0]),
+            "outlook": outlook.get(i["club_id"], 0.0),
+            "trend": t.trend(i["net_transfers"], low, high),
+            "net_transfers": i["net_transfers"], "cost_change_event": i["cost_change_event"],
+            "owned": i["selected_by_percent"],
+            "riser": riser.get(code),
+            "xgi90": q.get("xgi90"), "minutes_share": q.get("minutes_share"),
+            "points_per_m": q.get("points_per_m"),
+        }
+    return out
