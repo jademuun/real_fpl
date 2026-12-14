@@ -33,11 +33,10 @@ of a first-order sum that lets one bench player "cover" several starters). For e
 - Keep the best XI exactly as 012b picks it (by `pred_points`); the other 4 are the bench,
   sorted by `pred_points`, best first (we assume the manager orders the bench sensibly; FPL
   itself follows the order the manager sets).
-- **Risky starters** R = starters with P < 0.98 (constant `RISK_P`). Starters above it are
-  treated as certain: this keeps the scenario count small (2^|R|, typically 4–16), and the
-  ~4 % baseline risk every player carries mostly cancels between squads anyway.
-- For every subset A ⊆ R ("these starters play 0 minutes"), with probability
-  `prob(A) = Π_{s∈A} (1 − P_s) × Π_{s∈R∖A} P_s` (independence assumed):
+- **All 11 starters** are enumerated (2^11 = 2048 scenarios, exact under independence).
+  Changed 2026-12-14: real P never exceeds ~0.97, so all 11 starters are enumerated.
+- For every subset A of the starters ("these starters play 0 minutes"), with probability
+  `prob(A) = Π_{s∈A} (1 − P_s) × Π_{s∉A} P_s` (independence assumed):
   fill the gaps the way FPL auto-subs do: go through the missing starters, and for each take the
   first bench player (best first) not already used who keeps the XI legal (GKP only for GKP;
   DEF 3–5, MID 2–5, FWD 1–3 after the swap). Process the missing GKP first, then outfielders in
@@ -47,8 +46,6 @@ of a first-order sum that lets one bench player "cover" several starters). For e
   uses this V.
 - Why it's right to use a bench player's `pred_points` (which already includes his own P): if he
   doesn't play either, FPL moves to the next bench player; we ignore that second step (small).
-- If |R| > 10, keep the 10 lowest-P starters in R and treat the rest as certain (guard against
-  2^15 scenarios on odd data); say so in the output.
 - Performance: cache the squad's scenario result per gameweek; a candidate only changes one
   player, so recompute only when the swap touches the XI or the bench. Target: the full
   `transfers` run stays under ~3 s on the laptop.
@@ -108,12 +105,12 @@ player isn't in that output.
 
 ## Acceptance checks
 - [ ] `uv run pytest -q` passes, no network
-- [ ] Tests: P from the ratio, clipping, missing → 1; cover is 0 when every starter has P ≥ 0.98;
+- [ ] Tests: P from the ratio, clipping, missing → 1; cover is 0 when every starter has P = 1;
       one risky starter with P = 0.5 gives cover = 0.5 × the best legal bench player;
       **two risky DEF with one bench DEF: the bench DEF is used once** (scenario 'both miss' fills
       one gap only), so cover < the first-order sum; scenario probabilities sum to 1;
       a GKP is covered only by the bench GKP; cover respects formation (a DEF can't be replaced
-      by a MID if that leaves 2 DEF); the |R| > 10 guard; outlook with a blank and a double; ease mapping; trend by
+      by a MID if that leaves 2 DEF); probabilities sum to 1 with 11 starters; outlook with a blank and a double; ease mapping; trend by
       rank; buy urgency only when trending up and bank_after = 0; sell urgency true for a drop
       that changes the selling price and false for one that doesn't
 - [ ] Live on the laptop: `real-fpl transfers --free 1` shows the new columns; bench cover

@@ -28,7 +28,7 @@ How the workflow runs: `docs/operations.md`.
 | 012 | [Hello Gemini: first LLM API call](tasks/012-llm-hello.md) | ingest | done |
 | 012a | [Fetch team transfers (purchase prices)](tasks/012a-entry-transfers.md) | ingest | done |
 | 012b | [Transfer candidates in code](tasks/012b-transfer-candidates.md) | model | done |
-| 012c | [Advice factors in code](tasks/012c-advice-factors.md) | model | todo |
+| 012c | [Advice factors in code](tasks/012c-advice-factors.md) | model | review |
 
 Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
@@ -48,6 +48,12 @@ Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 →
   the best mode-specific candidates that pass budget and club rules; merge ties (same IN, same
   gain); `config/advice.yaml` holds each mode's instructions in Erik's words; Gemini picks or
   rolls, code validates the JSON. 012e "optimise" button in the UI.
+- **Check P(plays) calibration** (found in 012c, 2026-12-14): `two_part_v1_avail`'s P looks too
+  low for regular starters (Erik's squad: Vuskovic featured 15/15 → P 0.84, Calafiori 14/15 → 0.66,
+  no flags; implied ~1.2 starters missing per GW vs ~0.35 actual). Read `train`'s calibration table
+  for P over all players, by P bin and for high-minutes players; if it's off, fix P in the model
+  (features, calibration step). Affects 012c's bench cover (likely ~3× too big) and the two-part
+  predictions themselves (P × S would underrate nailed starters).
 - After 005: replace FPL's FDR in 012c's fixture outlook with our schedule-adjusted strength.
 - News for the advice (press conferences, injuries): find a source that passes the data-source
   rules first; Gemini's own Google Search grounding is the other option. Compare with/without.
