@@ -27,7 +27,8 @@ How the workflow runs: `docs/operations.md`.
 | 010 | [Points if he plays](tasks/010-points-if-plays.md) | model + ui | in review |
 | 012 | [Hello Gemini: first LLM API call](tasks/012-llm-hello.md) | ingest | done |
 | 012a | [Fetch team transfers (purchase prices)](tasks/012a-entry-transfers.md) | ingest | done |
-| 012b | [Transfer candidates in code](tasks/012b-transfer-candidates.md) | model | review |
+| 012b | [Transfer candidates in code](tasks/012b-transfer-candidates.md) | model | done |
+| 012c | [Advice factors in code](tasks/012c-advice-factors.md) | model | todo |
 
 Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
@@ -42,12 +43,14 @@ Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 →
   and clean sheets only from 60 min, so "plays" isn't one outcome.
 - Make the two-part model the UI default: decided against for now (ties with trees on
   2026-27); revisit later in the season.
-- LLM transfer advice, after 012a. Code does the search, the LLM the judgement:
-  012b legal single transfers (position, budget with exact selling prices, 3 per club), gain =
-  best legal XI over the next 3 GWs with vs without (no captain), plus "roll"; free transfers
-  typed by the user (`--free N`, default 1). Decided 2026-12-13. Pairs of transfers later.
-  012c factors (debrief first) + prompt, the LLM picks or rolls, code validates the JSON;
-  012d "optimise" button in the UI. Also possible later: LLM picks for best-fixture targets (002).
+- LLM transfer advice, after 012c (debrief 2026-12-14). Code computes, the LLM weighs:
+  012d modes (differential / safe / fixtures / balanced): shortlist per mode = top ~8 by gain +
+  the best mode-specific candidates that pass budget and club rules; merge ties (same IN, same
+  gain); `config/advice.yaml` holds each mode's instructions in Erik's words; Gemini picks or
+  rolls, code validates the JSON. 012e "optimise" button in the UI.
+- After 005: replace FPL's FDR in 012c's fixture outlook with our schedule-adjusted strength.
+- News for the advice (press conferences, injuries): find a source that passes the data-source
+  rules first; Gemini's own Google Search grounding is the other option. Compare with/without.
 - Price-change prediction (data collection is running; needs months of snapshots).
 - Server runs `build-features` + `train` after each fetch (keeps a live track record).
 - Rest days / `dim_date` (blocked: needs a cup and European fixtures source that passes the
