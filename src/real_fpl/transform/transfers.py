@@ -77,9 +77,15 @@ def current_squad(
         key=lambda t: t["time"],
     )
     for t in applied:
-        if t.get("opta_out") in squad:
-            squad.remove(t["opta_out"])
+        if t.get("opta_out") not in squad:
+            # Inconsistent data (e.g. a missed fetch): appending anyway would give 16 players.
+            raise ValueError(
+                f"transfer in GW{t['event']} sells {t.get('opta_out')}, who is not in the squad"
+            )
+        squad.remove(t["opta_out"])
         squad.append(t["opta_in"])
+    if len(squad) != 15:
+        raise ValueError(f"squad has {len(squad)} players after transfers, expected 15")
     return squad, applied
 
 

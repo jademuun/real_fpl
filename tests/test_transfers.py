@@ -24,14 +24,14 @@ def test_purchase_price_latest_in_and_skips_freehit():
 
 
 def test_current_squad_pending_transfer_and_freehit():
-    picks = ["a", "b", "c"]
+    picks = ["a", "b", "c"] + [f"x{n}" for n in range(12)]
     trs = [tr(4, "t1", "d", 60, "a", 50), tr(5, "t2", "e", 70, "b", 50)]
     squad, applied = t.current_squad(picks, 3, trs, {5})  # GW5 transfer undone by free hit
-    assert squad == ["b", "c", "d"] and len(applied) == 1
+    assert "d" in squad and "a" not in squad and "b" in squad and len(applied) == 1
     assert t.bank_now(10, applied) == 10 + 50 - 60
     # transfers at or before the picks' gameweek are already in the picks
     squad, _ = t.current_squad(picks, 4, trs, set())
-    assert squad == ["a", "c", "e"]
+    assert "e" in squad and "b" not in squad and "d" not in squad
 
 
 def test_best_xi_formation_limits():
@@ -79,3 +79,11 @@ def test_candidates_budget_club_bench_and_hit():
 
 def test_roll():
     assert t.roll(1)["free_next_week"] == 2 and t.roll(5)["free_next_week"] == 5
+
+
+def test_current_squad_rejects_inconsistent_transfer():
+    import pytest
+
+    picks = [f"x{n}" for n in range(15)]
+    with pytest.raises(ValueError, match="GW4.*ghost"):
+        t.current_squad(picks, 3, [tr(4, "t1", "d", 60, "ghost", 50)], set())

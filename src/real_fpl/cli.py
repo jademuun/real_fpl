@@ -206,7 +206,7 @@ def transfers_cmd(
 
     try:
         r = tr.load_and_search(free)
-    except tr.NoData as exc:
+    except (tr.NoData, ValueError) as exc:
         console.print(str(exc), style="red", markup=False)
         raise typer.Exit(1)
 
