@@ -134,9 +134,6 @@ def best_xi(players: list[tuple[str, float]]) -> tuple[float, list[int]]:
 
 # --- P(plays) and bench cover -------------------------------------------------
 
-RISK_P = 0.98        # starters with P below this are "risky"; the rest count as certain
-MAX_RISKY = 10       # at most 2**10 scenarios; keep the 10 lowest-P starters
-
 
 def p_plays(pred_points: float | None, if_plays: float | None) -> float:
     """P(plays) = pred_points / pred_points_if_plays, clipped to [0, 1].
@@ -209,10 +206,11 @@ def bench_cover(xi: list[tuple[str, float, float]],
     """Expected extra points from the bench in one gameweek, by scenarios.
 
     xi / bench are (position, pred_points, P); the bench is sorted best first.
-    R = starters with P < RISK_P (the MAX_RISKY lowest-P ones if there are more; the
-    rest count as certain). For every subset A of R ("these starters play 0 minutes"):
+    All 11 starters are enumerated (2^11 = 2048 scenarios, exact under independence): the
+    model gives even certain starters P of about 0.95, so no starter is treated as certain.
+    For every subset A of the starters ("these starters play 0 minutes"):
 
-      prob(A) = prod_{s in A} (1 - P_s) x prod_{s in R minus A} P_s        (independence)
+      prob(A) = prod_{s in A} (1 - P_s) x prod_{s not in A} P_s        (independence)
       gain_A  = sum of pred_points of the bench players who come in (see _fills)
       cover   = sum_A prob(A) x gain_A
 
@@ -221,19 +219,15 @@ def bench_cover(xi: list[tuple[str, float, float]],
     contains his own P; if he does not play either FPL moves on to the next bench
     player, which we ignore (small).
     """
-    risky_all = sorted((i for i, (_, _, p) in enumerate(xi) if p < RISK_P),
-                       key=lambda i: xi[i][2])
-    truncated = len(risky_all) > MAX_RISKY
-    risky = tuple(sorted(risky_all[:MAX_RISKY]))
+    risky = tuple(range(len(xi)))
     fills = _fills(tuple(x[0] for x in xi), tuple(b[0] for b in bench), risky)
-    # prob(mask) for all masks at once: each risky starter doubles the vector (bit k = misses).
+    # prob(mask) for all masks at once: each starter doubles the vector (bit k = misses).
     probs = np.ones(1)
     for i in risky:
         probs = np.concatenate([probs * xi[i][2], probs * (1 - xi[i][2])])
     cover = float(probs @ fills @ np.array([b[1] for b in bench]))
     total_prob = float(probs.sum())
-    return {"cover": cover, "n_risky": len(risky), "truncated": truncated,
-            "scenarios": fills.shape[0], "prob_sum": total_prob}
+    return {"cover": cover, "scenarios": fills.shape[0], "prob_sum": total_prob}
 
 
 def gw_value(players: list[tuple[str, float, float]],
@@ -408,12 +402,12 @@ def trend(net: int | None, low: float, high: float) -> str:
     return "flat"
 
 
-def buy_urgency(trend_in: str, bank_after: int) -> bool:
+def buy_rise_blocks(trend_in: str, bank_after: int) -> bool:
     """True if IN is trending up and bank_after < 1 (tenths): one 0.1m rise makes the move unaffordable."""
     return trend_in == "up" and bank_after < 1
 
 
-def sell_urgency(trend_out: str, paid: int, now: int) -> bool:
+def sell_drop_costs(trend_out: str, paid: int, now: int) -> bool:
     """True if trending down and selling_price(paid, now - 1) < selling_price(paid, now).
 
     Because of the half-rise rule a drop sometimes costs nothing (e.g. paid 50, now 51).

@@ -111,10 +111,10 @@ def xi11(p_def=1.0, p_gk=1.0, n_def=4):
     return xi
 
 
-def test_cover_zero_when_all_certain():
+def test_cover_zero_when_every_starter_has_p_one():
     bench = [("GKP", 2.0, 1.0), ("DEF", 3.0, 1.0), ("MID", 4.0, 1.0), ("FWD", 5.0, 1.0)]
-    r = t.bench_cover(xi11(p_def=0.99), bench)
-    assert r["cover"] == 0 and r["n_risky"] == 0 and r["scenarios"] == 1
+    r = t.bench_cover(xi11(), bench)   # every starter P = 1: nobody ever misses
+    assert r["cover"] == 0 and r["scenarios"] == 2048
 
 
 def test_one_risky_starter_gets_half_the_best_legal_bench_player():
@@ -138,7 +138,7 @@ def test_two_risky_def_one_bench_def_used_once():
     assert abs(r["cover"] - 0.75 * 3.0) < 1e-9
     first_order = 2 * 0.5 * 3.0
     assert r["cover"] < first_order
-    assert abs(r["prob_sum"] - 1.0) < 1e-9 and r["scenarios"] == 4
+    assert abs(r["prob_sum"] - 1.0) < 1e-9 and r["scenarios"] == 2048
 
 
 def test_gkp_covered_only_by_bench_gkp():
@@ -161,12 +161,11 @@ def test_cover_respects_formation():
     assert abs(t.bench_cover(xi, bench)["cover"] - 0.5 * 2.0) < 1e-9
 
 
-def test_more_than_ten_risky_is_truncated():
+def test_eleven_uncertain_starters_probabilities_sum_to_one():
     xi = [("GKP", 3.0, 0.9)] + [("DEF", 4.0, 0.9)] * 4 + [("MID", 5.0, 0.9)] * 4 + [("FWD", 6.0, 0.9)] * 2
     bench = [("GKP", 1.0, 1.0), ("DEF", 2.0, 1.0), ("MID", 2.0, 1.0), ("FWD", 2.0, 1.0)]
     r = t.bench_cover(xi, bench)
-    assert r["truncated"] and r["n_risky"] == 10 and r["scenarios"] == 1024
-    assert abs(r["prob_sum"] - 1.0) < 1e-9
+    assert r["scenarios"] == 2048 and abs(r["prob_sum"] - 1.0) < 1e-9 and r["cover"] > 0
 
 
 def test_gw_value_adds_cover_and_candidates_use_it():
@@ -177,7 +176,7 @@ def test_gw_value_adds_cover_and_candidates_use_it():
     with_cover = t.squad_value(squad, pos, pts, p_play)
     without = t.squad_value(squad, pos, pts)
     assert all(a > b for a, b in zip(with_cover, without))
-    assert t.squad_detail(squad, pos, pts, p_play)[0]["cover_info"]["truncated"]
+    assert t.squad_detail(squad, pos, pts, p_play)[0]["cover_info"]["scenarios"] == 2048
 
 
 def test_outlook_blank_double_and_ease():
@@ -196,7 +195,7 @@ def test_outlook_blank_double_and_ease():
     assert o.get(9, 0.0) == 0.0                                    # blank adds 0
 
 
-def test_trend_by_rank_and_urgency():
+def test_trend_by_rank_and_price_flags():
     nets = list(range(-50, 50))            # 100 players, 5 % tails
     low, high = t.trend_cutoffs(nets)
     assert t.trend(49, low, high) == "up" and t.trend(45, low, high) == "up"
@@ -205,10 +204,10 @@ def test_trend_by_rank_and_urgency():
     zeros = [0] * 100                      # all tied at 0: no trend
     lo, hi = t.trend_cutoffs(zeros)
     assert t.trend(0, lo, hi) == "flat"
-    # buy urgency: only trending up with nothing left in the bank
-    assert t.buy_urgency("up", 0) and not t.buy_urgency("up", 1) and not t.buy_urgency("flat", 0)
-    # sell urgency: paid 50, now 51 -> selling 50 either way (drop costs nothing)
-    assert not t.sell_urgency("down", 50, 51)
+    # buy: rise blocks the move: only trending up with nothing left in the bank
+    assert t.buy_rise_blocks("up", 0) and not t.buy_rise_blocks("up", 1) and not t.buy_rise_blocks("flat", 0)
+    # sell: drop costs 0.1: paid 50, now 51 -> selling 50 either way (drop costs nothing)
+    assert not t.sell_drop_costs("down", 50, 51)
     # paid 50, now 53 -> selling 51; now 52 -> 51? 50+1 = 51 -> same; now 54 -> 52, at 53 -> 51: drop costs
-    assert t.sell_urgency("down", 50, 54) and not t.sell_urgency("down", 50, 53)
-    assert t.sell_urgency("down", 50, 49) and not t.sell_urgency("flat", 50, 49)
+    assert t.sell_drop_costs("down", 50, 54) and not t.sell_drop_costs("down", 50, 53)
+    assert t.sell_drop_costs("down", 50, 49) and not t.sell_drop_costs("flat", 50, 49)

@@ -157,7 +157,7 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
             "now": price[p], "paid": paid[p], "sell": sell[p],
             "points": points.get(p, [0.0] * 3), "has_prediction": p in points,
             "xi_weeks": xi_weeks[p], "factors": f,
-            "sell_urgency": t.sell_urgency(f["trend"], paid[p], price[p]),
+            "sell_drop_costs": t.sell_drop_costs(f["trend"], paid[p], price[p]),
         })
     rows.sort(key=lambda r: (t.POSITIONS.index(r["position"]), -sum(r["points"])))
 
@@ -166,8 +166,8 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
                 "position": info[c]["position"]}
     for c in cands:
         o, i = c["out"], c["in"]
-        c["buy_urgency"] = t.buy_urgency(factors[i]["trend"], c["bank_after"])
-        c["sell_urgency"] = t.sell_urgency(
+        c["buy_rise_blocks"] = t.buy_rise_blocks(factors[i]["trend"], c["bank_after"])
+        c["sell_drop_costs"] = t.sell_drop_costs(
             factors[o]["trend"], paid[o], price[o])
         c["out_factors"], c["in_factors"] = factors[o], factors[i]
         c["out"], c["in"] = label(o), label(i)

@@ -230,15 +230,13 @@ def transfers_cmd(
             f"{p['position']} {p['name']} ({p['club'] or '?'}) now {m(p['now'])} paid {m(p['paid'])} "
             f"sell {m(p['sell'])} | {pts(p['points'])} | XI {p['xi_weeks']}/3 | "
             f"P {'/'.join(f'{x:.2f}' for x in f['p'])} | outlook {f['outlook']:.2f} | "
-            f"{f['trend']} | own {_fmt(f['owned'], '{:.1f}')}%" + ("  SELL NOW" if p["sell_urgency"] else ""),
+            f"{f['trend']} | own {_fmt(f['owned'], '{:.1f}')}%" + ("  drop costs 0.1" if p["sell_drop_costs"] else ""),
             markup=False, soft_wrap=True)
     console.print(f"bank {m(r['bank'])}  ({r['bank']} tenths)", markup=False)
     console.print(f"V(current) = {r['value']:.2f} (best XI + bench cover)  per GW: {pts(r['value_per_gw'])}",
                   markup=False)
     for g, (cv, ci) in enumerate(zip(r["cover_per_gw"], r["cover_info"])):
-        extra = ", only the 10 lowest-P starters counted as risky" if ci["truncated"] else ""
-        console.print(f"  GW+{g}: bench cover {cv:.2f}, risky starters |R| = {ci['n_risky']} "
-                      f"({ci['scenarios']} scenarios){extra}", markup=False)
+        console.print(f"  GW+{g}: bench cover {cv:.2f} ({ci['scenarios']} scenarios)", markup=False)
     if r["no_prediction"]:
         console.print(f"{r['no_prediction']} squad player(s) have no prediction (counted as 0)", markup=False)
     console.print(f"{len(r['no_p_plays'])} squad player(s) have no two_part_v1_avail row (P = 1)"
@@ -251,7 +249,7 @@ def transfers_cmd(
     for c in r["candidates"][:top]:
         o, i = c["out"], c["in"]
         fi, fo = c["in_factors"], c["out_factors"]
-        flags = ("  BUY BEFORE RISE" if c["buy_urgency"] else "") + ("  SELL NOW" if c["sell_urgency"] else "")
+        flags = ("  rise blocks move" if c["buy_rise_blocks"] else "") + ("  drop costs 0.1" if c["sell_drop_costs"] else "")
         line = (
             f"{o['name']} ({o['club']}) sell {m(c['sell_out'])} -> {i['name']} ({i['club']}) "
             f"{m(c['price_in'])}  bank after {m(c['bank_after'])}  "
