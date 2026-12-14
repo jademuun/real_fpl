@@ -196,6 +196,53 @@ def ask_llm(
     )
 
 
+@app.command("transfers")
+def transfers_cmd(
+    free: int = typer.Option(1, "--free", min=0, max=5, help="Free transfers you have this week (0-5)."),
+    top: int = typer.Option(20, "--top", min=1, help="How many candidates to print."),
+) -> None:
+    """List the best single transfers for the tracked team, plus the roll row (read-only)."""
+    from . import transfers as tr
+
+    try:
+        r = tr.load_and_search(free)
+    except tr.NoData as exc:
+        console.print(str(exc), style="red", markup=False)
+        raise typer.Exit(1)
+
+    m = lambda x: f"{x / 10:.1f}"  # tenths -> millions, display only
+    pts = lambda v: " ".join(f"{x:5.2f}" for x in v)
+    console.print(
+        f"model {r['model_version']}, decision GW {r['decision_gw']} "
+        f"(squad from GW {r['pick_gw']} + {r['applied_transfers']} newer transfer(s)), free transfers {free}",
+        markup=False)
+    sq = Table(title="Current squad (points for the next 3 GWs)")
+    for col in ("Pos", "Player", "Club", "Now", "Paid", "Sell", "GW+0", "GW+1", "GW+2", "In XI (of 3)"):
+        sq.add_column(col)
+    for p in r["squad"]:
+        sq.add_row(p["position"], p["name"], p["club"] or "?", m(p["now"]), m(p["paid"]), m(p["sell"]),
+                   *(f"{x:.2f}" for x in p["points"]), str(p["xi_weeks"]))
+    console.print(sq)
+    console.print(f"bank {m(r['bank'])}  ({r['bank']} tenths)", markup=False)
+    console.print(f"V(current) = {r['value']:.2f}  per GW: {pts(r['value_per_gw'])}", markup=False)
+    if r["no_prediction"]:
+        console.print(f"{r['no_prediction']} squad player(s) have no prediction (counted as 0)", markup=False)
+
+    # Plain lines, not a rich Table: ten columns of names wrap badly in a narrow terminal.
+    console.print(f"Top {top} of {len(r['candidates'])} candidates by net (gain per GW+0/+1/+2)", markup=False)
+    for c in r["candidates"][:top]:
+        o, i = c["out"], c["in"]
+        console.print(
+            f"{o['name']} ({o['club']}) sell {m(c['sell_out'])} -> {i['name']} ({i['club']}) "
+            f"{m(c['price_in'])}  bank after {m(c['bank_after'])}  "
+            f"gain {c['gain_gw'][0]:+.2f} {c['gain_gw'][1]:+.2f} {c['gain_gw'][2]:+.2f} = {c['gain']:+.2f}  "
+            f"hit {c['hit']}  net {c['net']:+.2f}",
+            markup=False, soft_wrap=True)
+    ro = r["roll"]
+    console.print(
+        f"ROLL: gain 0, hit 0, net 0, free transfers next week: {ro['free_next_week']}", markup=False)
+
+
 @app.command("export")
 def export_cmd(
     table: str = typer.Option("player_gw_enriched", "--table"),
