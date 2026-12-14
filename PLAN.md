@@ -30,12 +30,12 @@ How the workflow runs: `docs/operations.md`.
 | 012b | [Transfer candidates in code](tasks/012b-transfer-candidates.md) | model | done |
 | 012c | [Advice factors in code](tasks/012c-advice-factors.md) | model | done |
 | 003a | [Diagnose P(plays) calibration](tasks/003a-p-plays-calibration.md) | model | todo |
-| 014 | [Fetch fixtures with every snapshot](tasks/014-fixtures-every-snapshot.md) | ingest | todo |
 
 Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.
 010 touches `model/train.py` and `web/queries.py`: not in parallel with 004 or 002.
-003a (model/) and 014 (cli.py, README) don't overlap: they can run in parallel.
+003a (`model/evaluate.py`, `model/train.py`) and 006 (ingest, `model/predictions.py`) don't overlap:
+they can run in parallel (decided 2026-12-14; 006 also brings fixtures into every `--snapshot`).
 
 ## Later (no spec yet)
 - Risers DEF/GKP: "expected defensive points" per club match instead of clean sheets only
