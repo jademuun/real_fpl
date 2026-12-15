@@ -49,8 +49,6 @@ Serial chains (shared files, never in parallel): 003b → 004 → 005 → 007 �
   gain); `config/advice.yaml` holds each mode's instructions in Erik's words; Gemini picks or
   rolls, code validates the JSON. 012e "optimise" button in the UI.
 - After 003b, if it ships: re-check 012c's bench cover. Before 012d.
-- Age as a feature for P: needs birth dates of players who have left the league (missing ones
-  leak who left; see 003b).
 - After 005: replace FPL's FDR in 012c's fixture outlook with our schedule-adjusted strength.
 - News for the advice (press conferences, injuries): find a source that passes the data-source
   rules first; Gemini's own Google Search grounding is the other option. Compare with/without.

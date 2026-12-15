@@ -5,7 +5,8 @@ Status: todo   ·   Area: ingest   ·   Model tier: sonnet (planned with the mai
 ## Goal
 Know when our clubs play outside the Premier League and **who played, for how many minutes**, for
 this season and the two we train on. It's the input for rest and rotation in 003b. No match
-statistics (goals, xG, cards) are stored, and no model changes here.
+statistics (goals, xG, cards) are stored, and no model changes here. It also fills in the missing
+**birth dates**, so that 003b can use age.
 
 ## Context
 **Source:** the Premier League's own API (`footballapi.pulselive.com`), already approved in
@@ -29,6 +30,13 @@ login, undocumented. Checked live 2026-12-15 (37 requests):
 - `status`: `C` finished, `U` upcoming, `L` live. Ids arrive as floats (`737.0`).
 - **Known gap:** European qualifying rounds (August) aren't in the lists. Say so in the docs.
 
+- **Birth dates:** `players.birth_date` comes from FPL, so it's missing for everyone who left the
+  league before this season. `/players?compSeasons={s}&altIds=true&type=player&id=-1&page={p}&pageSize=100`
+  (Premier League season ids: `pl_official.comp_seasons`) has them. Checked for 2024-25 and 2025-26:
+  players who played but lack a birth date go from 238 to 15 and from 136 to 4 (appearances: 285 of
+  11,566 and 65 of 11,492 still without). All 489 dates known on both sides agree. `pageSize=1000`
+  times out (504); the list ends at the first empty page, before `numPages` says it does.
+
 **Why both playing and not playing matter:** 90 minutes on Wednesday can mean tired, or still first
 choice; being left out can mean saved for Saturday, injured, or out of favour. This task stores the
 facts and takes no side.
@@ -46,6 +54,10 @@ facts and takes no side.
   doesn't exist in FPL's data. Opponents' players are not stored.
 - Players missing from `players` are stored here anyway, but never added to `players`.
 
+- **`players.birth_date`**: filled **only where it is NULL**, for players already in `players`, as
+  "YYYY-MM-DD" from `birth.date.millis` (UTC; can be negative for a birth before 1970). FPL's value
+  is never overwritten. Sources: the player list above, then the line-ups (they carry `birth` too).
+
 **Minutes rule** (tested on 28 line-ups: each side sums to exactly 11 × 90, or 11 × 120 with extra
 time). Starters run from 0, substitutes from their `ON` event, until their `OFF` event or full time
 (90, or 120 if `extraTime`). An event's minute is `clock.secs // 60`, capped at the end of its
@@ -60,7 +72,9 @@ and log it, to be checked against real data on the server.
 - `real-fpl fetch-cups` (SERVER ONLY): the current season. 5 list requests, then one detail request
   for each finished match of our clubs that has no line-up stored yet.
   `--season 2024-25` (repeatable) for past seasons: the one-off backfill, about 8 minutes for all
-  three at the configured 1 request/s. Resumable, because stored matches are skipped.
+  three at the configured 1 request/s. Resumable, because stored matches are skipped. With
+  `--season` it also reads that season's player list (about 12 requests) for birth dates; the
+  daily run doesn't need to, since FPL serves them for current players.
 - `fetch-fpl --all` runs it last for the current season, so no new timer is needed. A failure warns,
   rolls back, and can't affect the FPL data already stored (the pattern around `ingest_fixtures`).
 - A finished match whose line-up is missing or isn't 11 per club is skipped with a warning and tried
@@ -87,10 +101,12 @@ and log it, to be checked against real data on the server.
 - [ ] Re-running stores nothing twice and doesn't request a stored match again (count the requests)
 - [ ] Tests for: empty or short list, missing line-up, one failing match, a vanished upcoming match,
       and a `fetch-cups` failure inside `--all` leaving the FPL data stored and exit code 0
+- [ ] Birth dates: fills a NULL, never overwrites a value, never adds a player
 - [ ] **Nothing is fetched on the laptop**
 - [ ] After merge, on the server (planner and Erik): backfill all three seasons, then check that
       every stored side sums to 990 or 1,320 (or has a logged sending-off), has 11 starters, and
-      that match counts per competition and season agree with the API
+      that match counts per competition and season agree with the API. Report how many
+      players with minutes still lack a birth date, per season
 
 ## Out of scope
 - Features, the model, the UI (003b comes next). One warning for it: past data knows which cup
