@@ -1,6 +1,6 @@
 # 008: Forwards can earn defensive-contribution points
 
-Status: todo   ·   Area: model   ·   Model tier: haiku
+Status: review   ·   Area: model   ·   Model tier: haiku
 
 ## Goal
 `dc_hit_rate` (share of a player's appearances that earned the 2 defensive-contribution points)

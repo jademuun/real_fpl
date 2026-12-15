@@ -111,6 +111,10 @@ CREATE TABLE IF NOT EXISTS player_gw (
     tackles         INTEGER,
     recoveries      INTEGER,
     clearances_blocks_interceptions INTEGER,
+    -- A count of actions, not points, and what it counts depends on position: DEF =
+    -- clearances + blocks + interceptions + tackles, 2 points at 10; MID and FWD = the
+    -- same + recoveries, 2 points at 12; GKP can't earn them. Began in 2025-26, so it is
+    -- NULL (not measured) in 2024-25. Thresholds in code: model_rows.DC_THRESHOLD.
     defensive_contribution INTEGER,
     influence       DOUBLE PRECISION,
     creativity      DOUBLE PRECISION,

@@ -57,10 +57,12 @@ FEATURES: tuple[str, ...] = (
     "opp_xg_for_l6", "opp_xg_against_l6",
 )
 
-# Defensive-contribution thresholds for the 2-point bonus (per Jade, 26 Nov):
-# DEF need 10 (clearances, blocks, interceptions, tackles), MID need 12 (the same
-# plus recoveries). FWD and GKP can't score it, so their rate is NULL, not 0.
-DC_THRESHOLD = {"DEF": 10, "MID": 12}
+# Defensive-contribution thresholds for the 2-point bonus: DEF need 10 (clearances,
+# blocks, interceptions, tackles), MID and FWD need 12 (the same plus recoveries).
+# GKP can't score it, so their rate is NULL, not 0. FWD was missing here until task
+# 008: subtracting every other scoring item from total_points leaves exactly 2 for
+# each forward appearance with 12 or more (10 of them by 2026-27 GW15), else 0.
+DC_THRESHOLD = {"DEF": 10, "MID": 12, "FWD": 12}
 
 STEPS: tuple[str, ...] = (
     # Each player's listed matches in kickoff order, with running totals. The
@@ -74,13 +76,16 @@ STEPS: tuple[str, ...] = (
                g.expected_goals, g.expected_assists, g.expected_goal_involvements,
                g.value,
                -- 1/0 when he played and his position can earn DC points and the
-               -- stat was measured; NULL otherwise (FWD, GKP, 2024-25, no minutes)
+               -- stat was measured; NULL otherwise (GKP, 2024-25, no minutes)
                CASE WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
                          AND sp.position = 'DEF'
                     THEN (g.defensive_contribution >= {DC_THRESHOLD['DEF']})::int
                     WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
                          AND sp.position = 'MID'
                     THEN (g.defensive_contribution >= {DC_THRESHOLD['MID']})::int
+                    WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
+                         AND sp.position = 'FWD'
+                    THEN (g.defensive_contribution >= {DC_THRESHOLD['FWD']})::int
                END AS dc_hit
         FROM player_gw g
         JOIN fixtures f USING (season, fpl_fixture_id)
