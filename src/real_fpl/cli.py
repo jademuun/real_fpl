@@ -57,6 +57,9 @@ def fetch_fpl(
                           f"{r['picks_fetched_for'] or 'nothing new'}, {r['auto_subs']} auto subs, "
                           f"{r['transfers']} transfers")
         except Exception as exc:  # noqa: BLE001
+            # After a database error the transaction is dead until a rollback; without this
+            # the --all steps below would all fail with "current transaction is aborted".
+            conn.rollback()
             console.print(f"[yellow]entry fetch failed:[/yellow] {exc}")
 
     if all_:

@@ -113,6 +113,9 @@ def ingest_player_histories(
         except Exception as exc:  # noqa: BLE001 - one bad player must not end the run
             log.warning("element-summary failed for %s (%s): %s", name, element_id, exc)
             failures.append((element_id, str(exc)))
+            # The fetch records itself in raw_fetches on this connection; if that was the
+            # failure, the transaction is dead and the next player would fail too.
+            conn.rollback()
             continue
 
         total_gw += upsert(

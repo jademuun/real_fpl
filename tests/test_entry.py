@@ -205,3 +205,38 @@ def test_reparse_uses_the_newest_archived_response(conn, tmp_path, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM entry_transfers").fetchone()[0] == 3
     assert conn.execute("SELECT COUNT(*) FROM entry_picks").fetchone()[0] == 3
     assert [tuple(r) for r in conn.execute("SELECT element_in FROM entry_auto_subs")] == [(99,)]
+
+
+def test_a_database_error_in_the_entry_fetch_does_not_stop_the_steps_after_it(dsn, monkeypatch):
+    """After a database error the transaction is dead until a rollback, so the CLI must roll
+    back where it swallows the error, or --all's fixtures and histories fail too."""
+    from typer.testing import CliRunner
+
+    from real_fpl import cli
+
+    c = db.connect(dsn)
+    db.init_db(c)
+    monkeypatch.setattr(cli.db, "connect", lambda *a, **k: c)
+    monkeypatch.setenv("REAL_FPL_ENTRY_ID", "1")
+    ran = []
+
+    def bad_entry(conn, eid):
+        conn.execute("SELECT * FROM no_such_table")   # poisons the transaction
+
+    def later(name):
+        def step(conn, *a, **k):
+            conn.execute("SELECT 1")                  # raises if the transaction is still dead
+            ran.append(name)
+            return {"players_fetched": 0, "player_gw_rows": 0, "player_season_rows": 0,
+                    "failures": []} if name == "histories" else 1
+        return step
+
+    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: {})
+    monkeypatch.setattr(fpl_source, "ingest_snapshot", lambda conn, b: {
+        "gameweek": 1, "snapshot_ts": "t", "players": 0, "snapshots": 0})
+    monkeypatch.setattr(fpl_source, "ingest_entry", bad_entry)
+    monkeypatch.setattr(fpl_source, "ingest_fixtures", later("fixtures"))
+    monkeypatch.setattr(fpl_source, "ingest_player_histories", later("histories"))
+    result = CliRunner().invoke(cli.app, ["fetch-fpl", "--all"])
+    assert result.exit_code == 0, result.output
+    assert ran == ["fixtures", "histories"]

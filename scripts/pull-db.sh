@@ -22,7 +22,8 @@
 #   REAL_FPL_PULL_OWNER  user who owns it   (default fpl)
 #   REAL_FPL_SSH         ssh command        (default ssh)
 #   REAL_FPL_PG_CONTAINER local container   (default postgres)
-#   REAL_FPL_REMOTE_DB   database dumped on the server (default fpl)
+#   REAL_FPL_REMOTE_PGDB database dumped on the server (default fpl). Not the old
+#                        REAL_FPL_REMOTE_DB (a path), which is ignored.
 set -euo pipefail
 
 : "${REAL_FPL_REMOTE:?set it to the ssh host of the server, e.g. in ~/.zshrc}"
@@ -30,7 +31,7 @@ target="${REAL_FPL_PULL_DB:-fpl}"
 owner="${REAL_FPL_PULL_OWNER:-fpl}"
 ssh_cmd="${REAL_FPL_SSH:-ssh}"
 container="${REAL_FPL_PG_CONTAINER:-postgres}"
-remote_db="${REAL_FPL_REMOTE_DB:-fpl}"
+remote_db="${REAL_FPL_REMOTE_PGDB:-fpl}"
 new="${target}_new"
 
 # Resolve the repo from the script's own location, so it works from any directory.
@@ -62,12 +63,27 @@ if ! docker exec -i "$container" pg_restore -U postgres --exit-on-error --no-own
 fi
 
 echo "==> 3/3 swapping it in"
-# The restored copy is only now allowed to replace the old one. WITH (FORCE) disconnects
-# anyone still connected (a running UI page, for example). A UI request that lands between the
-# DROP and the RENAME can't connect and shows its "data refreshing" page.
-admin_psql -c "DROP DATABASE IF EXISTS $target WITH (FORCE)" \
-           -c "ALTER DATABASE $new RENAME TO $target" \
-           -c "REVOKE CONNECT ON DATABASE $target FROM PUBLIC"   # a dump doesn't carry this
+old="${target}_old"
+# Never leave a moment with no database: rename old -> target_old and new -> target in ONE
+# transaction (ALTER DATABASE ... RENAME is allowed inside one; DROP DATABASE is not), and only
+# then drop the old copy. A target_old left by an interrupted run is dropped only when the
+# target exists, otherwise it may be the only copy. The first pull has no target to rename.
+exists() { [[ "$(admin_psql -Atc "SELECT 1 FROM pg_database WHERE datname = '$1'")" == 1 ]]; }
+have_target=0; exists "$target" && have_target=1
+if (( have_target )); then
+    admin_psql -c "DROP DATABASE IF EXISTS $old WITH (FORCE)"
+    # Disconnect everyone (a running UI page, say): a database can't be renamed while in use.
+    admin_psql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$target', '$new') AND pid <> pg_backend_pid()" >/dev/null
+fi
+swap_sql="BEGIN;"
+(( have_target )) && swap_sql+=" ALTER DATABASE $target RENAME TO $old;"
+swap_sql+=" ALTER DATABASE $new RENAME TO $target; REVOKE CONNECT ON DATABASE $target FROM PUBLIC; COMMIT;"
+if ! echo "$swap_sql" | admin_psql >/dev/null; then
+    echo "swap failed (someone reconnected?); the old database is still in place as '$target'" >&2
+    admin_psql -c "DROP DATABASE IF EXISTS $new WITH (FORCE)" >/dev/null 2>&1 || true
+    exit 1
+fi
+(( have_target )) && admin_psql -c "DROP DATABASE IF EXISTS $old WITH (FORCE)"
 
 # Derived tables (target_rows, model_rows, predictions) are not on the server, so they are
 # gone here; scripts/refresh-predict.sh rebuilds them.
