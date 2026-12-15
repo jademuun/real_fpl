@@ -7,32 +7,27 @@ How the workflow runs: `docs/operations.md`.
 ## Now
 | # | Task | Area | Status |
 |---|---|---|---|
-| 014 | [European and cup matches](tasks/014-cup-matches.md) | ingest | done |
-| 014a | [Keep line-ups that miss one starter](tasks/014a-ten-starters.md) | ingest | review |
-| 003b | [Better P(plays) from who starts (experiment)](tasks/003b-p-start-features.md) | model | paused (2026-12-15; after 014) |
+| 015 | [Load 2022-23 and 2023-24](tasks/015-two-older-seasons.md) | ingest | todo (step 0 on the server first) |
+| 016 | [Does training on them help? (experiment)](tasks/016-train-on-older-seasons.md) | model | todo (after 015's backfill) |
+| 003b | [Better P(plays) from who starts (experiment)](tasks/003b-p-start-features.md) | model | paused (after 016; its spec needs revising first) |
 
-**014 comes before 003b** (decided 2026-12-15): clubs rotate around midweek European and cup
-matches, so rest and rotation features without them would be wrong for the clubs that rotate most.
-Source: the Premier League's own API, checked 2026-12-15: all five competitions, all three
-seasons, with line-ups.
-
-003b changes `features/model_rows.py` and `model/train.py`: not in parallel with 004.
+**Order decided 2026-12-16:** more seasons first, then midweek features, never both in one step:
+otherwise a better score can't be credited to either. 015 also loads the cup matches of both
+seasons, so 003b can use them if 016 says the extra seasons help.
 
 ## Done
-001, 003, 003a, 006, 010, 011, 011a, 012, 012a, 012b, 012c, 013 (all merged; specs in `tasks/`).
+001, 003, 003a, 004, 006, 008, 010, 011, 011a, 012, 012a, 012b, 012c, 013, 014, 014a (all merged; specs in `tasks/`).
 
 ## Next
 | # | Task | Area | Status |
 |---|---|---|---|
-| 004 | [DEF bias + last-season features](tasks/004-def-bias-last-season.md) | model | review |
 | 002 | [Targets for best-fixture clubs](tasks/002-fixture-targets.md) | ui | todo |
 | 005 | [Schedule-adjusted strength](tasks/005-schedule-adjusted-strength.md) | model | todo |
 | 007 | [Set-piece takers](tasks/007-set-piece-takers.md) | model | todo |
-| 008 | [Position-aware defensive contribution](tasks/008-defensive-contribution.md) | model | review |
 | 013a | [Nightly backup on the server](tasks/013a-nightly-backup.md) | ingest | parked (2026-12-15; until Erik asks) |
 | 009 | [Injury news return dates](tasks/009-injury-news-dates.md) | model | todo |
 
-Serial chains (shared files, never in parallel): 003b → 004 → 005 → 007 → 008 all touch
+Serial chains (shared files, never in parallel): 015 → 016 → 003b → 005 → 007 all touch
 `features/model_rows.py` or `model/train.py`.
 
 ## Later (no spec yet)
@@ -44,8 +39,8 @@ Serial chains (shared files, never in parallel): 003b → 004 → 005 → 007 �
   and clean sheets only from 60 min, so "plays" isn't one outcome.
 - Make the two-part model the UI default: decided against for now (ties with trees on
   2026-27); revisit later in the season.
-- 004a [last-season features](tasks/004a-last-season-features.md), incl. a 2023-24 backfill:
-  after 004, before August 2027 (it helps mainly in the first weeks of a season). 008 goes before 004.
+- 004a [last-season features](tasks/004a-last-season-features.md), after 016,
+  before August 2027 (it helps mainly in the first weeks of a season). 015 does its backfill.
 - LLM transfer advice, after 012c (debrief 2026-12-14). Code computes, the LLM weighs:
   012d modes (differential / safe / fixtures / balanced): shortlist per mode = top ~8 by gain +
   the best mode-specific candidates that pass budget and club rules; merge ties (same IN, same

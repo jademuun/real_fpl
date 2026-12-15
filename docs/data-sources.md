@@ -9,7 +9,8 @@ Moved out of CLAUDE.md on 2026-12-09 so it loads only when needed. Decided; do n
 **Also use, for closed seasons only:** the vaastav/Fantasy-Premier-League GitHub mirror
 (`historical:` in `config/sources.yaml`). It is FPL's own data scraped weekly into CSV, so it is
 not a new source of truth, just the only place FPL's per-match history survives once a season
-ends. Approved by Jade 2026-11-27 for the 2024-25 and 2025-26 backfill. Never use it for the
+ends. Approved by Jade 2026-11-27 for the 2024-25 and 2025-26 backfill,
+and by Erik 2026-12-16 for 2022-23 and 2023-24 (task 015). Never use it for the
 current season; the live API is authoritative there. Its `teams.csv` strength and fixture
 difficulty are end-of-season values: never features (leakage).
 

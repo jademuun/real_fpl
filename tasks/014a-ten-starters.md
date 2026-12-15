@@ -1,6 +1,6 @@
 # 014a: Keep line-ups that miss one starter
 
-Status: review   ·   Area: ingest   ·   Model tier: built by the planner (small)
+Status: done   ·   Area: ingest   ·   Model tier: built by the planner (small)
 
 ## Goal
 Don't throw away a whole cup match because the API forgot one player.
