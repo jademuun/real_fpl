@@ -13,7 +13,7 @@ shows the data.
   and closed seasons from a mirror of FPL's own history.
 - Takes a **daily snapshot** of price, ownership and injury state. The API only shows these
   *as of now*, so a day that isn't captured can never be recovered.
-- Stores everything in SQLite and exports to CSV or Parquet for analysis.
+- Stores everything in Postgres and exports to CSV or Parquet for analysis.
 
 It holds three seasons of per-match history (2024-25 onwards, about 64,000 player-match rows)
 and around 670 players in the current season. The web UI's home page shows the live numbers.
@@ -24,7 +24,7 @@ flowchart LR
     S1["FPL API"] --> F["Fetcher<br/>rate-limited, retries"]
     F -- "1 archive" --> R[("Raw archive<br/>gzipped JSON")]
     F -- "2 parse" --> P["Parsers<br/>pure functions"]
-    P --> D[("SQLite")]
+    P --> D[("Postgres")]
     D --- A["players, fixtures, player_gw<br/>upserted on natural keys"]
     D --- B["player_snapshots<br/>append-only, trigger-enforced"]
     D --> E["CSV / Parquet export"]
@@ -46,8 +46,8 @@ The three that matter, and why:
    (checked on 656 of 656 players) and stable between seasons, unlike FPL's own ids.
 2. **Archive raw responses before parsing.** Every API response is gzipped to disk first. A parser
    bug then costs a re-parse, not a re-fetch of data that has since changed.
-3. **`player_snapshots` is append-only**, enforced by SQLite triggers that reject `UPDATE` and
-   `DELETE`. Training on end-of-season prices to predict that season's points leaks the future
+3. **`player_snapshots` is append-only**, enforced by Postgres triggers that reject `UPDATE`,
+   `DELETE` and `TRUNCATE`. Training on end-of-season prices to predict that season's points leaks the future
    into the features, so the history has to be kept as it was seen.
 
 Other conventions: settled facts are upserted on natural keys, so every command is safe to re-run;
@@ -95,13 +95,14 @@ CLI:
   machines pull a read-only copy instead of fetching:
 
   ```bash
-  export REAL_FPL_REMOTE_DB="user@server:repo/real_fpl/data/fpl.db"   # once, e.g. in ~/.bashrc
+  export REAL_FPL_REMOTE="server"   # an ssh host from ~/.ssh/config; once, e.g. in ~/.zshrc
   scripts/pull-db.sh
   ```
 
-  It uses `sqlite3_rsync` (SQLite >= 3.47, needed on both machines), which is safe while a
-  fetch is writing and only transfers changed pages. Plain `scp` of `fpl.db` is not safe: the
-  database uses WAL mode, so recent writes may still be in `fpl.db-wal`.
+  It streams `pg_dump` over ssh (nothing listens on the network), restores it into a fresh
+  database and only swaps it in when the restore succeeded, so a pull that fails halfway leaves
+  the old copy usable. Both machines run the same `compose.yaml`; `scripts/create-db.sh <name>`
+  makes a database and its own user on that instance.
 
 ## Data sources
 
@@ -180,10 +181,10 @@ the many red clubs apart, and crests are the clubs' trademarks.
 ```bash
 uv run real-fpl serve                 # http://localhost:8000
 uv run real-fpl serve --reload        # restart on code changes while developing
-REAL_FPL_DB=/path/to/fpl.db uv run real-fpl serve   # use a database somewhere else
+REAL_FPL_DSN='host=127.0.0.1 dbname=other user=fpl' uv run real-fpl serve   # another database
 ```
 
 It is FastAPI rendering Jinja2 HTML templates, with htmx for in-place filtering and Chart.js for
 the charts (both vendored in `src/real_fpl/web/static/`, so no Node and no CDN). The database is
-opened with SQLite's `mode=ro`, so the site cannot write to it. It listens on 127.0.0.1 only and
+a read-only Postgres session (the server refuses its writes), so the site cannot change it. It listens on 127.0.0.1 only and
 has no login.

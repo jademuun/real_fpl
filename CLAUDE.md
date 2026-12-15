@@ -33,17 +33,20 @@ Always `uv run`: the system Python is PEP 668 externally-managed, so `python`/`p
    between seasons). Teams join on `pulse_id`.
 2. **Raw responses are archived before parsing** (`Fetcher.get_json` → `data/raw/`). Never add a
    code path that parses without archiving.
-3. **`player_snapshots` is append-only** (SQLite triggers enforce it). Use `db.append()` there,
+3. **`player_snapshots` is append-only** (Postgres triggers enforce it, TRUNCATE included). Use `db.append()` there,
    `db.upsert()` elsewhere. If a trigger fires, fix the caller, not the trigger.
 
 ## Data and machines
 
 - The home server runs `master` and is the **only machine that fetches**. Never run `fetch-fpl`
   or `fetch-historical` on the laptop: two fetchers would fork the append-only history.
-- The laptop DB `~/repos/real_fpl/data/fpl.db` is a copy, replaced by `scripts/pull-db.sh`;
-  afterwards rebuild derived tables. Every worktree points at it with `REAL_FPL_DB`. Only a
-  model task may write it (`build-features`, `train`), and only one at a time; UI code opens it
-  **read-only** (`file:...?mode=ro`) and treats "no such table" or a lock as "data refreshing".
+- Both machines run Postgres 17 in Docker (`compose.yaml`, copied to `~/services/postgres`). The
+  laptop's `fpl` database is a copy, replaced by `scripts/pull-db.sh` (a dump over ssh);
+  afterwards rebuild derived tables. Every worktree shares it (`REAL_FPL_DSN`, default
+  `host=127.0.0.1 dbname=fpl user=fpl`; the password lives in `~/.pgpass`, never in code or env).
+  Only a model task may write it (`build-features`, `train`), and only one at a time; UI code uses
+  a **read-only session** (`db.connect(readonly=True)`) and treats a missing table, a lock or no
+  connection as "data refreshing". Tests use a schema per test in the `fpl_test` database.
 - Modelling decisions (target, double/blank gameweeks, model ladder): `docs/modelling.md`.
 - Sources: see `docs/data-sources.md` (decided, don't re-litigate).
 - Table contracts between model and UI: see `docs/contracts.md`. Change that file first.

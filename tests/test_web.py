@@ -127,7 +127,7 @@ def test_unknown_sort_falls_back_to_default(conn):
 
 
 def test_null_values_sort_last_in_both_directions(web_dsn):
-    """SQLite put NULLs first in ascending order, Postgres puts them last: the players page
+    """Engines disagree on where NULLs sort by default, so the players page
     must keep "no value" at the bottom either way (and not depend on the engine's default)."""
     c = db.connect(web_dsn)
     db.upsert(c, "players", [{"opta_code": "p4", "web_name": "Nullman", "first_name": "N",

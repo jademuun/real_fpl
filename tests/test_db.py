@@ -81,7 +81,7 @@ def test_readonly_connection_cannot_write(dsn, conn):
         ro.execute("INSERT INTO players (opta_code) VALUES ('p1')")
 
 
-def test_row_behaves_like_sqlite_row(conn):
+def test_row_supports_index_name_dict_and_tuple(conn):
     r = conn.execute("SELECT 1 AS a, 'x' AS b").fetchone()
     assert r[0] == 1 and r["a"] == 1 and r[1] == "x" and r["b"] == "x"
     assert r.keys() == ["a", "b"]

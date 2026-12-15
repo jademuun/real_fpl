@@ -177,7 +177,7 @@ STEPS: tuple[str, ...] = (
         sp.position,
         -- Every computed column is DOUBLE PRECISION, and the arithmetic is done in doubles
         -- (not numeric): left alone, Postgres turns integer division and AVG into `numeric`,
-        -- which reads back as Decimal and rounds differently from SQLite's double maths.
+        -- which reads back as Decimal and rounds differently from plain double maths.
         p.value::double precision / 10.0                       AS price,
         p.n_listed, p.n_apps,
         p.min_sum::double precision / p.n_listed               AS minutes_pm,

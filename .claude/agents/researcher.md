@@ -10,7 +10,8 @@ anything that writes (no `fetch-fpl`, no `build-features`, no `train`, no git co
 state).
 
 Bash is allowed for read-only inspection only: `git log`, `git diff`, `git grep`, `ls`, and
-`sqlite3 "file:$REAL_FPL_DB?mode=ro" -readonly` queries.
+`docker exec postgres env PGOPTIONS='-c default_transaction_read_only=on' psql -U fpl -d fpl -c "SELECT ..."`
+queries (a read-only session: the server itself refuses writes).
 
 How to answer:
 - Lead with the answer in 1-3 sentences, then the evidence as `path:line` references.

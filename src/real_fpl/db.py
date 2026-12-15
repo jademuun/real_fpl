@@ -309,9 +309,9 @@ ALL_TABLES = FACT_TABLES + ("player_snapshots", "raw_fetches")
 
 
 class Row(tuple):
-    """A result row that reads like sqlite3.Row: r[0], r["name"], keys(), dict(r), tuple(r).
+    """A result row you can index by position or by column name: r[0], r["name"], keys(), dict(r), tuple(r).
 
-    Kept so the ~hundreds of call sites written against sqlite3.Row stay as they are.
+    Kept so the hundreds of call sites written for the old driver's row type stay as they are.
     Iterating yields values (not keys), which is what makes tuple(r) and `a, b = r` work.
     """
 
@@ -348,7 +348,7 @@ def connect(dsn: str | None = None, readonly: bool = False) -> psycopg.Connectio
     """
     conn = psycopg.connect(dsn or DSN, row_factory=_row_factory, autocommit=readonly)
     # Without this, AVG / SUM(bigint) / "/ 10.0" come back as Decimal, which breaks pandas
-    # and the templates. Float is what SQLite gave us.
+    # and the templates. Float is what the old engine gave us.
     conn.adapters.register_loader("numeric", FloatLoader)
     if readonly:
         conn.execute("SET default_transaction_read_only = on")

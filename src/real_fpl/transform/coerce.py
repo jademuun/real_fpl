@@ -33,7 +33,7 @@ _FALSE = {"false", "0", "f", "no"}
 
 
 def to_bool_int(value: Any) -> int | None:
-    """SQLite has no bool; store 0/1.
+    """Flags are stored as INTEGER 0/1, not as booleans.
 
     Strings are parsed, not truth-tested: CSV sources (the historical mirror)
     spell booleans "True"/"False", and bool("False") is True in Python -- plain
