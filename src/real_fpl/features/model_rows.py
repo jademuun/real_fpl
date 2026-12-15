@@ -57,14 +57,64 @@ FEATURES: tuple[str, ...] = (
     "opp_xg_for_l6", "opp_xg_against_l6",
 )
 
+# The inputs of the v2 models (task 004), which predict points WITHOUT defensive-contribution
+# (DC) points. DC points began in 2025-26, so "points per match" means something different
+# before and after: a model trained on 2024-25 would read the higher 2025-26 level as better
+# form. These are FEATURES with the DC part taken out of both points columns, and without
+# dc_hit_rate, which goes into the separate DC formula instead (model/train.py: dc_rate).
+_EX_DC = {"points_pm": "points_ex_dc_pm", "points_l4": "points_ex_dc_l4"}
+FEATURES_EX_DC: tuple[str, ...] = tuple(
+    _EX_DC.get(c, c) for c in FEATURES if c != "dc_hit_rate")
+
+# What the DC formula reads: his own hits and appearances so far, and the hit share of his
+# position. Not model features, but just as bound to the past, so the leakage test covers them.
+DC_INPUTS: tuple[str, ...] = ("dc_hits", "dc_chances", "dc_prior")
+
 # Defensive-contribution thresholds for the 2-point bonus: DEF need 10 (clearances,
 # blocks, interceptions, tackles), MID and FWD need 12 (the same plus recoveries).
 # GKP can't score it, so their rate is NULL, not 0. FWD was missing here until task
 # 008: subtracting every other scoring item from total_points leaves exactly 2 for
 # each forward appearance with 12 or more (10 of them by 2026-27 GW15), else 0.
 DC_THRESHOLD = {"DEF": 10, "MID": 12, "FWD": 12}
+DC_POINTS = 2
 
 STEPS: tuple[str, ...] = (
+    # Defensive contribution per player per match, worked out once for everything below.
+    # dc_hit is 1/0 when he played, his position can earn DC points and the stat was measured;
+    # NULL otherwise (GKP, 2024-25, no minutes). dc_points is what it paid: never NULL, because
+    # "couldn't earn any" and "earned none" both paid 0.
+    f"""
+    CREATE TEMP TABLE player_dc AS
+    WITH h AS (
+        SELECT g.season, g.opta_code, g.fpl_fixture_id, f.gameweek, sp.position,
+               CASE WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL THEN
+                    CASE sp.position
+                        WHEN 'DEF' THEN (g.defensive_contribution >= {DC_THRESHOLD['DEF']})::int
+                        WHEN 'MID' THEN (g.defensive_contribution >= {DC_THRESHOLD['MID']})::int
+                        WHEN 'FWD' THEN (g.defensive_contribution >= {DC_THRESHOLD['FWD']})::int
+                    END
+               END AS dc_hit
+        FROM player_gw g
+        JOIN fixtures f USING (season, fpl_fixture_id)
+        JOIN settled_fixtures sf USING (season, fpl_fixture_id)
+        LEFT JOIN season_players sp ON sp.season = g.season AND sp.opta_code = g.opta_code
+    )
+    SELECT *, {DC_POINTS} * COALESCE(dc_hit, 0) AS dc_points FROM h
+    """,
+    "CREATE INDEX ix_pd ON player_dc (season, opta_code, fpl_fixture_id)",
+    "ANALYZE player_dc",
+
+    # How often each position hits, over all appearances in gameweeks BEFORE the deadline.
+    # The starting guess for a player with few matches of his own. NULL where nothing was
+    # measured (GKP, 2024-25).
+    """
+    CREATE TEMP TABLE dc_position AS
+    SELECT d.season, d.t, p.position, AVG(p.dc_hit::double precision) AS dc_prior
+    FROM decisions d
+    JOIN player_dc p ON p.season = d.season AND p.gameweek < d.t
+    GROUP BY 1, 2, 3
+    """,
+
     # Each player's listed matches in kickoff order, with running totals. The
     # row for match m holds his totals over every match up to and including m,
     # so joining on the as-of match gives "season so far, as of the deadline".
@@ -75,18 +125,7 @@ STEPS: tuple[str, ...] = (
                g.minutes, g.starts, g.total_points, g.bonus, g.bps,
                g.expected_goals, g.expected_assists, g.expected_goal_involvements,
                g.value,
-               -- 1/0 when he played and his position can earn DC points and the
-               -- stat was measured; NULL otherwise (GKP, 2024-25, no minutes)
-               CASE WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
-                         AND sp.position = 'DEF'
-                    THEN (g.defensive_contribution >= {DC_THRESHOLD['DEF']})::int
-                    WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
-                         AND sp.position = 'MID'
-                    THEN (g.defensive_contribution >= {DC_THRESHOLD['MID']})::int
-                    WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
-                         AND sp.position = 'FWD'
-                    THEN (g.defensive_contribution >= {DC_THRESHOLD['FWD']})::int
-               END AS dc_hit
+               d.dc_hit, d.dc_points
         FROM player_gw g
         JOIN fixtures f USING (season, fpl_fixture_id)
         -- Settled matches only. The as-of join below cuts the running totals off at a
@@ -96,7 +135,7 @@ STEPS: tuple[str, ...] = (
         -- totals and drag every rate down with phantom zero-minute matches (n_listed,
         -- minutes_pm, points_pm, ...). Left out, it simply isn't part of the history.
         JOIN settled_fixtures sf USING (season, fpl_fixture_id)
-        LEFT JOIN season_players sp ON sp.season = g.season AND sp.opta_code = g.opta_code
+        JOIN player_dc d USING (season, opta_code, fpl_fixture_id)
     )
     SELECT season, opta_code, fpl_fixture_id, value,
            COUNT(*)                         OVER w  AS n_listed,
@@ -104,6 +143,7 @@ STEPS: tuple[str, ...] = (
            SUM(minutes)                     OVER w  AS min_sum,
            SUM(starts)                      OVER w  AS starts_sum,
            SUM(total_points)                OVER w  AS pts_sum,
+           SUM(total_points - dc_points)    OVER w  AS pts_ex_dc_sum,
            SUM(bonus)                       OVER w  AS bonus_sum,
            SUM(bps)                         OVER w  AS bps_sum,
            SUM(expected_goals)              OVER w  AS xg_sum,
@@ -113,6 +153,7 @@ STEPS: tuple[str, ...] = (
            COUNT(dc_hit)                    OVER w  AS dc_chances,
            AVG(minutes::double precision)     OVER w4 AS minutes_l4,
            AVG(total_points::double precision) OVER w4 AS points_l4,
+           AVG((total_points - dc_points)::double precision) OVER w4 AS points_ex_dc_l4,
            SUM(expected_goal_involvements)  OVER w4 AS xgi_l4_sum,
            SUM(minutes)                     OVER w4 AS min_l4_sum
     FROM m
@@ -183,6 +224,10 @@ STEPS: tuple[str, ...] = (
         r.team, r.opponent, r.was_home, r.kickoff_utc, r.asof_fixture_id,
         -- targets (never features)
         r.points, r.actual_minutes,
+        -- points split in two (points = points_ex_dc + dc_points), NULL together with points.
+        -- No stats row for a settled match (he left the club): 0 points, so 0 of each.
+        CASE WHEN r.points IS NOT NULL THEN COALESCE(td.dc_points, 0) END AS dc_points,
+        r.points - COALESCE(td.dc_points, 0)                   AS points_ex_dc,
         -- FPL's own expected points for this match: the baseline to beat, not a
         -- feature. FPL publishes it before the gameweek, so it is only fair for
         -- the coming gameweek (horizon 0); for later ones it wasn't known yet.
@@ -197,13 +242,16 @@ STEPS: tuple[str, ...] = (
         p.min_sum::double precision / p.n_listed               AS minutes_pm,
         p.starts_sum::double precision / p.n_listed            AS start_rate,
         p.pts_sum::double precision / p.n_listed               AS points_pm,
+        p.pts_ex_dc_sum::double precision / p.n_listed         AS points_ex_dc_pm,
         p.bonus_sum::double precision / p.n_listed             AS bonus_pm,
         p.bps_sum::double precision / p.n_listed               AS bps_pm,
         90.0::double precision * p.xg_sum  / NULLIF(p.min_sum, 0)  AS xg90,
         90.0::double precision * p.xa_sum  / NULLIF(p.min_sum, 0)  AS xa90,
         90.0::double precision * p.xgi_sum / NULLIF(p.min_sum, 0)  AS xgi90,
         p.dc_hits::double precision / NULLIF(p.dc_chances, 0)  AS dc_hit_rate,
-        p.minutes_l4, p.points_l4,
+        -- the pieces of the DC formula (DC_INPUTS); hits is NULL when chances is 0
+        COALESCE(p.dc_hits, 0) AS dc_hits, p.dc_chances, dp.dc_prior,
+        p.minutes_l4, p.points_l4, p.points_ex_dc_l4,
         90.0::double precision * p.xgi_l4_sum / NULLIF(p.min_l4_sum, 0) AS xgi90_l4,
 
         tr.n AS team_n, tr.xg_for_pm::double precision AS team_xg_for_pm,
@@ -233,12 +281,17 @@ STEPS: tuple[str, ...] = (
     LEFT JOIN player_gw g
       ON g.season = r.season AND g.gameweek = r.gameweek
      AND g.opta_code = r.opta_code AND g.fpl_fixture_id = r.fpl_fixture_id
+    -- DC points of the match being predicted: target side
+    LEFT JOIN player_dc td
+      ON td.season = r.season AND td.opta_code = r.opta_code AND td.fpl_fixture_id = r.fpl_fixture_id
+    LEFT JOIN dc_position dp
+      ON dp.season = r.season AND dp.t = r.decision_gw AND dp.position = sp.position
     """,
     # Same key as target_rows: a join that fans out would fail loudly here.
     f"CREATE UNIQUE INDEX ix_{TABLE}_key ON {TABLE} (season, opta_code, decision_gw, fpl_fixture_id)",
 )
 
-TEMP_TABLES = ("player_running", "team_match", "team_running")
+TEMP_TABLES = ("player_dc", "dc_position", "player_running", "team_match", "team_running")
 
 
 def build_all(conn: psycopg.Connection, now: datetime | None = None) -> dict[str, int]:

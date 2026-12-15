@@ -180,6 +180,11 @@ def train_cmd(
     # Plain print: rich would read "trees[poisson, 200]" as markup and drop it.
     print(r.validation[cols].round(3).to_string(index=False))
     print(f"\nchosen: {r.chosen}")
+    print("\nv2 (points without DC points + expected DC points), validation RMSE per setting:")
+    print(r.v2_grid.pivot_table(index=["model", "loss", "max_iter"], columns="k", values="rmse")
+          .round(4).to_string())
+    for version, c in r.chosen_v2.items():
+        print(f"chosen {version}: {c['params']}, k={c['k']}")
     console.print("\n[bold]Test (2026-27 so far), trained on 2024-25 + 2025-26[/bold]")
     print(r.test[cols].round(3).to_string(index=False))
     for split, c in (r.calibration or {}).items():

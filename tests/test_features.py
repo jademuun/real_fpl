@@ -232,7 +232,7 @@ def test_rebuild_is_idempotent(conn):
 # model_rows: features as of the deadline
 # ---------------------------------------------------------------------------
 
-from real_fpl.features.model_rows import FEATURES, build_all  # noqa: E402
+from real_fpl.features.model_rows import DC_INPUTS, FEATURES, FEATURES_EX_DC, build_all  # noqa: E402
 
 SCORES = {11: (1, 0), 12: (2, 2), 21: (0, 1), 22: (3, 0), 31: (1, 1), 41: (2, 0), 42: (1, 1)}
 POSITIONS = {"p_reg": "DEF", "p_new": "MID", "p_move": "FWD", "p_left": "GKP", "p_t4": "MID"}
@@ -310,6 +310,54 @@ def test_dc_hit_rate_uses_the_positions_threshold(built, opta, dc, expected):
     assert rates == {expected}
 
 
+def test_points_split_into_dc_and_the_rest(built):
+    # p_reg (DEF) hits in GW1 and GW4's 41 only; p_t4 (MID) has 11: one short.
+    built.execute("UPDATE player_gw SET defensive_contribution = "
+                  "CASE WHEN opta_code='p_reg' AND fpl_fixture_id IN (11, 41) THEN 10 "
+                  "WHEN opta_code='p_reg' THEN 9 ELSE 11 END")
+    built.commit()
+    build_all(built)
+    assert feature(built, "p_reg", 4, 41, "dc_points") == 2
+    assert feature(built, "p_reg", 4, 41, "points_ex_dc") == 7          # 9 - 2
+    assert feature(built, "p_reg", 4, 42, "dc_points") == 0
+    assert feature(built, "p_t4", 4, 41, "dc_points") == 0
+    # Inputs before GW3: GW1 (2 pts, 2 of them DC) and GW2 (6 pts).
+    assert feature(built, "p_reg", 3, 41, "points_ex_dc_pm") == pytest.approx(3.0)
+    assert feature(built, "p_reg", 3, 41, "points_ex_dc_l4") == pytest.approx(3.0)
+    assert feature(built, "p_reg", 3, 41, "points_pm") == pytest.approx(4.0)  # v1's is untouched
+    assert (feature(built, "p_reg", 3, 41, "dc_hits"), feature(built, "p_reg", 3, 41, "dc_chances")) == (1, 2)
+    bad = built.execute("SELECT COUNT(*) FROM model_rows WHERE (points IS NULL) <> (dc_points IS NULL) "
+                        "OR (points IS NULL) <> (points_ex_dc IS NULL) "
+                        "OR points <> points_ex_dc + dc_points").fetchone()[0]
+    assert bad == 0
+    assert built.execute("SELECT COUNT(*) FROM model_rows WHERE points IS NULL").fetchone()[0] > 0
+
+
+def test_dc_prior_is_the_positions_share_before_the_deadline(built):
+    # MIDs: p_t4 plays GW1, GW2, GW4; give him a hit in GW2 only.
+    built.execute("UPDATE player_gw SET defensive_contribution = "
+                  "CASE WHEN opta_code='p_t4' AND gameweek=2 THEN 12 ELSE 0 END")
+    built.commit()
+    build_all(built)
+    prior = dict(tuple(r) for r in built.execute(
+        "SELECT DISTINCT decision_gw, dc_prior FROM model_rows WHERE position='MID'"))
+    assert prior[2] == 0.0                       # GW1 only
+    assert prior[3] == pytest.approx(0.5)        # GW1 and GW2
+    # GW4 adds p_t4's miss and p_new's 60 minutes; his 0-minute row is no appearance.
+    assert prior[5] == pytest.approx(1 / 4)
+    assert built.execute("SELECT COUNT(dc_prior) FROM model_rows WHERE position='GKP'").fetchone()[0] == 0
+
+
+def test_without_dc_data_nothing_changes(built):
+    # A season like 2024-25: the stat wasn't measured.
+    built.execute("UPDATE player_gw SET defensive_contribution = NULL")
+    built.commit()
+    build_all(built)
+    assert built.execute("SELECT COUNT(*) FROM model_rows WHERE dc_points <> 0 OR points_ex_dc <> points "
+                         "OR points_ex_dc_pm <> points_pm OR points_ex_dc_l4 <> points_l4 "
+                         "OR dc_prior IS NOT NULL OR dc_chances <> 0").fetchone()[0] == 0
+
+
 def test_an_unsettled_match_stays_out_of_every_running_total(built):
     """Design point 4's question: can a later deadline's features include the 0-minute rows
     of an unsettled match? Yes, if it sits BEFORE a settled match in kickoff order. Here
@@ -328,7 +376,8 @@ def test_an_unsettled_match_stays_out_of_every_running_total(built):
 
 
 def _features_before(conn, last_t):
-    cols = ", ".join(FEATURES)
+    # Both models' inputs, plus what the DC formula reads.
+    cols = ", ".join(dict.fromkeys(FEATURES + FEATURES_EX_DC + DC_INPUTS))
     return conn.execute(
         f"SELECT season, opta_code, decision_gw, fpl_fixture_id, {cols} FROM model_rows "
         "WHERE decision_gw <= %s ORDER BY 1, 2, 3, 4", (last_t,)).fetchall()

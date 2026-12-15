@@ -1,6 +1,6 @@
 # 004: Fix DEF under-prediction by predicting DC points separately
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet   ·   After: 008
+Status: review   ·   Area: model   ·   Model tier: sonnet   ·   After: 008
 
 ## Goal
 Defenders are under-predicted on validation (bias about -0.19; other positions within ±0.05).

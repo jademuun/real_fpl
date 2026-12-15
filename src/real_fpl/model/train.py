@@ -23,7 +23,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostin
 
 from ..config import load_config
 from ..db import read_df
-from ..features.model_rows import FEATURES
+from ..features.model_rows import DC_POINTS, FEATURES, FEATURES_EX_DC
 from . import availability
 from .evaluate import SPLIT, calibration, log_loss, p_report, report
 from .predictions import write_predictions
@@ -38,6 +38,15 @@ AVAIL_VERSION = "trees_v1_avail"
 TWO_PART_VERSION = "two_part_v1"
 TWO_PART_AVAIL_VERSION = "two_part_v1_avail"  # P x chance/100 (same rule as trees)
 TWO_PART_CAP_VERSION = "two_part_v1_cap"      # min(P, chance/100); test report only
+# v2 (task 004): predict points without defensive-contribution (DC) points, then add expected
+# DC points from a formula. DC points began in 2025-26, so 2024-25 teaches v1 a points level
+# that no longer exists, and defenders came out too low.
+TREES_V2 = "trees_v2"
+TREES_V2_AVAIL = "trees_v2_avail"
+TWO_PART_V2 = "two_part_v2"
+TWO_PART_V2_AVAIL = "two_part_v2_avail"
+# How many "average matches for his position" a player's own DC record is mixed with.
+DC_KS = (5, 10, 20)
 P_ITERS = (200, 500)
 
 # A deliberately small grid: two losses (the decision from LEARNING §23) and
@@ -58,6 +67,10 @@ class Result:
     # Classifier quality, because P is multiplied into every prediction:
     # {"validation"|"test": {"log_loss": float, "table": DataFrame}}
     calibration: dict | None = None
+    # v2's choices: {"trees_v2"|"two_part_v2": {"params": dict, "k": int}}, and the
+    # validation RMSE of every combination they were chosen from.
+    chosen_v2: dict | None = None
+    v2_grid: pd.DataFrame | None = None
 
 
 def load(conn: psycopg.Connection) -> pd.DataFrame:
@@ -80,8 +93,9 @@ def baselines(df: pd.DataFrame) -> dict[str, pd.Series]:
     return {"baseline_season": df["points_pm"], "baseline_last4": df["points_l4"]}
 
 
-def fit(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
-    y = df["points"].astype(float)
+def fit(df: pd.DataFrame, params: dict, target: str = "points",
+        features: tuple[str, ...] = FEATURES) -> HistGradientBoostingRegressor:
+    y = df[target].astype(float)
     if params["loss"] == "poisson":
         # Poisson can't take negative targets; the rare negative match (red
         # card, own goals; min -5) counts as 0 for this loss only.
@@ -90,7 +104,7 @@ def fit(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
     # scikit-learn crashes on it rather than skipping it. dc_hit_rate is the
     # real case: the defensive-contribution rule began in 2025-26, so a model
     # trained on 2024-25 alone can't use it; one trained on later seasons can.
-    cols = [c for c in FEATURES if df[c].notna().any()]
+    cols = [c for c in features if df[c].notna().any()]
     model = HistGradientBoostingRegressor(
         **params,
         categorical_features="from_dtype",
@@ -138,6 +152,68 @@ def two_part(p_played: pd.Series, s_model: HistGradientBoostingRegressor, df: pd
     return p_played * predict(s_model, df)
 
 
+def fit_ex_dc(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
+    """Points without DC points, from inputs without DC points."""
+    return fit(df, params, target="points_ex_dc", features=FEATURES_EX_DC)
+
+
+def dc_rate(df: pd.DataFrame, k: int) -> pd.Series:
+    """Chance that he earns the DC points in a match he plays.
+
+    (his hits + k x position's share) / (his appearances + k): as if he had played k extra
+    matches at his position's average. One lucky match in GW1 then doesn't read as 100%, and
+    with many matches his own record takes over. A formula, not a trained model, because the
+    first training season has no DC data to learn from. 0 where the position can't earn them
+    or nothing was measured (dc_prior is NULL).
+    """
+    rate = (df["dc_hits"] + k * df["dc_prior"]) / (df["dc_chances"] + k)
+    return rate.astype(float).fillna(0.0)
+
+
+def trees_v2(ex_dc: pd.Series, p_played: pd.Series, rate: pd.Series) -> pd.Series:
+    """Trees already average over "might not play", so only the DC part needs P."""
+    return ex_dc + DC_POINTS * p_played * rate
+
+
+def two_part_v2(s_ex_dc: pd.Series, p_played: pd.Series, rate: pd.Series) -> pd.Series:
+    """Both parts are "if he plays", so P multiplies the sum."""
+    return p_played * (s_ex_dc + DC_POINTS * rate)
+
+
+def choose_v2(train: pd.DataFrame, val: pd.DataFrame, p_val: pd.Series) -> tuple[dict, pd.DataFrame, dict]:
+    """Pick GRID entry and k together, per model, by RMSE of the final sum against real points.
+    Returns (choices, every combination's RMSE, the chosen validation predictions)."""
+    rates = {k: dc_rate(val, k) for k in DC_KS}
+    played = train[train["actual_minutes"] > 0]
+    rows, preds = [], {}
+    for i, params in enumerate(GRID):
+        ex_dc = predict(fit_ex_dc(train, params), val)
+        s_ex_dc = predict(fit_ex_dc(played, params), val)
+        for k, rate in rates.items():
+            for version, p in ((TREES_V2, trees_v2(ex_dc, p_val, rate)),
+                               (TWO_PART_V2, two_part_v2(s_ex_dc, p_val, rate))):
+                preds[version, i, k] = p
+                rmse = float(np.sqrt(np.mean((p - val["points"]) ** 2)))
+                rows.append({"model": version, "loss": params["loss"],
+                             "max_iter": params["max_iter"], "k": k, "rmse": rmse, "grid": i})
+    grid = pd.DataFrame(rows)
+    chosen, best = {}, {}
+    for version, g in grid.groupby("model"):
+        r = g.loc[g["rmse"].idxmin()]
+        chosen[version] = {"params": GRID[int(r["grid"])], "k": int(r["k"])}
+        best[version] = preds[version, int(r["grid"]), int(r["k"])]
+    return chosen, grid.drop(columns="grid"), best
+
+
+def predict_v2(train: pd.DataFrame, df: pd.DataFrame, p_played: pd.Series, chosen: dict) -> dict[str, pd.Series]:
+    """Fit both v2 models on `train` with the chosen settings and predict `df`."""
+    t, s = chosen[TREES_V2], chosen[TWO_PART_V2]
+    ex_dc = predict(fit_ex_dc(train, t["params"]), df)
+    s_ex_dc = predict(fit_ex_dc(train[train["actual_minutes"] > 0], s["params"]), df)
+    return {TREES_V2: trees_v2(ex_dc, p_played, dc_rate(df, t["k"])),
+            TWO_PART_V2: two_part_v2(s_ex_dc, p_played, dc_rate(df, s["k"]))}
+
+
 def name(params: dict) -> str:
     return f"trees[{params['loss']}, {params['max_iter']}]"
 
@@ -177,6 +253,8 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
     # Aliases so the tables show the chosen models under their release names.
     val_preds[TREES_VERSION] = val_preds[name(chosen)]
     val_preds[TWO_PART_VERSION] = val_preds[two_part_name(chosen_s)]
+    chosen_v2, v2_grid, v2_val = choose_v2(train, val, p_val[p_iter])
+    val_preds.update(v2_val)
     val_report = report(val, val_preds)
     calib = {"validation": {"log_loss": log_loss(val_played, p_val[p_iter]),
                             "table": calibration(val_played, p_val[p_iter]),
@@ -199,6 +277,9 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
                   TWO_PART_VERSION: tp_test,
                   TWO_PART_AVAIL_VERSION: p_test * f * s_only,
                   TWO_PART_CAP_VERSION: p_cap * s_only}
+    for version, p in predict_v2(tv, test, p_test, chosen_v2).items():
+        test_preds[version] = p
+        test_preds[f"{version}_avail"] = with_flag(test, p)
     test_report = report(test, test_preds)
     test_played = (test["actual_minutes"] > 0).astype(int)
     calib["test"] = {"log_loss": log_loss(test_played, p_test),
@@ -219,10 +300,16 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
         # on P only, so both two-part versions share the same S.
         s_live = predict(s_model, live).clip(lower=0)
         # Order matters: the UI shows the newest model_version, so trees_v1_avail
-        # must be written after both two-part versions.
+        # must be written after every other version, v2 included: switching the UI to
+        # v2 is a separate decision.
+        v2_live = predict_v2(known, live, p_live, chosen_v2)
         outputs = {**baselines(live), TREES_VERSION: trees_live,
                    TWO_PART_VERSION: tp_live,
                    TWO_PART_AVAIL_VERSION: with_flag(live, tp_live),
+                   TREES_V2: v2_live[TREES_V2],
+                   TREES_V2_AVAIL: with_flag(live, v2_live[TREES_V2]),
+                   TWO_PART_V2: v2_live[TWO_PART_V2],
+                   TWO_PART_V2_AVAIL: with_flag(live, v2_live[TWO_PART_V2]),
                    AVAIL_VERSION: with_flag(live, trees_live)}
         for version, p in outputs.items():
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -232,4 +319,4 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
                        live.gameweek, live.horizon, p.astype(float), s_col)
             written[version] = write_predictions(conn, version, rows, created)
 
-    return Result(val_report, test_report, chosen, written, calib)
+    return Result(val_report, test_report, chosen, written, calib, chosen_v2, v2_grid)
