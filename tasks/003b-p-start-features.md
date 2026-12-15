@@ -1,6 +1,10 @@
 # 003b: Better P(plays) from who starts (an experiment)
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-15)
+Status: paused (after 014)   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-15)
+
+> **Paused 2026-12-15 (Erik):** European and cup matches come first, as task 014. Before starting,
+> revise this spec: `days_rest` must count those matches, and consider features such as "played
+> midweek" or "European match within 4 days". The keep-or-drop rule stays.
 
 ## Goal
 Help P(plays) tell *which* players in contention will miss a match, using past starts, the club's
