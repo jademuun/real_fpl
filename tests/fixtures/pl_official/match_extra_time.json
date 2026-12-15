@@ -1,0 +1,973 @@
+{
+ "id": 128702,
+ "status": "C",
+ "kickoff": {
+  "completeness": 3,
+  "millis": 1780156800000,
+  "label": "Sat 30 May 2026, 17:00 BST",
+  "gmtOffset": 1.0
+ },
+ "provisionalKickoff": {
+  "completeness": 3,
+  "millis": 1780156800000,
+  "label": "Sat 30 May 2026, 17:00 BST",
+  "gmtOffset": 1.0
+ },
+ "teams": [
+  {
+   "team": {
+    "name": "Paris Saint Germain",
+    "club": {
+     "name": "Paris Saint Germain",
+     "shortName": "Paris SG",
+     "abbr": "PSG",
+     "id": 67
+    },
+    "teamType": "FIRST",
+    "shortName": "PSG",
+    "id": 67,
+    "altIds": {
+     "opta": "t149"
+    }
+   },
+   "score": 1
+  },
+  {
+   "team": {
+    "name": "Arsenal",
+    "club": {
+     "name": "Arsenal",
+     "shortName": "Arsenal",
+     "abbr": "ARS",
+     "id": 1
+    },
+    "teamType": "FIRST",
+    "shortName": "Arsenal",
+    "id": 1,
+    "altIds": {
+     "opta": "t3"
+    }
+   },
+   "score": 1
+  }
+ ],
+ "extraTime": true,
+ "shootout": true,
+ "clock": {
+  "secs": 7320,
+  "label": "120+2'00"
+ },
+ "teamLists": [
+  {
+   "teamId": 67,
+   "lineup": [
+    {
+     "id": 118945,
+     "matchPosition": "M",
+     "name": {
+      "display": "João Neves"
+     },
+     "altIds": {
+      "opta": "p551150"
+     }
+    },
+    {
+     "id": 67634,
+     "matchPosition": "M",
+     "name": {
+      "display": "Vitinha"
+     },
+     "altIds": {
+      "opta": "p437858"
+     }
+    },
+    {
+     "id": 22951,
+     "matchPosition": "M",
+     "name": {
+      "display": "Fabián Ruiz"
+     },
+     "altIds": {
+      "opta": "p201379"
+     }
+    },
+    {
+     "id": 112184,
+     "matchPosition": "D",
+     "name": {
+      "display": "Willian Pacho"
+     },
+     "altIds": {
+      "opta": "p448102"
+     }
+    },
+    {
+     "id": 123911,
+     "matchPosition": "F",
+     "name": {
+      "display": "Désiré Doué"
+     },
+     "altIds": {
+      "opta": "p570810"
+     }
+    },
+    {
+     "id": 21112,
+     "matchPosition": "G",
+     "name": {
+      "display": "Matvey Safonov"
+     },
+     "altIds": {
+      "opta": "p242194"
+     }
+    },
+    {
+     "id": 67458,
+     "matchPosition": "D",
+     "name": {
+      "display": "Nuno Mendes"
+     },
+     "altIds": {
+      "opta": "p465206"
+     }
+    },
+    {
+     "id": 19853,
+     "matchPosition": "D",
+     "name": {
+      "display": "Achraf Hakimi"
+     },
+     "altIds": {
+      "opta": "p223760"
+     }
+    },
+    {
+     "id": 5755,
+     "matchPosition": "D",
+     "name": {
+      "display": "Marquinhos"
+     },
+     "altIds": {
+      "opta": "p116406"
+     }
+    },
+    {
+     "id": 19780,
+     "matchPosition": "F",
+     "name": {
+      "display": "Ousmane Dembélé"
+     },
+     "altIds": {
+      "opta": "p219438"
+     }
+    },
+    {
+     "id": 63940,
+     "matchPosition": "F",
+     "name": {
+      "display": "Khvicha Kvaratskhelia"
+     },
+     "altIds": {
+      "opta": "p440668"
+     }
+    }
+   ],
+   "substitutes": [
+    {
+     "id": 129113,
+     "matchPosition": "M",
+     "name": {
+      "display": "Senny Mayulu"
+     },
+     "altIds": {
+      "opta": "p499448"
+     }
+    },
+    {
+     "id": 142138,
+     "matchPosition": "F",
+     "name": {
+      "display": "Ibrahim Mbaye"
+     },
+     "altIds": {
+      "opta": "p638987"
+     }
+    },
+    {
+     "id": 68840,
+     "matchPosition": "F",
+     "name": {
+      "display": "Bradley Barcola"
+     },
+     "altIds": {
+      "opta": "p482616"
+     }
+    },
+    {
+     "id": 67546,
+     "matchPosition": "D",
+     "name": {
+      "display": "Illia Zabarnyi"
+     },
+     "altIds": {
+      "opta": "p477580"
+     }
+    },
+    {
+     "id": 68599,
+     "matchPosition": "G",
+     "name": {
+      "display": "Lucas Chevalier"
+     },
+     "altIds": {
+      "opta": "p485335"
+     }
+    },
+    {
+     "id": 67872,
+     "matchPosition": "F",
+     "name": {
+      "display": "Gonçalo Ramos"
+     },
+     "altIds": {
+      "opta": "p449980"
+     }
+    },
+    {
+     "id": 144255,
+     "matchPosition": "G",
+     "name": {
+      "display": "Renato Marin"
+     },
+     "altIds": {
+      "opta": "p633269"
+     }
+    },
+    {
+     "id": 4922,
+     "matchPosition": "D",
+     "name": {
+      "display": "Lucas Hernández"
+     },
+     "altIds": {
+      "opta": "p174888"
+     }
+    },
+    {
+     "id": 144039,
+     "matchPosition": "D",
+     "name": {
+      "display": "Beraldo"
+     },
+     "altIds": {
+      "opta": "p534317"
+     }
+    },
+    {
+     "id": 51063,
+     "matchPosition": "M",
+     "name": {
+      "display": "Lee Kang-In"
+     },
+     "altIds": {
+      "opta": "p451358"
+     }
+    },
+    {
+     "id": 150231,
+     "matchPosition": "M",
+     "name": {
+      "display": "Dro Fernández"
+     },
+     "altIds": {
+      "opta": "p619825"
+     }
+    },
+    {
+     "id": 118572,
+     "matchPosition": "M",
+     "name": {
+      "display": "Warren Zaïre-Emery"
+     },
+     "altIds": {
+      "opta": "p550840"
+     }
+    }
+   ]
+  },
+  {
+   "teamId": 1,
+   "lineup": [
+    {
+     "id": 50234,
+     "matchPosition": "D",
+     "name": {
+      "display": "Gabriel Magalhães"
+     },
+     "altIds": {
+      "opta": "p226597"
+     }
+    },
+    {
+     "id": 11419,
+     "matchPosition": "M",
+     "name": {
+      "display": "Martin Ødegaard"
+     },
+     "altIds": {
+      "opta": "p184029"
+     }
+    },
+    {
+     "id": 20486,
+     "matchPosition": "M",
+     "name": {
+      "display": "Leandro Trossard"
+     },
+     "altIds": {
+      "opta": "p116216"
+     }
+    },
+    {
+     "id": 119476,
+     "matchPosition": "D",
+     "name": {
+      "display": "Cristhian Mosquera"
+     },
+     "altIds": {
+      "opta": "p500040"
+     }
+    },
+    {
+     "id": 15202,
+     "matchPosition": "M",
+     "name": {
+      "display": "Declan Rice"
+     },
+     "altIds": {
+      "opta": "p204480"
+     }
+    },
+    {
+     "id": 114564,
+     "matchPosition": "M",
+     "name": {
+      "display": "Myles Lewis-Skelly"
+     },
+     "altIds": {
+      "opta": "p499169"
+     }
+    },
+    {
+     "id": 20810,
+     "matchPosition": "F",
+     "name": {
+      "display": "Kai Havertz"
+     },
+     "altIds": {
+      "opta": "p219847"
+     }
+    },
+    {
+     "id": 118077,
+     "matchPosition": "D",
+     "name": {
+      "display": "Piero Hincapié"
+     },
+     "altIds": {
+      "opta": "p448104"
+     }
+    },
+    {
+     "id": 66204,
+     "matchPosition": "D",
+     "name": {
+      "display": "William Saliba"
+     },
+     "altIds": {
+      "opta": "p462424"
+     }
+    },
+    {
+     "id": 49481,
+     "matchPosition": "M",
+     "name": {
+      "display": "Bukayo Saka"
+     },
+     "altIds": {
+      "opta": "p223340"
+     }
+    },
+    {
+     "id": 7975,
+     "matchPosition": "G",
+     "name": {
+      "display": "David Raya"
+     },
+     "altIds": {
+      "opta": "p154561"
+     }
+    }
+   ],
+   "substitutes": [
+    {
+     "id": 64523,
+     "matchPosition": "M",
+     "name": {
+      "display": "Martín Zubimendi"
+     },
+     "altIds": {
+      "opta": "p481655"
+     }
+    },
+    {
+     "id": 66104,
+     "matchPosition": "F",
+     "name": {
+      "display": "Gabriel Martinelli"
+     },
+     "altIds": {
+      "opta": "p444145"
+     }
+    },
+    {
+     "id": 42331,
+     "matchPosition": "M",
+     "name": {
+      "display": "Christian Nørgaard"
+     },
+     "altIds": {
+      "opta": "p128295"
+     }
+    },
+    {
+     "id": 19778,
+     "matchPosition": "M",
+     "name": {
+      "display": "Mikel Merino"
+     },
+     "altIds": {
+      "opta": "p195384"
+     }
+    },
+    {
+     "id": 11373,
+     "matchPosition": "G",
+     "name": {
+      "display": "Kepa Arrizabalaga"
+     },
+     "altIds": {
+      "opta": "p109745"
+     }
+    },
+    {
+     "id": 21584,
+     "matchPosition": "M",
+     "name": {
+      "display": "Eberechi Eze"
+     },
+     "altIds": {
+      "opta": "p232413"
+     }
+    },
+    {
+     "id": 67407,
+     "matchPosition": "F",
+     "name": {
+      "display": "Noni Madueke"
+     },
+     "altIds": {
+      "opta": "p248857"
+     }
+    },
+    {
+     "id": 69914,
+     "matchPosition": "D",
+     "name": {
+      "display": "Riccardo Calafiori"
+     },
+     "altIds": {
+      "opta": "p466075"
+     }
+    },
+    {
+     "id": 19680,
+     "matchPosition": "F",
+     "name": {
+      "display": "Gabriel Jesus"
+     },
+     "altIds": {
+      "opta": "p205651"
+     }
+    },
+    {
+     "id": 141181,
+     "matchPosition": "M",
+     "name": {
+      "display": "Max Dowman"
+     },
+     "altIds": {
+      "opta": "p616077"
+     }
+    },
+    {
+     "id": 32728,
+     "matchPosition": "F",
+     "name": {
+      "display": "Viktor Gyökeres"
+     },
+     "altIds": {
+      "opta": "p224117"
+     }
+    },
+    {
+     "id": 67776,
+     "matchPosition": "D",
+     "name": {
+      "display": "Jurriën Timber"
+     },
+     "altIds": {
+      "opta": "p445122"
+     }
+    }
+   ]
+  }
+ ],
+ "events": [
+  {
+   "clock": {
+    "secs": 0,
+    "label": "00'00"
+   },
+   "phase": "1",
+   "type": "PS"
+  },
+  {
+   "id": 182612,
+   "personId": 20810,
+   "teamId": 1,
+   "clock": {
+    "secs": 360,
+    "label": "06'00"
+   },
+   "phase": "1",
+   "type": "G",
+   "description": "G"
+  },
+  {
+   "clock": {
+    "secs": 3120,
+    "label": "45+7'00"
+   },
+   "phase": "1",
+   "type": "PE"
+  },
+  {
+   "clock": {
+    "secs": 2700,
+    "label": "45'00"
+   },
+   "phase": "2",
+   "type": "PS"
+  },
+  {
+   "id": 226898,
+   "personId": 119476,
+   "teamId": 1,
+   "clock": {
+    "secs": 2760,
+    "label": "46'00"
+   },
+   "phase": "2",
+   "type": "B",
+   "description": "Y"
+  },
+  {
+   "id": 226899,
+   "personId": 49481,
+   "teamId": 1,
+   "clock": {
+    "secs": 3240,
+    "label": "54'00"
+   },
+   "phase": "2",
+   "type": "B",
+   "description": "Y"
+  },
+  {
+   "id": 182613,
+   "personId": 19780,
+   "teamId": 67,
+   "clock": {
+    "secs": 3900,
+    "label": "65'00"
+   },
+   "phase": "2",
+   "type": "P",
+   "description": "P"
+  },
+  {
+   "id": 387669,
+   "personId": 67776,
+   "teamId": 1,
+   "clock": {
+    "secs": 3960,
+    "label": "66'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387669,
+   "personId": 119476,
+   "teamId": 1,
+   "clock": {
+    "secs": 3960,
+    "label": "66'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 387670,
+   "personId": 32728,
+   "teamId": 1,
+   "clock": {
+    "secs": 3960,
+    "label": "66'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387670,
+   "personId": 11419,
+   "teamId": 1,
+   "clock": {
+    "secs": 3960,
+    "label": "66'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 387671,
+   "personId": 66104,
+   "teamId": 1,
+   "clock": {
+    "secs": 4980,
+    "label": "83'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387671,
+   "personId": 20486,
+   "teamId": 1,
+   "clock": {
+    "secs": 4980,
+    "label": "83'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 387672,
+   "personId": 68840,
+   "teamId": 67,
+   "clock": {
+    "secs": 4980,
+    "label": "83'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387672,
+   "personId": 63940,
+   "teamId": 67,
+   "clock": {
+    "secs": 4980,
+    "label": "83'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 387673,
+   "personId": 67407,
+   "teamId": 1,
+   "clock": {
+    "secs": 4980,
+    "label": "83'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387673,
+   "personId": 49481,
+   "teamId": 1,
+   "clock": {
+    "secs": 4980,
+    "label": "83'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 226900,
+   "personId": 118945,
+   "teamId": 67,
+   "clock": {
+    "secs": 5760,
+    "label": "90+6'00"
+   },
+   "phase": "2",
+   "type": "B",
+   "description": "Y"
+  },
+  {
+   "id": 387674,
+   "personId": 67872,
+   "teamId": 67,
+   "clock": {
+    "secs": 5760,
+    "label": "90+6'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387674,
+   "personId": 19780,
+   "teamId": 67,
+   "clock": {
+    "secs": 5760,
+    "label": "90+6'00"
+   },
+   "phase": "2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "clock": {
+    "secs": 5880,
+    "label": "90+8'00"
+   },
+   "phase": "2",
+   "type": "PE"
+  },
+  {
+   "id": 387675,
+   "personId": 64523,
+   "teamId": 1,
+   "clock": {
+    "secs": 5400,
+    "label": "90'00"
+   },
+   "phase": "X1",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387675,
+   "personId": 114564,
+   "teamId": 1,
+   "clock": {
+    "secs": 5400,
+    "label": "90'00"
+   },
+   "phase": "X1",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 387676,
+   "personId": 21584,
+   "teamId": 1,
+   "clock": {
+    "secs": 5400,
+    "label": "90'00"
+   },
+   "phase": "X1",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387676,
+   "personId": 20810,
+   "teamId": 1,
+   "clock": {
+    "secs": 5400,
+    "label": "90'00"
+   },
+   "phase": "X1",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "clock": {
+    "secs": 5400,
+    "label": "90'00"
+   },
+   "phase": "X1",
+   "type": "PS"
+  },
+  {
+   "id": 387677,
+   "personId": 118572,
+   "teamId": 67,
+   "clock": {
+    "secs": 5700,
+    "label": "95'00"
+   },
+   "phase": "X1",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387677,
+   "personId": 22951,
+   "teamId": 67,
+   "clock": {
+    "secs": 5700,
+    "label": "95'00"
+   },
+   "phase": "X1",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 226901,
+   "personId": 32728,
+   "teamId": 1,
+   "clock": {
+    "secs": 5880,
+    "label": "98'00"
+   },
+   "phase": "X1",
+   "type": "B",
+   "description": "Y"
+  },
+  {
+   "id": 226902,
+   "personId": 15202,
+   "teamId": 1,
+   "clock": {
+    "secs": 6180,
+    "label": "103'00"
+   },
+   "phase": "X1",
+   "type": "B",
+   "description": "Y"
+  },
+  {
+   "id": 226903,
+   "teamId": 1,
+   "clock": {
+    "secs": 6180,
+    "label": "103'00"
+   },
+   "phase": "X1",
+   "type": "B",
+   "description": "Y"
+  },
+  {
+   "clock": {
+    "secs": 6420,
+    "label": "105+2'00"
+   },
+   "phase": "X1",
+   "type": "PE"
+  },
+  {
+   "id": 387678,
+   "personId": 144039,
+   "teamId": 67,
+   "clock": {
+    "secs": 6300,
+    "label": "105'00"
+   },
+   "phase": "X2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387678,
+   "personId": 67634,
+   "teamId": 67,
+   "clock": {
+    "secs": 6300,
+    "label": "105'00"
+   },
+   "phase": "X2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "id": 387679,
+   "personId": 67546,
+   "teamId": 67,
+   "clock": {
+    "secs": 6300,
+    "label": "105'00"
+   },
+   "phase": "X2",
+   "type": "S",
+   "description": "ON"
+  },
+  {
+   "id": 387679,
+   "personId": 5755,
+   "teamId": 67,
+   "clock": {
+    "secs": 6300,
+    "label": "105'00"
+   },
+   "phase": "X2",
+   "type": "S",
+   "description": "OFF"
+  },
+  {
+   "clock": {
+    "secs": 6300,
+    "label": "105'00"
+   },
+   "phase": "X2",
+   "type": "PS"
+  },
+  {
+   "id": 226904,
+   "personId": 67458,
+   "teamId": 67,
+   "clock": {
+    "secs": 7080,
+    "label": "118'00"
+   },
+   "phase": "X2",
+   "type": "B",
+   "description": "Y"
+  },
+  {
+   "clock": {
+    "secs": 7320,
+    "label": "120+2'00"
+   },
+   "phase": "X2",
+   "type": "PE"
+  }
+ ]
+}

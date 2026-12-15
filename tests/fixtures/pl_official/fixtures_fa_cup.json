@@ -1,0 +1,296 @@
+{
+ "pageInfo": {
+  "page": 0,
+  "numPages": 1,
+  "pageSize": 500,
+  "numEntries": 4
+ },
+ "content": [
+  {
+   "id": 132670.0,
+   "status": "U",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1799436600000.0,
+    "label": "Fri 8 Jan 2027, 19:30 GMT"
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1799436600000.0,
+    "label": "Fri 8 Jan 2027, 19:30 GMT"
+   },
+   "gameweek": {
+    "id": 19968.0,
+    "compSeason": {
+     "label": "English FA Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_FA",
+      "description": "FA Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 4.0
+     },
+     "id": 861.0
+    },
+    "gameweek": 3.0,
+    "competitionPhase": {
+     "id": 8206.0,
+     "index": 3.0,
+     "type": "K",
+     "label": "3rd Round",
+     "gameweekRange": [
+      3.0,
+      3.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Wolverhampton Wanderers",
+      "club": {
+       "name": "Wolverhampton Wanderers",
+       "shortName": "Wolves",
+       "abbr": "WOL",
+       "id": 38.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Wolves",
+      "id": 38.0
+     }
+    },
+    {
+     "team": {
+      "name": "Everton",
+      "club": {
+       "name": "Everton",
+       "shortName": "Everton",
+       "abbr": "EVE",
+       "id": 7.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Everton",
+      "id": 7.0
+     }
+    }
+   ],
+   "extraTime": false,
+   "outcome": null
+  },
+  {
+   "id": 132645.0,
+   "status": "U",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1799437500000.0,
+    "label": "Fri 8 Jan 2027, 19:45 GMT"
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1799437500000.0,
+    "label": "Fri 8 Jan 2027, 19:45 GMT"
+   },
+   "gameweek": {
+    "id": 19968.0,
+    "compSeason": {
+     "label": "English FA Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_FA",
+      "description": "FA Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 4.0
+     },
+     "id": 861.0
+    },
+    "gameweek": 3.0,
+    "competitionPhase": {
+     "id": 8206.0,
+     "index": 3.0,
+     "type": "K",
+     "label": "3rd Round",
+     "gameweekRange": [
+      3.0,
+      3.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Bradford City",
+      "club": {
+       "name": "Bradford City",
+       "shortName": "Bradford",
+       "abbr": "BRA",
+       "id": 32.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Bradford",
+      "id": 32.0
+     }
+    },
+    {
+     "team": {
+      "name": "Arsenal",
+      "club": {
+       "name": "Arsenal",
+       "shortName": "Arsenal",
+       "abbr": "ARS",
+       "id": 1.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Arsenal",
+      "id": 1.0
+     }
+    }
+   ],
+   "extraTime": false,
+   "outcome": null
+  },
+  {
+   "id": 132668.0,
+   "status": "U",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1799496900000.0,
+    "label": "Sat 9 Jan 2027, 12:15 GMT"
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1799496900000.0,
+    "label": "Sat 9 Jan 2027, 12:15 GMT"
+   },
+   "gameweek": {
+    "id": 19968.0,
+    "compSeason": {
+     "label": "English FA Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_FA",
+      "description": "FA Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 4.0
+     },
+     "id": 861.0
+    },
+    "gameweek": 3.0,
+    "competitionPhase": {
+     "id": 8206.0,
+     "index": 3.0,
+     "type": "K",
+     "label": "3rd Round",
+     "gameweekRange": [
+      3.0,
+      3.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Sunderland",
+      "club": {
+       "name": "Sunderland",
+       "shortName": "Sunderland",
+       "abbr": "SUN",
+       "id": 29.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Sunderland",
+      "id": 29.0
+     }
+    },
+    {
+     "team": {
+      "name": "Middlesbrough",
+      "club": {
+       "name": "Middlesbrough",
+       "shortName": "Middlesbrough",
+       "abbr": "MID",
+       "id": 13.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Boro",
+      "id": 13.0
+     }
+    }
+   ],
+   "extraTime": false,
+   "outcome": null
+  },
+  {
+   "id": 132456.0,
+   "status": "C",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1793993400000.0,
+    "label": "Fri 6 Nov 2026, 19:30 GMT"
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1793993400000.0,
+    "label": "Fri 6 Nov 2026, 19:30 GMT"
+   },
+   "gameweek": {
+    "id": 19951.0,
+    "compSeason": {
+     "label": "English FA Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_FA",
+      "description": "FA Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 4.0
+     },
+     "id": 861.0
+    },
+    "gameweek": 1.0,
+    "competitionPhase": {
+     "id": 8189.0,
+     "index": 1.0,
+     "type": "K",
+     "label": "1st Round",
+     "gameweekRange": [
+      1.0,
+      1.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Bristol Rovers",
+      "club": {
+       "name": "Bristol Rovers",
+       "shortName": "Bristol R",
+       "abbr": "BRO",
+       "id": 133.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Bristol Rovers",
+      "id": 133.0
+     },
+     "score": 2.0
+    },
+    {
+     "team": {
+      "name": "Cambridge United",
+      "club": {
+       "name": "Cambridge United",
+       "shortName": "Cambridge U",
+       "abbr": "CMU",
+       "id": 136.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Cambridge United",
+      "id": 136.0
+     },
+     "score": 0.0
+    }
+   ],
+   "extraTime": false,
+   "outcome": "H"
+  }
+ ]
+}

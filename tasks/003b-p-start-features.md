@@ -5,6 +5,12 @@ Status: paused (after 014)   ·   Area: model   ·   Model tier: sonnet (planned
 > **Paused 2026-12-15 (Erik):** European and cup matches come first, as task 014. Before starting,
 > revise this spec: `days_rest` must count those matches, and consider features such as "played
 > midweek" or "European match within 4 days". The keep-or-drop rule stays.
+>
+> **Age is back in (Erik, 2026-12-15):** 014 fills in the missing birth dates. Add age at kickoff as
+> a feature. The trees can combine it with midweek minutes by themselves ("35 and played 90 on
+> Wednesday"). For the few still unknown, use the median age of the position, not "missing", which
+> would hint at who later left. Check first that it's only a few. Note that P means "any minutes":
+> an older player taken off after 60 still counts as playing (that's the three-part model's job).
 
 ## Goal
 Help P(plays) tell *which* players in contention will miss a match, using past starts, the club's
@@ -39,7 +45,7 @@ may read them (`FEATURES + P_EXTRA`), so S and the trees stay exactly as they ar
 comes from P alone.
 
 **Left out on purpose:**
-- **Age.** `players.birth_date` is missing for everyone who has left the league (about a third of
+- **Age** (*outdated, see the note at the top: 014 fixes this*). `players.birth_date` is missing for everyone who has left the league (about a third of
   2024-25 appearances), so "age is missing" means "he later left": a leak of the future.
 - **Injury history:** snapshots only began in September 2026. **Cup and European matches:** no
   source, so `days_rest` misses them; say so in the write-up.
