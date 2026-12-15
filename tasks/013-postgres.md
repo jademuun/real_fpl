@@ -10,6 +10,9 @@ pure engine swap: no new features, no changed predictions.
 ## Decisions (made 2026-12-14/15, don't reopen)
 - **Both machines run Postgres in Docker**, from one committed `compose.yaml`. The laptop keeps a
   local copy and works offline; the server stays the only fetcher. Invariants unchanged.
+- **One Postgres instance, one database and user per project.** The server's instance will hold other
+  projects too, so nothing about it may be FPL-specific: the container is `postgres`, the admin
+  user is `postgres`, and `fpl` is an ordinary user that owns only the `fpl` database.
 - **Postgres listens on 127.0.0.1 only**, on both machines. The laptop gets its copy as a dump over
   ssh, so nothing needs a network port. (Ports Docker publishes bypass the usual host firewall
   rules, so "open on the LAN" would be more open than it looks.)
@@ -17,15 +20,16 @@ pure engine swap: no new features, no changed predictions.
 - **Timestamps stay TEXT and flags stay INTEGER 0/1.** Changing types is tempting, but it would mix
   a redesign into a swap we want to verify number by number.
 - **SQLite support is removed**, not kept as an option. Only the one-time import script reads it.
-- No separate read-only role yet: the UI uses a read-only session (below). Add a role when another
-  project needs access.
+- No read-only role yet: the UI uses a read-only session (below). Add one if another project ever
+  needs to read FPL data.
 
 ## Files to touch
 - `compose.yaml`, `.env.example` (new), `pyproject.toml`, `uv.lock` (via `uv add "psycopg[binary]>=3.2"`)
 - `src/real_fpl/{config,db,http,llm,export,transfers,cli}.py`, `src/real_fpl/sources/{fpl,historical}.py`
 - `src/real_fpl/features/{target,model_rows}.py`, `src/real_fpl/model/{predictions,availability,train}.py`
 - `src/real_fpl/web/{app,queries}.py`
-- `scripts/pull-db.sh`, `scripts/refresh-predict.sh`, `scripts/import_sqlite.py` (new, one-time)
+- `scripts/create-db.sh` (new), `scripts/import_sqlite.py` (new, one-time), `scripts/pull-db.sh`,
+  `scripts/refresh-predict.sh`
 - `tests/conftest.py` (new) and the tests that open a database
 - `README.md`, `CLAUDE.md`, `docs/{contracts,operations,modelling}.md`, `.claude/agents/*.md`: only
   where they mention SQLite, `fpl.db`, `REAL_FPL_DB` or `sqlite3_rsync`
@@ -33,9 +37,15 @@ pure engine swap: no new features, no changed predictions.
 ## Design
 
 ### Container and configuration
-- `compose.yaml`: one service, container name `fpl-postgres`, image `postgres:17`, named volume,
-  `restart: unless-stopped`, healthcheck with `pg_isready`, port `127.0.0.1:5432:5432`, database
-  and user `fpl`, password from a gitignored `.env`. Never commit a real password.
+- `compose.yaml`: one service, container name `postgres`, image `postgres:17`, named volume,
+  `restart: unless-stopped`, healthcheck with `pg_isready`, port `127.0.0.1:5432:5432`, admin
+  password from a gitignored `.env`. Never commit a real password. The laptop runs it from the
+  repo; the server runs a copy in its own folder, so the instance doesn't depend on this project.
+- `scripts/create-db.sh <name>`: creates a user and a database it owns, and revokes `CONNECT` from
+  `PUBLIC` (by default any user may connect to any database). The user is not a superuser and can't
+  create databases or roles. Safe to re-run. It prompts for the password, never takes it as an
+  argument (arguments show up in `ps` and shell history). Used for `fpl`, `fpl_test` (laptop only,
+  owned by `fpl`) and future projects. A script, not an init file: those only run on an empty volume.
 - Init args: `--encoding=UTF8 --locale-provider=builtin --locale=C.UTF-8`, so text sorts by code
   point as SQLite does, whatever the host's locale.
 - `REAL_FPL_DSN` replaces `REAL_FPL_DB`; default `host=127.0.0.1 dbname=fpl user=fpl`. The password
@@ -61,9 +71,12 @@ pure engine swap: no new features, no changed predictions.
 Check by exception class, not message text; re-raise every other error. The app takes a DSN.
 
 ### Pulling the database (`scripts/pull-db.sh`)
-1. `ssh "$REAL_FPL_REMOTE" docker exec fpl-postgres pg_dump -U fpl -Fc --no-owner fpl` to a temp file.
-2. Restore it into a fresh database `fpl_new` with `pg_restore --exit-on-error`.
-3. Only if that succeeded, swap: drop `fpl` `WITH (FORCE)`, then rename `fpl_new` to `fpl`.
+Steps 2 and 3 run as the admin user inside the local container, since `fpl` can't create databases.
+1. `ssh "$REAL_FPL_REMOTE" docker exec postgres pg_dump -U postgres -Fc --no-owner fpl` to a temp file.
+2. Restore it into a fresh database `fpl_new` owned by `fpl`: `pg_restore --exit-on-error --no-owner
+   --role=fpl`, so `fpl` also owns the tables and can rebuild the derived ones.
+3. Only if that succeeded, swap: drop `fpl` `WITH (FORCE)`, rename `fpl_new` to `fpl`, and revoke
+   `CONNECT` from `PUBLIC` again (a dump doesn't carry database-level permissions).
 
 A failed pull must leave the old database untouched. As today, a pull discards derived tables and
 `refresh-predict.sh` rebuilds them. `REAL_FPL_REMOTE` (an ssh host) replaces `REAL_FPL_REMOTE_DB`.
@@ -112,13 +125,15 @@ back and compares **every row**, exiting non-zero on any difference. Derived tab
       order can affect the trees, so `load()` must sort by the primary key in both runs)
 - [ ] `build-features` takes under 30 s (about 7 s on SQLite)
 - [ ] Every UI page returns 200 with real data; during a rebuild it returns the 503 page
+- [ ] `fpl` is not a superuser, and a second project's user can't connect to the `fpl` database
 - [ ] A pull that fails halfway leaves the old database usable (test with a truncated dump)
 - [ ] `git grep -niE "sqlite|REAL_FPL_DB"` finds only the import script and history (`tasks/`, `PLAN.md`)
 
 Run these against a **copy** of `fpl.db`. Never write to the original: it's the fallback.
 
 ## Cutover on the server (planner + human, after the merge)
-Between two 4-hourly snapshots: install Docker, start the container, stop the timers, pull `master`,
+Ahead of time: install Docker, start the container from its own folder and create the `fpl`
+database. Then, between two 4-hourly snapshots: stop the timers, pull `master`,
 import, compare `status`, run one snapshot by hand, start the timers. Also add
 `Restart=on-failure` with `RestartSec=60` to both services: after a reboot a timer may fire before
 Postgres is up, and a missed snapshot can't be fetched later. Keep the old `fpl.db` as the fallback.
