@@ -95,12 +95,12 @@ def test_extra_time_runs_to_120_and_a_sub_at_90_plus_in_phase_2_plays_the_extra_
     assert m["p12"] == (0, 1, 30) and m["p4"][2] == 90 and m["p5"][2] == 120
 
 
-def test_a_red_card_ends_the_minutes_and_is_logged(caplog):
-    # No sample has a sending-off; any card code other than "Y" is treated as one.
-    m = mins(synth([ev(5, "B", "R", 3600, "2"), ev(7, "B", "Y", 3000, "1")]))
+@pytest.mark.parametrize("code, warns", [("R", False), ("YR", False), ("??", True)])
+def test_a_sending_off_ends_the_minutes(caplog, code, warns):
+    m = mins(synth([ev(5, "B", code, 3600, "2"), ev(7, "B", "Y", 3000, "1")]))
     assert m["p5"] == (1, 0, 60)
-    assert m["p7"][2] == 90            # a yellow changes nothing
-    assert "sending-off" in caplog.text
+    assert m["p7"][2] == 90            # a first yellow changes nothing
+    assert ("sending-off" in caplog.text) == warns   # only an unknown code is worth a look
 
 
 def test_a_second_yellow_is_a_sending_off():
@@ -129,11 +129,24 @@ def test_only_premier_league_clubs_are_stored_and_ids_are_ints():
     assert {r["pl_team_id"] for r in rows2} == {LIVERPOOL, NEWCASTLE}
 
 
-def test_a_line_up_that_is_not_11_is_refused():
+def _drop_starters(match, team_id, n):
+    team = next(x for x in match["teamLists"] if x["teamId"] == team_id)
+    del team["lineup"][:n]
+
+
+def test_one_missing_starter_is_stored_with_a_warning(caplog):
+    """The API really forgets one now and then; losing the whole match would be worse."""
+    m = sample("match_two_pl_clubs")
+    _drop_starters(m, LIVERPOOL, 1)
+    rows, _ = t.match_rows(m, {LIVERPOOL, NEWCASTLE})
+    started = {c: sum(r["started"] for r in rows if r["pl_team_id"] == c) for c in (LIVERPOOL, NEWCASTLE)}
+    assert started == {LIVERPOOL: 10, NEWCASTLE: 11}
+    assert "only 10 starters" in caplog.text
+
+
+def test_an_implausible_line_up_is_refused():
     m = sample("match_one_pl_club")
-    for tl in m["teamLists"]:
-        if tl["teamId"] == SUNDERLAND:
-            tl["lineup"].pop()
+    _drop_starters(m, SUNDERLAND, 2)                 # 9 left: more than a forgotten player
     with pytest.raises(t.BadLineup):
         t.match_rows(m, {SUNDERLAND})
     m["teamLists"] = []

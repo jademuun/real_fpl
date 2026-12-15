@@ -118,9 +118,10 @@ Then `scripts/pull-db.sh` and `build-features` on the laptop, and check:
 - [ ] **Totals agree with FPL's own:** minutes, points, starts and xG summed per player from
       `player_gw` against `player_season` (246 and 295 players). 2024-25 and 2025-26 agree for over
       99.7%; look into anything below 99%
-- [ ] Cups: 11 starters per stored side, and minutes summing to 990 (1,320 with extra time) except
-      after a sending-off. For comparison, 2024-25 has 8 of 210 sides below. List finished matches
-      without a line-up (1 in 2024-25, 3 in 2025-26)
+- [ ] Cups: 11 starters per stored side (10 where the API forgot one, 014a: list those), and
+      minutes summing to 990 (1,320 with extra time), except for those sides, sendings-off and
+      injuries with no substitute left. For comparison: 24 of 523 sides fell short in the first
+      load. List finished matches still without a line-up
 - [ ] Players with minutes but no birth date, per season (9 in each of the last two)
 - [ ] `model_rows` for 2024-25 and later is identical to before, column by column
 - [ ] `train --no-write` gives the saved report again

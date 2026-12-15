@@ -16,7 +16,7 @@ otherwise a better score can't be credited to either. 015 also loads the cup mat
 seasons, so 003b can use them if 016 says the extra seasons help.
 
 ## Done
-001, 003, 003a, 004, 006, 008, 010, 011, 011a, 012, 012a, 012b, 012c, 013, 014 (all merged; specs in `tasks/`).
+001, 003, 003a, 004, 006, 008, 010, 011, 011a, 012, 012a, 012b, 012c, 013, 014, 014a (all merged; specs in `tasks/`).
 
 ## Next
 | # | Task | Area | Status |
