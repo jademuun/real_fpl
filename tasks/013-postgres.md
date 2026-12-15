@@ -1,6 +1,6 @@
 # 013: Move the database from SQLite to Postgres
 
-Status: todo   ·   Area: ingest + model + ui   ·   Model tier: sonnet
+Status: in progress   ·   Area: ingest + model + ui   ·   Model tier: sonnet
 
 ## Goal
 Postgres 17 in Docker replaces SQLite everywhere, with **the same data and the same numbers**.
@@ -39,8 +39,10 @@ pure engine swap: no new features, no changed predictions.
 ### Container and configuration
 - `compose.yaml`: one service, container name `postgres`, image `postgres:17`, named volume,
   `restart: unless-stopped`, healthcheck with `pg_isready`, port `127.0.0.1:5432:5432`, admin
-  password from a gitignored `.env`. Never commit a real password. The laptop runs it from the
-  repo; the server runs a copy in its own folder, so the instance doesn't depend on this project.
+  password from a gitignored `.env`. Never commit a real password. Both machines
+  run a copy from `~/services/postgres`, so the instance doesn't depend on this repo or a worktree.
+  **Already written by the planner; the human starts it** and creates `fpl` and `fpl_test` by hand,
+  to learn how it's done. Implementer: never run `docker compose` or change the instance itself.
 - `scripts/create-db.sh <name>`: creates a user and a database it owns, and revokes `CONNECT` from
   `PUBLIC` (by default any user may connect to any database). The user is not a superuser and can't
   create databases or roles. Safe to re-run. It prompts for the password, never takes it as an

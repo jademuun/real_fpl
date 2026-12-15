@@ -11,7 +11,7 @@ How the workflow runs: `docs/operations.md`.
 | 003 | [Two-part model](tasks/003-two-part-model.md) | model | review |
 | 011 | [Risers v2: 3-match window, expected output](tasks/011-risers-window-3.md) | ui | done |
 | 011a | [Risers polish: xGI/90, G+A split, injury badge](tasks/011a-risers-polish.md) | ui | review |
-| 013 | [SQLite → Postgres](tasks/013-postgres.md) | all | todo |
+| 013 | [SQLite → Postgres](tasks/013-postgres.md) | all | in progress |
 | 013a | [Nightly backup on the server](tasks/013a-nightly-backup.md) | ingest | todo (after 013) |
 
 001 and 003 can run in parallel: their "Files to touch" don't overlap (web/ vs model/).
