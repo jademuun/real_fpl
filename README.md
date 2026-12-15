@@ -82,12 +82,13 @@ CLI:
 | Timer | Command | When |
 |---|---|---|
 | `real-fpl-snapshot` | `fetch-fpl --snapshot` | every 4 h: 02, 06, 10, 14, 18, 22:00 (server time) |
-| `real-fpl-full` | `fetch-fpl --all` | Mondays, 08:30 |
+| `real-fpl-full` | `fetch-fpl --all` | daily, 04:00 (was Mondays 08:30 until 2026-12-14) |
 
 - With `REAL_FPL_ENTRY_ID` set (server only), the snapshot run also fetches that FPL team's
   gameweek history and any new gameweek's picks, about 2 requests a day.
-- Snapshots are the time-sensitive part (see above); the weekly full fetch only refreshes
-  history that can always be re-downloaded.
+- Snapshots are the time-sensitive part (see above); the full fetch only refreshes history
+  that can always be re-downloaded. It runs daily because midweek gameweeks made a weekly run
+  leave the model predicting with form one gameweek old (~6 min, ~650 polite requests).
 - Timers use `Persistent=true`, so a run missed while the machine was off happens on next boot.
   A catch-up run records the state at that moment; it cannot recover the missed day.
 - Single ingester by design: a second machine fetching would fork `player_snapshots`. Other
