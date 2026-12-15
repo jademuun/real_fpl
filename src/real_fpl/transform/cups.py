@@ -200,7 +200,10 @@ def match_rows(match: dict[str, Any], club_ids: set[int]) -> tuple[list[dict[str
         for p in (team.get("lineup") or []) + (team.get("substitutes") or []):
             opta = (p.get("altIds") or {}).get("opta")
             pid = to_int(p.get("id"))
-            if not opta or pid not in mins:
+            if not opta:
+                # Never seen in the samples. Without the join key (invariant 1) he can't be
+                # stored, but say so: otherwise a side's minutes quietly stop adding up.
+                log.warning("match %s: player %s of team %s has no opta code, not stored", fid, pid, club)
                 continue
             rows.append({"pl_fixture_id": fid, "opta_code": opta, "pl_team_id": club, **mins[pid]})
             born = birth_date(p.get("birth"))

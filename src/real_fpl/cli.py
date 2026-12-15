@@ -66,11 +66,9 @@ def fetch_fpl(
     # Fixtures in every run, so a match is marked finished within hours, not at 04:00 the
     # next day. Like the entry fetch, its failure must not stop what follows (the snapshot
     # is already stored; --all's histories still have work to do).
-    fixtures_ok = False
     try:
         n = fpl_source.ingest_fixtures(conn)
         console.print(f"[green]fixtures[/green] {n} rows")
-        fixtures_ok = True
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
         console.print(f"[yellow]fixtures fetch failed:[/yellow] {exc}")
@@ -91,11 +89,10 @@ def fetch_fpl(
         if hist["failures"]:
             console.print(f"[yellow]{len(hist['failures'])} players failed[/yellow]")
 
-        # Last, so it can never cost the FPL data above (all of it is already stored). Skipped
-        # when the FPL fixtures request just failed: the network or database is then most
-        # likely down, and the next daily run catches up anyway (stored matches are skipped).
-        if fixtures_ok:
-            _fetch_cups(conn, [], warn_only=True)
+        # Last, so it can never cost the FPL data above (all of it is already stored). It runs
+        # whatever happened to the FPL steps: this is a different API, so one being down says
+        # nothing about the other.
+        _fetch_cups(conn, [], warn_only=True)
 
 
 def _fetch_cups(conn, seasons: list[str], warn_only: bool = False) -> None:

@@ -16,6 +16,7 @@ import uuid
 
 import psycopg
 import pytest
+import requests
 from psycopg import conninfo
 
 TEST_DSN = os.environ.get("REAL_FPL_TEST_DSN") or "host=127.0.0.1 dbname=fpl_test user=fpl"
@@ -26,6 +27,17 @@ def _check_name(dsn: str) -> None:
     if not name.endswith("_test"):
         pytest.exit(f"refusing to run tests against database {name!r}: its name must end in "
                     "'_test' (set REAL_FPL_TEST_DSN)", returncode=2)
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """No test may reach the internet: only the server fetches (CLAUDE.md), and a test that
+    forgot to fake a step would otherwise quietly call a live API. Every fetch in the project
+    goes through requests.Session, so blocking it here covers all of them."""
+    def blocked(self, method, url, *args, **kwargs):
+        raise RuntimeError(f"a test tried to reach the network: {method} {url}")
+
+    monkeypatch.setattr(requests.Session, "request", blocked)
 
 
 @pytest.fixture

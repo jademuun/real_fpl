@@ -387,9 +387,20 @@ def test_all_runs_cups_last_for_the_current_season_only(dsn, monkeypatch):
     assert result.exit_code == 0 and calls == [(None, {"player_list": False})]
 
 
-def test_all_skips_cups_when_the_fpl_fixtures_just_failed(dsn, monkeypatch):
-    # Also what keeps the older --all tests, which fake the fixtures step, off the network.
-    def step(*a, **k):
-        raise AssertionError("must not run")
+def test_all_still_runs_cups_when_the_fpl_fixtures_failed(dsn, monkeypatch):
+    """A different API: FPL being down says nothing about this one."""
+    ran = []
+    def step(conn, seasons=None, **k):
+        ran.append("cups")
+        return {"fixtures": 0, "matches": 0, "skipped": 0, "births": 0, "problems": []}
     result, _ = _all_run(dsn, monkeypatch, step, fixtures_ok=False)
-    assert result.exit_code == 0 and "cup matches" not in result.output
+    assert result.exit_code == 0 and ran == ["cups"]
+
+
+def test_a_player_without_an_opta_code_is_reported_not_silently_dropped(caplog):
+    match = json.loads((Path(__file__).parent / "fixtures" / "pl_official" / "match_one_pl_club.json").read_text())
+    ours = next(x for x in match["teamLists"] if int(x["teamId"]) == 29)   # Sunderland
+    ours["lineup"][0]["altIds"] = {}
+    n = len(ours["lineup"]) + len(ours["substitutes"])
+    rows, _ = t.match_rows(match, {29})
+    assert len(rows) == n - 1 and "no opta code" in caplog.text

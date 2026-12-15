@@ -87,7 +87,7 @@ and log it, to be checked against real data on the server.
 ## Files to touch
 - `config/sources.yaml`, `src/real_fpl/db.py`, `src/real_fpl/cli.py`
 - `src/real_fpl/sources/pl_official.py` (new), `src/real_fpl/transform/cups.py` (new)
-- `tests/test_cups.py` (new). Samples are committed in `tests/fixtures/pl_official/`: real
+- `tests/conftest.py` (block the network in every test), `tests/test_cups.py` (new). Samples are committed in `tests/fixtures/pl_official/`: real
   responses, trimmed. Add hand-made variations in the test itself, not by fetching
 - `docs/data-sources.md` (what we use it for, the gap), `docs/contracts.md` (the two tables),
   `README.md`, CLAUDE.md (`fetch-cups` under Commands, marked SERVER ONLY, and in "never run on
