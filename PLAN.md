@@ -7,14 +7,13 @@ How the workflow runs: `docs/operations.md`.
 ## Now
 | # | Task | Area | Status |
 |---|---|---|---|
-| 014 | European and cup matches (no spec yet: find a source first) | ingest | todo |
+| 014 | [European and cup matches](tasks/014-cup-matches.md) | ingest | todo |
 | 003b | [Better P(plays) from who starts (experiment)](tasks/003b-p-start-features.md) | model | paused (2026-12-15; after 014) |
 
 **014 comes before 003b** (decided 2026-12-15): clubs rotate around midweek European and cup
 matches, so rest and rotation features without them would be wrong for the clubs that rotate most.
-Needs past seasons too (2024-25, 2025-26): the model learns from those. First candidate: the
-Premier League's own API, already an approved source (`docs/data-sources.md`); whether it serves
-other competitions is **not checked yet**.
+Source: the Premier League's own API, checked 2026-12-15: all five competitions, all three
+seasons, with line-ups.
 
 003b changes `features/model_rows.py` and `model/train.py`: not in parallel with 004.
 

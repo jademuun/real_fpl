@@ -1,0 +1,304 @@
+{
+ "pageInfo": {
+  "page": 0,
+  "numPages": 1,
+  "pageSize": 500,
+  "numEntries": 4
+ },
+ "content": [
+  {
+   "id": 132494.0,
+   "status": "L",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1797364800000.0,
+    "label": "Tue 15 Dec 2026, 20:00 GMT"
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1797364800000.0,
+    "label": "Tue 15 Dec 2026, 20:00 GMT"
+   },
+   "gameweek": {
+    "id": 19952.0,
+    "compSeason": {
+     "label": "English League Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_LC",
+      "description": "EFL Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 5.0
+     },
+     "id": 843.0
+    },
+    "gameweek": 5.0,
+    "competitionPhase": {
+     "id": 8191.0,
+     "index": 5.0,
+     "type": "K",
+     "label": "Quarter-Finals",
+     "gameweekRange": [
+      5.0,
+      5.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Manchester City",
+      "club": {
+       "name": "Manchester City",
+       "shortName": "Man City",
+       "abbr": "MCI",
+       "id": 11.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Man City",
+      "id": 11.0
+     },
+     "score": 5.0
+    },
+    {
+     "team": {
+      "name": "Bradford City",
+      "club": {
+       "name": "Bradford City",
+       "shortName": "Bradford",
+       "abbr": "BRA",
+       "id": 32.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Bradford",
+      "id": 32.0
+     },
+     "score": 0.0
+    }
+   ],
+   "extraTime": false,
+   "outcome": null
+  },
+  {
+   "id": 132491.0,
+   "status": "U",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1797449400000.0,
+    "label": "Wed 16 Dec 2026, 19:30 GMT"
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1797449400000.0,
+    "label": "Wed 16 Dec 2026, 19:30 GMT"
+   },
+   "gameweek": {
+    "id": 19952.0,
+    "compSeason": {
+     "label": "English League Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_LC",
+      "description": "EFL Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 5.0
+     },
+     "id": 843.0
+    },
+    "gameweek": 5.0,
+    "competitionPhase": {
+     "id": 8191.0,
+     "index": 5.0,
+     "type": "K",
+     "label": "Quarter-Finals",
+     "gameweekRange": [
+      5.0,
+      5.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Crystal Palace",
+      "club": {
+       "name": "Crystal Palace",
+       "shortName": "Crystal Palace",
+       "abbr": "CRY",
+       "id": 6.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Crystal Palace",
+      "id": 6.0
+     }
+    },
+    {
+     "team": {
+      "name": "Sunderland",
+      "club": {
+       "name": "Sunderland",
+       "shortName": "Sunderland",
+       "abbr": "SUN",
+       "id": 29.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Sunderland",
+      "id": 29.0
+     }
+    }
+   ],
+   "extraTime": false,
+   "outcome": null
+  },
+  {
+   "id": 131353.0,
+   "status": "C",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1787683500000.0,
+    "label": "Tue 25 Aug 2026, 19:45 BST",
+    "gmtOffset": 1.0
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1787683500000.0,
+    "label": "Tue 25 Aug 2026, 19:45 BST",
+    "gmtOffset": 1.0
+   },
+   "gameweek": {
+    "id": 19881.0,
+    "compSeason": {
+     "label": "English League Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_LC",
+      "description": "EFL Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 5.0
+     },
+     "id": 843.0
+    },
+    "gameweek": 2.0,
+    "competitionPhase": {
+     "id": 8176.0,
+     "index": 2.0,
+     "type": "K",
+     "label": "2nd Round",
+     "gameweekRange": [
+      2.0,
+      2.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Ipswich Town",
+      "club": {
+       "name": "Ipswich Town",
+       "shortName": "Ipswich",
+       "abbr": "IPS",
+       "id": 8.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Ipswich",
+      "id": 8.0
+     },
+     "score": 3.0
+    },
+    {
+     "team": {
+      "name": "Leicester City",
+      "club": {
+       "name": "Leicester City",
+       "shortName": "Leicester",
+       "abbr": "LEI",
+       "id": 26.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Leicester",
+      "id": 26.0
+     },
+     "score": 1.0
+    }
+   ],
+   "extraTime": false,
+   "outcome": "H"
+  },
+  {
+   "id": 131361.0,
+   "status": "C",
+   "kickoff": {
+    "completeness": 3.0,
+    "millis": 1787683500000.0,
+    "label": "Tue 25 Aug 2026, 19:45 BST",
+    "gmtOffset": 1.0
+   },
+   "provisionalKickoff": {
+    "completeness": 3.0,
+    "millis": 1787683500000.0,
+    "label": "Tue 25 Aug 2026, 19:45 BST",
+    "gmtOffset": 1.0
+   },
+   "gameweek": {
+    "id": 19881.0,
+    "compSeason": {
+     "label": "English League Cup Season 2026/2027",
+     "competition": {
+      "abbreviation": "EN_LC",
+      "description": "EFL Cup",
+      "level": "SEN",
+      "source": "",
+      "id": 5.0
+     },
+     "id": 843.0
+    },
+    "gameweek": 2.0,
+    "competitionPhase": {
+     "id": 8176.0,
+     "index": 2.0,
+     "type": "K",
+     "label": "2nd Round",
+     "gameweekRange": [
+      2.0,
+      2.0
+     ]
+    }
+   },
+   "teams": [
+    {
+     "team": {
+      "name": "Plymouth Argyle",
+      "club": {
+       "name": "Plymouth Argyle",
+       "shortName": "Plymouth",
+       "abbr": "PLY",
+       "id": 174.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Plymouth",
+      "id": 174.0
+     },
+     "score": 2.0
+    },
+    {
+     "team": {
+      "name": "Coventry City",
+      "club": {
+       "name": "Coventry City",
+       "shortName": "Coventry",
+       "abbr": "COV",
+       "id": 5.0
+      },
+      "teamType": "FIRST",
+      "shortName": "Coventry",
+      "id": 5.0
+     },
+     "score": 4.0
+    }
+   ],
+   "extraTime": false,
+   "outcome": "A"
+  }
+ ]
+}
