@@ -286,10 +286,28 @@ def test_opponent_is_measured_as_of_the_same_deadline(built):
     assert feature(built, "p_reg", 4, 42, "opp_n") == 3   # vs team 2
 
 
-def test_dc_rate_is_null_where_it_cannot_score(built):
-    assert feature(built, "p_reg", 3, 41, "dc_hit_rate") == pytest.approx(1.0)  # DEF, 11 >= 10
-    assert feature(built, "p_move", 3, 31, "dc_hit_rate") is None              # FWD
-    assert feature(built, "p_left", 2, 21, "dc_hit_rate") is None              # GKP
+@pytest.mark.parametrize("opta, dc, expected", [
+    ("p_reg", 9, 0.0), ("p_reg", 10, 1.0),      # DEF: 10
+    ("p_t4", 11, 0.0), ("p_t4", 12, 1.0),       # MID: 12
+    ("p_move", 11, 0.0), ("p_move", 12, 1.0),   # FWD: 12, like MID
+    ("p_gk", 30, None),                         # GKP: can't earn DC points at all
+    ("p_reg", None, None), ("p_move", None, None),  # stat not measured (2024-25)
+])
+def test_dc_hit_rate_uses_the_positions_threshold(built, opta, dc, expected):
+    # A keeper WITH minutes: p_left never plays, so his NULL would prove nothing.
+    db.upsert(built, "player_gw", [
+        {"season": S, "gameweek": 1, "opta_code": "p_gk", "fpl_fixture_id": 11, "was_home": 1,
+         "minutes": 90, "total_points": 2, "starts": 1, "value": 50}],
+        key=("season", "gameweek", "opta_code", "fpl_fixture_id"))
+    db.upsert(built, "season_players", [{"season": S, "opta_code": "p_gk", "position": "GKP"}],
+              key=("season", "opta_code"))
+    built.execute("UPDATE player_gw SET defensive_contribution = %s", (dc,))
+    built.commit()
+    build_all(built)
+    # Before GW2 every one of them has played exactly one match (GW1).
+    rates = {r[0] for r in built.execute(
+        "SELECT dc_hit_rate FROM model_rows WHERE opta_code=%s AND decision_gw=2", (opta,))}
+    assert rates == {expected}
 
 
 def test_an_unsettled_match_stays_out_of_every_running_total(built):

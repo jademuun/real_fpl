@@ -27,7 +27,7 @@ seasons, with line-ups.
 | 002 | [Targets for best-fixture clubs](tasks/002-fixture-targets.md) | ui | todo |
 | 005 | [Schedule-adjusted strength](tasks/005-schedule-adjusted-strength.md) | model | todo |
 | 007 | [Set-piece takers](tasks/007-set-piece-takers.md) | model | todo |
-| 008 | [Position-aware defensive contribution](tasks/008-defensive-contribution.md) | model | todo |
+| 008 | [Position-aware defensive contribution](tasks/008-defensive-contribution.md) | model | review |
 | 013a | [Nightly backup on the server](tasks/013a-nightly-backup.md) | ingest | parked (2026-12-15; until Erik asks) |
 | 009 | [Injury news return dates](tasks/009-injury-news-dates.md) | model | todo |
 
