@@ -103,6 +103,16 @@ def test_a_red_card_ends_the_minutes_and_is_logged(caplog):
     assert "sending-off" in caplog.text
 
 
+def test_a_second_yellow_is_a_sending_off():
+    m = mins(synth([ev(5, "B", "Y", 1200, "1"), ev(5, "B", "Y", 4200, "2")]))
+    assert m["p5"] == (1, 0, 70)
+
+
+def test_a_second_yellow_also_reported_as_a_red_counts_once():
+    m = mins(synth([ev(5, "B", "Y", 1200, "1"), ev(5, "B", "Y", 4200, "2"), ev(5, "B", "R", 4260, "2")]))
+    assert m["p5"] == (1, 0, 70)
+
+
 def test_a_card_for_someone_not_on_the_pitch_changes_nothing():
     assert mins(synth([ev(13, "B", "R", 3600, "2")]))["p13"] == (0, 0, 0)
 
@@ -260,6 +270,25 @@ def test_a_vanished_upcoming_match_is_deleted_but_a_finished_one_never(conn, wor
     assert count(conn, "cup_player_match") > 0
 
 
+def test_a_list_without_any_of_our_clubs_deletes_nothing(conn, world):
+    run(conn, world)
+    world.lists[5] = list_of([entry(777, 90, 91, "U")])
+    run(conn, world)
+    assert conn.execute("SELECT 1 FROM cup_fixtures WHERE pl_fixture_id = 132491").fetchone()
+
+
+def test_a_finished_match_stays_finished_whatever_a_later_list_says(conn, world):
+    """Turned back into "U", it would be deleted, line-ups included, once a list omits it."""
+    run(conn, world)
+    lineups = count(conn, "cup_player_match")
+    world.lists[2] = list_of([entry(132215, MILAN, SUNDERLAND, "U"), entry(124478, LIVERPOOL, NEWCASTLE, "C")])
+    run(conn, world)
+    world.lists[2] = list_of([entry(124478, LIVERPOOL, NEWCASTLE, "C")])
+    run(conn, world)
+    assert conn.execute("SELECT status FROM cup_fixtures WHERE pl_fixture_id = 132215").fetchone()[0] == "C"
+    assert count(conn, "cup_player_match") == lineups
+
+
 def test_a_missing_lineup_is_skipped_then_retried_and_others_still_stored(conn, world):
     broken = sample("match_one_pl_club")
     broken["teamLists"] = []
@@ -337,6 +366,11 @@ def test_the_player_list_fills_birth_dates_only_with_a_season_backfill(conn, wor
     run(conn, world, player_list=True)
     assert world.count("cup-players") == 2                    # the page, then the empty one
     assert conn.execute("SELECT birth_date FROM players WHERE opta_code = 'p232980'").fetchone()[0] == "2000-01-04"
+
+
+def test_an_empty_player_list_is_reported(conn, world):
+    r = run(conn, world, player_list=True)                    # world.players is empty
+    assert any("player list" in p for p in r["problems"])
 
 
 # --- fetch-fpl --all --------------------------------------------------------

@@ -145,6 +145,7 @@ def minutes_by_player(match: dict[str, Any]) -> dict[int, dict[str, int]]:
     on: dict[int, int] = {}
     off: dict[int, int] = {}
     sent_off: dict[int, int] = {}
+    booked: set[int] = set()
     for e in match.get("events") or []:
         pid, minute = to_int(e.get("personId")), _event_minute(e)
         if pid is None or minute is None:
@@ -153,13 +154,16 @@ def minutes_by_player(match: dict[str, Any]) -> dict[int, dict[str, int]]:
             on[pid] = minute
         elif e.get("type") == "S" and e.get("description") == "OFF":
             off[pid] = minute
-        elif e.get("type") == "B" and e.get("description") != "Y":
+        elif e.get("type") == "B" and e.get("description") == "Y" and pid not in booked:
+            booked.add(pid)  # a first yellow: he plays on
+        elif e.get("type") == "B":
+            # A second yellow (we don't know if the API has its own code for it) or another card.
             # Only the yellow code ("Y") has been seen in real data, and no sample has a red.
             # Anything else on a card event is treated as a sending-off, loudly, so the first
             # real one gets checked against the API (see the spec's server check).
             log.warning("match %s: card event %r for person %s treated as a sending-off at "
                         "minute %s", match.get("id"), e.get("description"), pid, minute)
-            sent_off[pid] = minute
+            sent_off.setdefault(pid, minute)  # the first one counts, if it is reported twice
 
     out: dict[int, dict[str, int]] = {}
     for team in match.get("teamLists") or []:

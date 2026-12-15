@@ -73,7 +73,23 @@ def _ingest_list(conn, fetcher, season: str, competition: str, cfg: dict, clubs:
     payload = fetcher.get_json(_url("fixtures"), params, label="cup-fixtures")
     content = t.check_list(payload)  # BadList: store nothing, delete nothing
     rows = t.fixture_rows(content, season, competition, clubs)
-    upsert(conn, "cup_fixtures", rows, key=("pl_fixture_id",))
+    if not rows:
+        # A full list without one of our clubs: either none is in this competition (normal,
+        # nothing is stored then either) or something is wrong. Deleting "what is no longer
+        # listed" would in the second case wipe every upcoming match, so delete nothing.
+        return 0
+    # "Finished" is final. If a later list calls a finished match anything else, keep ours:
+    # a match turned back into "upcoming" could be deleted below, line-ups included.
+    finished = {r[0] for r in conn.execute(
+        "SELECT pl_fixture_id FROM cup_fixtures WHERE season = %s AND competition = %s AND status = 'C'",
+        (season, competition))}
+    reopened = [r["pl_fixture_id"] for r in rows
+                if r["pl_fixture_id"] in finished and r["status"] != "C"]
+    if reopened:
+        log.warning("%s %s: finished match(es) %s listed as unfinished; kept as finished",
+                    season, competition, reopened)
+    upsert(conn, "cup_fixtures", [r for r in rows if r["pl_fixture_id"] not in reopened],
+           key=("pl_fixture_id",))
 
     # Matches that were moved or cancelled disappear from the list. Only unplayed ones are
     # removed: a finished match is history and never goes, whatever the list says today.
@@ -126,6 +142,8 @@ def _ingest_player_list(conn, fetcher, season: str) -> int:
                   "id": -1, "page": page, "pageSize": 100}
         payload = fetcher.get_json(_url("players"), params, label="cup-players")
         if not payload.get("content"):
+            if page == 0:  # the end of the list is an empty page, but not the very first one
+                raise t.BadList("the player list is empty")
             break
         filled += fill_birth_dates(conn, t.player_list_births(payload))
     return filled

@@ -90,7 +90,7 @@ def fetch_fpl(
             console.print(f"[yellow]{len(hist['failures'])} players failed[/yellow]")
 
         # Last, so it can never cost the FPL data above (all of it is already stored). It runs
-        # whatever happened to the FPL steps: this is a different API, so one being down says
+        # even if the FPL fixtures step failed: this is a different API, so one being down says
         # nothing about the other.
         _fetch_cups(conn, [], warn_only=True)
 
