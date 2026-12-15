@@ -20,10 +20,12 @@ after the deadline: using it would be the leak this rule must not have.
 
 from __future__ import annotations
 
-import sqlite3
+import psycopg
 
 import numpy as np
 import pandas as pd
+
+from ..db import read_df
 
 # The flag is about the next round, so it applies to horizon 0 -- except
 # status 'u' (unavailable: mostly left the club or loaned out), who doesn't come
@@ -38,13 +40,14 @@ HORIZONS = (0,)
 GONE = ("u",)
 
 
-def chances(conn: sqlite3.Connection) -> pd.DataFrame:
+def chances(conn: psycopg.Connection) -> pd.DataFrame:
     """One row per (season, decision_gw, opta_code) that has a snapshot before
     that deadline: the newest one, its chance (0-100) and status.
 
     chance_next is NULL when FPL has no concern: that means "fit", not 0%.
     """
-    return pd.read_sql(
+    return read_df(
+        conn,
         """
         WITH latest AS (
             SELECT season, gameweek, MAX(snapshot_ts) AS snapshot_ts
@@ -57,7 +60,6 @@ def chances(conn: sqlite3.Connection) -> pd.DataFrame:
         FROM player_snapshots s
         JOIN latest l USING (season, gameweek, snapshot_ts)
         """,
-        conn,
     )
 
 
@@ -88,7 +90,7 @@ def cap(p: pd.Series, chance_next: pd.Series, horizon: pd.Series, status: pd.Ser
     return pd.Series(np.minimum(p, ceiling), index=p.index)
 
 
-def attach(df: pd.DataFrame, conn: sqlite3.Connection) -> pd.DataFrame:
+def attach(df: pd.DataFrame, conn: psycopg.Connection) -> pd.DataFrame:
     """df plus `chance_next` and `status` (NaN where there is no snapshot
     before the deadline).
 

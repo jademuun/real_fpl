@@ -100,8 +100,8 @@ class StubFetcher:
 
 
 @pytest.fixture
-def conn(tmp_path, monkeypatch):
-    c = db.connect(tmp_path / "t.db")
+def conn(dsn):
+    c = db.connect(dsn)
     db.init_db(c)
     db.upsert(c, "season_players",
               [{"season": S, "opta_code": "p10", "fpl_element_id": 10},
@@ -181,7 +181,7 @@ def test_reparse_uses_the_newest_archived_response(conn, tmp_path, monkeypatch):
         with gzip.open(tmp_path / name, "wt") as fh:
             json.dump(body, fh)
         conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
-                     " VALUES (?, 'fpl', ?, 200, ?)",
+                     " VALUES (%s, 'fpl', %s, 200, %s)",
                      (f"https://x/api/entry/1/event/{gw}/picks/", fetched_at, name))
 
     # At the deadline: no subs yet. After the gameweek: one sub. Newest wins.
@@ -193,12 +193,12 @@ def test_reparse_uses_the_newest_archived_response(conn, tmp_path, monkeypatch):
     with gzip.open(tmp_path / "t1.json.gz", "wt") as fh:
         json.dump(TRANSFERS[:1], fh)
     conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
-                 " VALUES ('https://x/api/entry/1/transfers/', 'fpl', ?, 200, 't1.json.gz')",
+                 " VALUES ('https://x/api/entry/1/transfers/', 'fpl', %s, 200, 't1.json.gz')",
                  ("2026-08-20T11:00:00+00:00",))
     with gzip.open(tmp_path / "t2.json.gz", "wt") as fh:
         json.dump(TRANSFERS, fh)
     conn.execute("INSERT INTO raw_fetches (url, source, fetched_at, http_status, path)"
-                 " VALUES ('https://x/api/entry/1/transfers/', 'fpl', ?, 200, 't2.json.gz')",
+                 " VALUES ('https://x/api/entry/1/transfers/', 'fpl', %s, 200, 't2.json.gz')",
                  ("2026-08-28T11:00:00+00:00",))
     r = fpl_source.reparse_entry(conn, 1)
     assert r == {"gameweeks": [1, 2], "auto_subs": 1, "transfers": 3, "missing_files": 1}

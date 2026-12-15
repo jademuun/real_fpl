@@ -1,6 +1,6 @@
 """Export tables to CSV or Parquet.
 
-SQLite is the store; these are the hand-off format for pandas, Excel or
+Postgres is the store; these are the hand-off format for pandas, Excel or
 whatever the analysis stage uses. Exports are disposable -- always regenerate
 rather than edit one and treat it as the source of truth.
 
@@ -14,10 +14,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pandas as pd
-
 from .config import EXPORT_DIR
-from .db import ALL_TABLES
+from .db import ALL_TABLES, read_df
 
 # A player-gameweek row joined to who the player actually is -- the shape the
 # feature-engineering stage will want, rather than a bare fact table.
@@ -44,7 +42,7 @@ FROM player_gw g
 LEFT JOIN players p ON p.opta_code = g.opta_code
 LEFT JOIN teams   t ON t.fpl_team_id = p.fpl_team_id  AND t.season = g.season
 LEFT JOIN teams   o ON o.fpl_team_id = g.opponent_team AND o.season = g.season
-ORDER BY g.season, g.gameweek, p.web_name
+ORDER BY g.season, g.gameweek, p.web_name NULLS FIRST
 """
 
 VIEWS = {"player_gw_enriched": PLAYER_GW_ENRICHED}
@@ -52,9 +50,9 @@ VIEWS = {"player_gw_enriched": PLAYER_GW_ENRICHED}
 
 def export(conn, table: str, fmt: str = "csv", out_dir: Path | None = None) -> Path:
     if table in VIEWS:
-        df = pd.read_sql_query(VIEWS[table], conn)
+        df = read_df(conn, VIEWS[table])
     elif table in ALL_TABLES:
-        df = pd.read_sql_query(f"SELECT * FROM {table}", conn)
+        df = read_df(conn, f"SELECT * FROM {table}")
     else:
         raise ValueError(
             f"unknown table {table!r}; choose from "

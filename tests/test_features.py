@@ -55,8 +55,8 @@ PLAYER_GW = [
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = db.connect(tmp_path / "t.db")
+def conn(dsn):
+    c = db.connect(dsn)
     db.init_db(c)
     db.upsert(c, "fixtures", [
         {"season": S, "fpl_fixture_id": i, "gameweek": gw, "kickoff_utc": ko,
@@ -75,7 +75,7 @@ def conn(tmp_path):
 def rows(conn, opta, t):
     return [tuple(r) for r in conn.execute(
         f"SELECT gameweek, horizon, fpl_fixture_id, team, points FROM {TABLE} "
-        "WHERE opta_code=? AND decision_gw=? ORDER BY kickoff_utc", (opta, t))]
+        "WHERE opta_code=%s AND decision_gw=%s ORDER BY kickoff_utc", (opta, t))]
 
 
 def test_blank_gameweek_does_not_stretch_the_window(conn):
@@ -141,13 +141,13 @@ POSITIONS = {"p_reg": "DEF", "p_new": "MID", "p_move": "FWD", "p_left": "GKP"}
 @pytest.fixture
 def built(conn):
     for fx, (h, a) in SCORES.items():
-        conn.execute("UPDATE fixtures SET team_h_score=?, team_a_score=? "
-                     "WHERE season=? AND fpl_fixture_id=?", (h, a, S, fx))
+        conn.execute("UPDATE fixtures SET team_h_score=%s, team_a_score=%s "
+                     "WHERE season=%s AND fpl_fixture_id=%s", (h, a, S, fx))
     # Simple, hand-checkable stats derived from each row's points and minutes.
     conn.execute("""UPDATE player_gw SET
         expected_goals = total_points / 10.0, expected_assists = 0.0,
         expected_goal_involvements = total_points / 10.0,
-        starts = minutes >= 60, bonus = 0, bps = 10, value = 50,
+        starts = (minutes >= 60)::int, bonus = 0, bps = 10, value = 50,
         defensive_contribution = 11""")
     db.upsert(conn, "season_players",
               [{"season": S, "opta_code": o, "position": p} for o, p in POSITIONS.items()],
@@ -158,8 +158,8 @@ def built(conn):
 
 
 def feature(conn, opta, t, fixture, col):
-    return conn.execute(f"SELECT {col} FROM model_rows WHERE opta_code=? AND decision_gw=? "
-                        "AND fpl_fixture_id=?", (opta, t, fixture)).fetchone()[0]
+    return conn.execute(f"SELECT {col} FROM model_rows WHERE opta_code=%s AND decision_gw=%s "
+                        "AND fpl_fixture_id=%s", (opta, t, fixture)).fetchone()[0]
 
 
 def test_player_features_use_matches_before_the_deadline(built):
@@ -196,7 +196,7 @@ def _features_before(conn, last_t):
     cols = ", ".join(FEATURES)
     return conn.execute(
         f"SELECT season, opta_code, decision_gw, fpl_fixture_id, {cols} FROM model_rows "
-        "WHERE decision_gw <= ? ORDER BY 1, 2, 3, 4", (last_t,)).fetchall()
+        "WHERE decision_gw <= %s ORDER BY 1, 2, 3, 4", (last_t,)).fetchall()
 
 
 @pytest.mark.parametrize("t", [2, 3, 4, 5])
@@ -211,8 +211,8 @@ def test_no_feature_sees_the_future(built, t):
                      starts = 1, expected_goals = expected_goals + 0.9,
                      expected_goal_involvements = expected_goal_involvements + 0.9,
                      value = value + 9, bonus = 3, bps = 40, defensive_contribution = 0
-                     WHERE gameweek >= ?""", (t,))
-    built.execute("UPDATE fixtures SET team_h_score = team_h_score + 3 WHERE gameweek >= ?", (t,))
+                     WHERE gameweek >= %s""", (t,))
+    built.execute("UPDATE fixtures SET team_h_score = team_h_score + 3 WHERE gameweek >= %s", (t,))
     built.commit()
     build_all(built)
 

@@ -20,8 +20,8 @@ S = "2099-00"
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = db.connect(tmp_path / "t.db")
+def conn(dsn):
+    c = db.connect(dsn)
     db.init_db(c)
     # Team 1: GW5 once, GW6 blank, GW7 twice.
     db.upsert(c, "fixtures", [
@@ -37,7 +37,7 @@ ROWS = [(S, "p1", 5, 51, 5, 0, 2.25), (S, "p1", 5, 71, 7, 2, 1.5), (S, "p1", 5, 
 def gw_rows(conn, version="m"):
     return [tuple(r) for r in conn.execute(
         "SELECT gameweek, pred_points, n_fixtures FROM predictions_gw "
-        "WHERE opta_code='p1' AND model_version=? ORDER BY gameweek", (version,))]
+        "WHERE opta_code='p1' AND model_version=%s ORDER BY gameweek", (version,))]
 
 
 def test_gameweek_view_shows_blank_as_zero_and_sums_doubles(conn):
@@ -49,7 +49,7 @@ def test_rewrite_replaces_that_deadline_only(conn):
     write_predictions(conn, "m", ROWS)
     write_predictions(conn, "m", [(S, "p1", 4, 51, 5, 1, 9.0)])            # older deadline kept
     write_predictions(conn, "m", [(S, "p1", 5, 51, 5, 0, 1.0)])            # GW5 deadline replaced
-    n = conn.execute("SELECT decision_gw, COUNT(*) FROM predictions GROUP BY 1").fetchall()
+    n = conn.execute("SELECT decision_gw, COUNT(*) FROM predictions GROUP BY 1 ORDER BY 1").fetchall()
     assert [tuple(r) for r in n] == [(4, 1), (5, 1)]
 
 
@@ -162,16 +162,16 @@ def test_if_plays_sums_over_double_gw_and_is_null_for_blank_and_missing(conn):
     write_predictions(conn, "two", s_rows)
     write_predictions(conn, "plain", ROWS)           # no S: stored as NULL
     q = ("SELECT gameweek, pred_points_if_plays FROM predictions_gw "
-         "WHERE opta_code='p1' AND model_version=? ORDER BY gameweek")
+         "WHERE opta_code='p1' AND model_version=%s ORDER BY gameweek")
     assert [tuple(r) for r in conn.execute(q, ("two",))] == [(5, 4.0), (6, None), (7, 5.0)]
     assert [r[1] for r in conn.execute(q, ("plain",))] == [None, None, None]
 
 
-def test_ensure_schema_adds_the_column_to_an_old_table_and_is_idempotent(tmp_path):
+def test_ensure_schema_adds_the_column_to_an_old_table_and_is_idempotent(dsn):
     from real_fpl.model.predictions import ensure_schema
-    c = db.connect(tmp_path / "old.db")
+    c = db.connect(dsn)
     db.init_db(c)
-    c.executescript("""
+    c.execute("""
         CREATE TABLE predictions (
             season TEXT NOT NULL, opta_code TEXT NOT NULL, decision_gw INTEGER NOT NULL,
             fpl_fixture_id INTEGER NOT NULL, gameweek INTEGER NOT NULL, horizon INTEGER NOT NULL,

@@ -15,8 +15,8 @@ from real_fpl.export import export
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = db.connect(tmp_path / "test.db")
+def conn(dsn):
+    c = db.connect(dsn)
     db.init_db(c)
 
     db.upsert(c, "teams", [

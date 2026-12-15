@@ -13,54 +13,56 @@ means in one place (config/sources.yaml).
 from __future__ import annotations
 
 import math
-import sqlite3
+import psycopg
 from datetime import datetime, timezone
 from typing import Any
+
+from .. import db
 
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
 
 # Whitelist of sortable columns: the key comes from the URL (?sort=price), the
 # value is the SQL that sorts by it. User input only ever *selects* a key from
 # this dict and is never pasted into the SQL text, which is what makes
-# `ORDER BY {expr}` safe. Placeholders (?) can't be used for ORDER BY columns,
+# `ORDER BY {expr}` safe. Placeholders (%s) can't be used for ORDER BY columns,
 # so a whitelist is the standard answer.
 SORTS: dict[str, str] = {
-    "name": "p.web_name COLLATE NOCASE",
+    "name": "lower(p.web_name)",
     "team": "t.short_name",
-    "pos": "position",
+    "pos": "COALESCE(sp.position, p.position)",
     "price": "s.now_cost",
     "form": "s.form",
     "selected": "s.selected_by_percent",
     "points": "s.total_points",
     # Only meaningful when predictions exist; otherwise every row is NULL and
     # the sort is a no-op rather than an error.
-    "pred": "pred_points",
+    "pred": "pg.pred_points",
 }
 DEFAULT_SORT = "points"
 
 
-def _rows(cur: sqlite3.Cursor) -> list[dict[str, Any]]:
+def _rows(cur: psycopg.Cursor) -> list[dict[str, Any]]:
     return [dict(r) for r in cur.fetchall()]
 
 
-def teams(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
+def teams(conn: psycopg.Connection, season: str) -> list[dict[str, Any]]:
     return _rows(
         conn.execute(
-            "SELECT fpl_team_id, name, short_name FROM teams WHERE season = ? ORDER BY name",
+            "SELECT fpl_team_id, name, short_name FROM teams WHERE season = %s ORDER BY name",
             (season,),
         )
     )
 
 
-def latest_snapshot_ts(conn: sqlite3.Connection, season: str) -> str | None:
+def latest_snapshot_ts(conn: psycopg.Connection, season: str) -> str | None:
     row = conn.execute(
-        "SELECT MAX(snapshot_ts) FROM player_snapshots WHERE season = ?", (season,)
+        "SELECT MAX(snapshot_ts) FROM player_snapshots WHERE season = %s", (season,)
     ).fetchone()
     return row[0] if row else None
 
 
 def latest_players(
-    conn: sqlite3.Connection,
+    conn: psycopg.Connection,
     season: str,
     *,
     pos: str | None = None,
@@ -83,22 +85,22 @@ def latest_players(
     if sort not in SORTS:
         sort = DEFAULT_SORT
 
-    where = ["s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots WHERE season = :season)"]
+    where = ["s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots WHERE season = %(season)s)"]
     params: dict[str, Any] = {"season": season}
     if pos in POSITIONS:
-        where.append("COALESCE(sp.position, p.position) = :pos")
+        where.append("COALESCE(sp.position, p.position) = %(pos)s")
         params["pos"] = pos
     if team is not None:
-        where.append("t.fpl_team_id = :team")
+        where.append("t.fpl_team_id = %(team)s")
         params["team"] = team
     if q:
         # Match any of the name fields, so "Bruno" and "Fernandes" both work.
         where.append(
-            "(p.web_name LIKE :q OR p.first_name LIKE :q OR p.second_name LIKE :q)"
+            "(p.web_name ILIKE %(q)s OR p.first_name ILIKE %(q)s OR p.second_name ILIKE %(q)s)"
         )
         params["q"] = f"%{q}%"
     if max_price is not None:
-        where.append("s.now_cost <= :max_cost")
+        where.append("s.now_cost <= %(max_cost)s")
         # Prices are stored in tenths of a million (FPL's unit); the page talks in £m.
         params["max_cost"] = round(max_price * 10)
 
@@ -108,17 +110,20 @@ def latest_players(
         pred_select = "pg.pred_points, pg.n_fixtures"
         pred_join = """
         LEFT JOIN predictions_gw pg
-               ON pg.season = :season AND pg.opta_code = s.opta_code
-              AND pg.decision_gw = :decision_gw AND pg.gameweek = :decision_gw
-              AND pg.model_version = :model_version"""
+               ON pg.season = %(season)s AND pg.opta_code = s.opta_code
+              AND pg.decision_gw = %(decision_gw)s AND pg.gameweek = %(decision_gw)s
+              AND pg.model_version = %(model_version)s"""
         params.update(decision_gw=pred["decision_gw"], model_version=pred["model_version"])
     else:
         pred_select = "NULL AS pred_points, NULL AS n_fixtures"
         pred_join = ""
 
-    # SQLite sorts NULLs first in ascending order; push them last either way
-    # so "no value" never tops the table.
+    # Push NULLs last either way so "no value" never tops the table. (The IS NULL key does
+    # it explicitly; engines disagree on where NULLs go by default.)
     direction = "DESC" if desc else "ASC"
+    sort_expr = SORTS[sort]
+    if sort == "pred" and not pred:
+        sort_expr = "CAST(NULL AS DOUBLE PRECISION)"   # no predictions: the sort is a no-op
     sql = f"""
         SELECT s.opta_code, p.web_name, p.first_name, p.second_name,
                COALESCE(sp.position, p.position) AS position,
@@ -129,18 +134,18 @@ def latest_players(
                {pred_select}
         FROM player_snapshots s
         JOIN players p ON p.opta_code = s.opta_code
-        LEFT JOIN season_players sp ON sp.opta_code = s.opta_code AND sp.season = :season
-        LEFT JOIN teams t ON t.season = :season
+        LEFT JOIN season_players sp ON sp.opta_code = s.opta_code AND sp.season = %(season)s
+        LEFT JOIN teams t ON t.season = %(season)s
                          AND t.fpl_team_id = COALESCE(sp.fpl_team_id, p.fpl_team_id)
         {pred_join}
         WHERE {' AND '.join(where)}
-        ORDER BY {SORTS[sort]} IS NULL, {SORTS[sort]} {direction}, p.web_name COLLATE NOCASE
+        ORDER BY {sort_expr} IS NULL, {sort_expr} {direction}, lower(p.web_name)
     """
     return _rows(conn.execute(sql, params))
 
 
 def player_header(
-    conn: sqlite3.Connection, opta_code: str, season: str
+    conn: psycopg.Connection, opta_code: str, season: str
 ) -> dict[str, Any] | None:
     """Who the player is, plus his latest snapshot if he has one this season.
 
@@ -155,31 +160,31 @@ def player_header(
                s.chance_of_playing_next_round, s.selected_by_percent, s.form,
                s.total_points, s.snapshot_ts
         FROM players p
-        LEFT JOIN season_players sp ON sp.opta_code = p.opta_code AND sp.season = :season
-        LEFT JOIN teams t ON t.season = :season
+        LEFT JOIN season_players sp ON sp.opta_code = p.opta_code AND sp.season = %(season)s
+        LEFT JOIN teams t ON t.season = %(season)s
                          AND t.fpl_team_id = COALESCE(sp.fpl_team_id, p.fpl_team_id)
         LEFT JOIN player_snapshots s
                ON s.opta_code = p.opta_code
               AND s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
-                                   WHERE season = :season AND opta_code = p.opta_code)
-        WHERE p.opta_code = :code
+                                   WHERE season = %(season)s AND opta_code = p.opta_code)
+        WHERE p.opta_code = %(code)s
         """,
         {"code": opta_code, "season": season},
     ).fetchone()
     return dict(row) if row else None
 
 
-def player_seasons(conn: sqlite3.Connection, opta_code: str) -> list[str]:
+def player_seasons(conn: psycopg.Connection, opta_code: str) -> list[str]:
     """Seasons this player has match rows for, newest first."""
     cur = conn.execute(
-        "SELECT DISTINCT season FROM player_gw WHERE opta_code = ? ORDER BY season DESC",
+        "SELECT DISTINCT season FROM player_gw WHERE opta_code = %s ORDER BY season DESC",
         (opta_code,),
     )
     return [r[0] for r in cur.fetchall()]
 
 
 def player_season_context(
-    conn: sqlite3.Connection, opta_code: str, season: str
+    conn: psycopg.Connection, opta_code: str, season: str
 ) -> dict[str, Any] | None:
     """Position and club *in that season*, which may differ from today's.
 
@@ -191,7 +196,7 @@ def player_season_context(
         SELECT sp.position, t.name AS team, t.short_name AS team_short
         FROM season_players sp
         LEFT JOIN teams t ON t.season = sp.season AND t.fpl_team_id = sp.fpl_team_id
-        WHERE sp.opta_code = ? AND sp.season = ?
+        WHERE sp.opta_code = %s AND sp.season = %s
         """,
         (opta_code, season),
     ).fetchone()
@@ -199,7 +204,7 @@ def player_season_context(
 
 
 def player_gameweeks(
-    conn: sqlite3.Connection, opta_code: str, season: str
+    conn: psycopg.Connection, opta_code: str, season: str
 ) -> list[dict[str, Any]]:
     """One row per match (a double gameweek gives two rows for the same GW)."""
     return _rows(
@@ -213,8 +218,8 @@ def player_gameweeks(
                    g.value / 10.0 AS price
             FROM player_gw g
             LEFT JOIN teams o ON o.season = g.season AND o.fpl_team_id = g.opponent_team
-            WHERE g.opta_code = ? AND g.season = ?
-            ORDER BY g.gameweek, g.kickoff_utc
+            WHERE g.opta_code = %s AND g.season = %s
+            ORDER BY g.gameweek, g.kickoff_utc NULLS FIRST
             """,
             (opta_code, season),
         )
@@ -240,10 +245,10 @@ def per_gameweek_series(matches: list[dict[str, Any]]) -> dict[str, list]:
     }
 
 
-def next_gameweek(conn: sqlite3.Connection, season: str) -> int | None:
+def next_gameweek(conn: psycopg.Connection, season: str) -> int | None:
     """The earliest gameweek that still has an unplayed fixture."""
     row = conn.execute(
-        "SELECT MIN(gameweek) FROM fixtures WHERE season = ? AND finished = 0 "
+        "SELECT MIN(gameweek) FROM fixtures WHERE season = %s AND finished = 0 "
         "AND gameweek IS NOT NULL",
         (season,),
     ).fetchone()
@@ -251,7 +256,7 @@ def next_gameweek(conn: sqlite3.Connection, season: str) -> int | None:
 
 
 def upcoming_gameweek(
-    conn: sqlite3.Connection, season: str, now: datetime | None = None
+    conn: psycopg.Connection, season: str, now: datetime | None = None
 ) -> int | None:
     """The next gameweek whose matches haven't started: the one transfers are for.
 
@@ -267,8 +272,8 @@ def upcoming_gameweek(
         """
         SELECT MIN(gameweek) FROM (
             SELECT gameweek, MIN(kickoff_utc) AS first_kickoff FROM fixtures
-            WHERE season = ? AND gameweek IS NOT NULL GROUP BY gameweek)
-        WHERE first_kickoff > ?
+            WHERE season = %s AND gameweek IS NOT NULL GROUP BY gameweek) fg
+        WHERE first_kickoff > %s
         """,
         # Same text format as stored ("2026-08-21T19:00:00Z"), so the string
         # comparison is also a time comparison.
@@ -278,7 +283,7 @@ def upcoming_gameweek(
 
 
 def _team_fixtures(
-    conn: sqlite3.Connection, season: str, gws: list[int]
+    conn: psycopg.Connection, season: str, gws: list[int]
 ) -> dict[int, dict[int, list[dict[str, Any]]]]:
     """{fpl_team_id: {gameweek: [fixture, ...]}} for these gameweeks, each
     fixture seen from that team's side (its opponent, venue and difficulty).
@@ -289,8 +294,8 @@ def _team_fixtures(
         """
         SELECT fpl_fixture_id, gameweek, kickoff_utc, team_h, team_a,
                team_h_difficulty, team_a_difficulty
-        FROM fixtures WHERE season = ? AND gameweek BETWEEN ? AND ?
-        ORDER BY kickoff_utc
+        FROM fixtures WHERE season = %s AND gameweek BETWEEN %s AND %s
+        ORDER BY kickoff_utc NULLS FIRST
         """,
         (season, gws[0], gws[-1]),
     ):
@@ -309,7 +314,7 @@ def _team_fixtures(
 
 
 def easiest_teams(
-    conn: sqlite3.Connection, season: str, from_gw: int, n: int = 5, k: int = 3
+    conn: psycopg.Connection, season: str, from_gw: int, n: int = 5, k: int = 3
 ) -> list[dict[str, Any]]:
     """The k clubs with the easiest next n gameweeks.
 
@@ -340,7 +345,7 @@ def easiest_teams(
 
 
 def player_fixtures(
-    conn: sqlite3.Connection,
+    conn: psycopg.Connection,
     season: str,
     codes: set[str] | list[str],
     from_gw: int,
@@ -363,9 +368,9 @@ def player_fixtures(
     if not codes:
         return {}
     gws = list(range(from_gw, from_gw + n))
-    marks = ",".join("?" * len(codes))
+    marks = ",".join(["%s"] * len(codes))
     club = {r[0]: r[1] for r in conn.execute(
-        f"SELECT opta_code, fpl_team_id FROM season_players WHERE season = ? AND opta_code IN ({marks})",
+        f"SELECT opta_code, fpl_team_id FROM season_players WHERE season = %s AND opta_code IN ({marks})",
         (season, *codes))}
     by_team = _team_fixtures(conn, season, gws)
 
@@ -374,7 +379,7 @@ def player_fixtures(
         preds = {(r[0], r[1]): r[2] for r in conn.execute(
             f"""
             SELECT opta_code, fpl_fixture_id, pred_points FROM predictions
-            WHERE season = ? AND decision_gw = ? AND model_version = ?
+            WHERE season = %s AND decision_gw = %s AND model_version = %s
               AND opta_code IN ({marks})
             """,
             (season, pred["decision_gw"], pred["model_version"], *codes))}
@@ -396,7 +401,7 @@ def player_fixtures(
 
 
 def fixture_grid(
-    conn: sqlite3.Connection, season: str, from_gw: int, n_gw: int = 5
+    conn: psycopg.Connection, season: str, from_gw: int, n_gw: int = 5
 ) -> dict[str, Any]:
     """Teams x gameweeks, each cell a list of that team's fixtures in that GW.
 
@@ -419,8 +424,8 @@ def fixture_grid(
         SELECT gameweek, kickoff_utc, team_h, team_a,
                team_h_difficulty, team_a_difficulty
         FROM fixtures
-        WHERE season = ? AND gameweek BETWEEN ? AND ?
-        ORDER BY kickoff_utc
+        WHERE season = %s AND gameweek BETWEEN %s AND %s
+        ORDER BY kickoff_utc NULLS FIRST
         """,
         (season, gws[0], gws[-1]),
     ).fetchall()
@@ -446,26 +451,22 @@ def fixture_grid(
 
 # --- predictions (contract: CLAUDE.md, "Contract: predictions") -------------
 
-def _has_table(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE name = ? AND type IN ('table', 'view')", (name,)
-    ).fetchone()
-    return row is not None
+def _has_table(conn: psycopg.Connection, name: str) -> bool:
+    # A catalog check, never "run the query and catch the error": in Postgres a failed
+    # statement poisons the whole transaction until a rollback. Also finds views.
+    return db.has_table(conn, name)
 
 
 IF_PLAYS_VERSION = "two_part_v1_avail"
 
 
-def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+def _has_column(conn: psycopg.Connection, table: str, column: str) -> bool:
     """Like _has_table: a database not rebuilt since task 010 lacks the column."""
-    try:
-        return any(r[1] == column for r in conn.execute(f"PRAGMA table_info({table})"))
-    except sqlite3.Error:
-        return False
+    return db.has_column(conn, table, column)
 
 
 def if_plays_by_gw(
-    conn: sqlite3.Connection, season: str, decision_gw: int
+    conn: psycopg.Connection, season: str, decision_gw: int
 ) -> dict[tuple[str, int], float]:
     """{(opta_code, gameweek): expected points if he plays} from the two-part
     model at the same deadline as the shown prediction. Missing entries (no
@@ -475,12 +476,12 @@ def if_plays_by_gw(
         return {}
     return {(r[0], r[1]): r[2] for r in conn.execute(
         "SELECT opta_code, gameweek, pred_points_if_plays FROM predictions_gw "
-        "WHERE season = ? AND decision_gw = ? AND model_version = ? "
+        "WHERE season = %s AND decision_gw = %s AND model_version = %s "
         "AND pred_points_if_plays IS NOT NULL",
         (season, decision_gw, IF_PLAYS_VERSION))}
 
 
-def model_versions(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
+def model_versions(conn: psycopg.Connection, season: str) -> list[dict[str, Any]]:
     """Every model that has predictions this season, newest first."""
     if not _has_table(conn, "predictions"):
         return []
@@ -488,7 +489,7 @@ def model_versions(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]
         conn.execute(
             """
             SELECT model_version, MAX(created_at) AS created_at, MAX(decision_gw) AS decision_gw
-            FROM predictions WHERE season = ?
+            FROM predictions WHERE season = %s
             GROUP BY model_version ORDER BY created_at DESC
             """,
             (season,),
@@ -497,7 +498,7 @@ def model_versions(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]
 
 
 def live_predictions(
-    conn: sqlite3.Connection, season: str, model_version: str | None = None
+    conn: psycopg.Connection, season: str, model_version: str | None = None
 ) -> dict[str, Any] | None:
     """Which predictions to show: the newest model, at its latest decision_gw.
 
@@ -516,7 +517,7 @@ def live_predictions(
     row = conn.execute(
         """
         SELECT model_version, MAX(created_at) AS created_at
-        FROM predictions WHERE season = ?
+        FROM predictions WHERE season = %s
         GROUP BY model_version ORDER BY created_at DESC LIMIT 1
         """,
         (season,),
@@ -524,7 +525,7 @@ def live_predictions(
     if row is None:
         return None
     decision_gw = conn.execute(
-        "SELECT MAX(decision_gw) FROM predictions WHERE season = ? AND model_version = ?",
+        "SELECT MAX(decision_gw) FROM predictions WHERE season = %s AND model_version = %s",
         (season, row["model_version"]),
     ).fetchone()[0]
     return {"model_version": row["model_version"], "created_at": row["created_at"],
@@ -532,7 +533,7 @@ def live_predictions(
 
 
 def player_predictions(
-    conn: sqlite3.Connection, opta_code: str, season: str, pred: dict[str, Any]
+    conn: psycopg.Connection, opta_code: str, season: str, pred: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """The player's predicted points for each of the next gameweeks (horizon 0-2).
 
@@ -544,7 +545,7 @@ def player_predictions(
             """
             SELECT gameweek, pred_points, n_fixtures
             FROM predictions_gw
-            WHERE season = ? AND opta_code = ? AND decision_gw = ? AND model_version = ?
+            WHERE season = %s AND opta_code = %s AND decision_gw = %s AND model_version = %s
             ORDER BY gameweek
             """,
             (season, opta_code, pred["decision_gw"], pred["model_version"]),
@@ -558,14 +559,14 @@ def player_predictions(
 
 # --- home page ----------------------------------------------------------------
 
-def site_stats(conn: sqlite3.Connection, season: str) -> dict[str, Any]:
+def site_stats(conn: psycopg.Connection, season: str) -> dict[str, Any]:
     """The headline numbers on the home page: how much data there is, how fresh."""
     row = conn.execute(
         """
         SELECT
           (SELECT COUNT(*) FROM player_snapshots
             WHERE snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
-                                 WHERE season = :season))             AS players,
+                                 WHERE season = %(season)s))             AS players,
           (SELECT COUNT(*) FROM player_gw)                           AS matches,
           (SELECT COUNT(DISTINCT season) FROM player_gw)             AS seasons,
           (SELECT COUNT(DISTINCT snapshot_ts) FROM player_snapshots) AS snapshots,
@@ -576,12 +577,12 @@ def site_stats(conn: sqlite3.Connection, season: str) -> dict[str, Any]:
     return dict(row)
 
 
-def in_form(conn: sqlite3.Connection, season: str, limit: int = 5) -> list[dict[str, Any]]:
+def in_form(conn: psycopg.Connection, season: str, limit: int = 5) -> list[dict[str, Any]]:
     """Top players by FPL's `form` (average points over the last 30 days)."""
     return latest_players(conn, season, sort="form")[:limit]
 
 
-def latest_news(conn: sqlite3.Connection, season: str, limit: int = 6) -> list[dict[str, Any]]:
+def latest_news(conn: psycopg.Connection, season: str, limit: int = 6) -> list[dict[str, Any]]:
     """The most recent injury/suspension news from the latest snapshot.
 
     news_added is when FPL posted the note, so this is "what changed lately",
@@ -594,14 +595,14 @@ def latest_news(conn: sqlite3.Connection, season: str, limit: int = 6) -> list[d
                    s.news_added, s.chance_of_playing_next_round
             FROM player_snapshots s
             JOIN players p ON p.opta_code = s.opta_code
-            LEFT JOIN season_players sp ON sp.opta_code = s.opta_code AND sp.season = :season
-            LEFT JOIN teams t ON t.season = :season
+            LEFT JOIN season_players sp ON sp.opta_code = s.opta_code AND sp.season = %(season)s
+            LEFT JOIN teams t ON t.season = %(season)s
                              AND t.fpl_team_id = COALESCE(sp.fpl_team_id, p.fpl_team_id)
             WHERE s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
-                                   WHERE season = :season)
+                                   WHERE season = %(season)s)
               AND s.news IS NOT NULL AND s.news != ''
-            ORDER BY s.news_added DESC
-            LIMIT :limit
+            ORDER BY s.news_added DESC NULLS LAST
+            LIMIT %(limit)s
             """,
             {"season": season, "limit": limit},
         )
@@ -609,7 +610,7 @@ def latest_news(conn: sqlite3.Connection, season: str, limit: int = 6) -> list[d
 
 
 def predictions_table(
-    conn: sqlite3.Connection, season: str, pred: dict[str, Any], pos: str | None = None
+    conn: psycopg.Connection, season: str, pred: dict[str, Any], pos: str | None = None
 ) -> dict[str, Any]:
     """Players x the next three gameweeks, for one model at its live decision_gw.
 
@@ -626,7 +627,7 @@ def predictions_table(
     params: dict[str, Any] = {"season": season, "dgw": dgw, "mv": pred["model_version"]}
     pos_filter = ""
     if pos in POSITIONS:
-        pos_filter = "AND COALESCE(sp.position, p.position) = :pos"
+        pos_filter = "AND COALESCE(sp.position, p.position) = %(pos)s"
         params["pos"] = pos
     cur = conn.execute(
         f"""
@@ -635,14 +636,14 @@ def predictions_table(
                t.short_name AS team, s.now_cost / 10.0 AS price
         FROM predictions_gw pg
         JOIN players p ON p.opta_code = pg.opta_code
-        LEFT JOIN season_players sp ON sp.opta_code = pg.opta_code AND sp.season = :season
-        LEFT JOIN teams t ON t.season = :season
+        LEFT JOIN season_players sp ON sp.opta_code = pg.opta_code AND sp.season = %(season)s
+        LEFT JOIN teams t ON t.season = %(season)s
                          AND t.fpl_team_id = COALESCE(sp.fpl_team_id, p.fpl_team_id)
         LEFT JOIN player_snapshots s
                ON s.opta_code = pg.opta_code
               AND s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
-                                   WHERE season = :season)
-        WHERE pg.season = :season AND pg.decision_gw = :dgw AND pg.model_version = :mv
+                                   WHERE season = %(season)s)
+        WHERE pg.season = %(season)s AND pg.decision_gw = %(dgw)s AND pg.model_version = %(mv)s
           {pos_filter}
         """,
         params,
@@ -673,7 +674,7 @@ def predictions_table(
 # --- my team (CLAUDE.md, "Contract: entry") -----------------------------------
 
 def my_team(
-    conn: sqlite3.Connection,
+    conn: psycopg.Connection,
     season: str,
     pred: dict[str, Any] | None,
     entry_id: int | None = None,
@@ -689,9 +690,9 @@ def my_team(
     """
     if not (_has_table(conn, "entry_picks") and _has_table(conn, "entry_gw")):
         return None
-    where, params = "season = :season", {"season": season}
+    where, params = "season = %(season)s", {"season": season}
     if entry_id is not None:
-        where += " AND entry_id = :entry"
+        where += " AND entry_id = %(entry)s"
         params["entry"] = entry_id
     latest = conn.execute(
         f"SELECT entry_id, MAX(gameweek) AS gw FROM entry_picks WHERE {where} "
@@ -708,9 +709,9 @@ def my_team(
     if pred:
         pred_cols = """
                    (SELECT pg.pred_points FROM predictions_gw pg
-                     WHERE pg.season = :season AND pg.opta_code = ep.opta_code
-                       AND pg.decision_gw = :dgw AND pg.model_version = :mv
-                       AND pg.gameweek = :dgw)                         AS pred_next"""
+                     WHERE pg.season = %(season)s AND pg.opta_code = ep.opta_code
+                       AND pg.decision_gw = %(dgw)s AND pg.model_version = %(mv)s
+                       AND pg.gameweek = %(dgw)s)                         AS pred_next"""
     else:
         # predictions_gw may not exist (yet, or mid-rebuild); naming it in the
         # SQL would fail the whole query, so leave it out entirely.
@@ -719,12 +720,12 @@ def my_team(
         # Joined on the element id, not opta_code: within one season and
         # gameweek it's stable, and it's never NULL (opta_code can be).
         sub_cols = """
-                   EXISTS (SELECT 1 FROM entry_auto_subs a
-                            WHERE a.season = :season AND a.entry_id = :entry AND a.gameweek = :gw
-                              AND a.element_in = ep.fpl_element_id)  AS sub_in,
-                   EXISTS (SELECT 1 FROM entry_auto_subs a
-                            WHERE a.season = :season AND a.entry_id = :entry AND a.gameweek = :gw
-                              AND a.element_out = ep.fpl_element_id) AS sub_out,"""
+                   (EXISTS (SELECT 1 FROM entry_auto_subs a
+                            WHERE a.season = %(season)s AND a.entry_id = %(entry)s AND a.gameweek = %(gw)s
+                              AND a.element_in = ep.fpl_element_id))::int  AS sub_in,
+                   (EXISTS (SELECT 1 FROM entry_auto_subs a
+                            WHERE a.season = %(season)s AND a.entry_id = %(entry)s AND a.gameweek = %(gw)s
+                              AND a.element_out = ep.fpl_element_id))::int AS sub_out,"""
     else:
         # Older databases (before auto subs were stored): nobody was subbed.
         sub_cols = "0 AS sub_in, 0 AS sub_out,"
@@ -743,26 +744,26 @@ def my_team(
                    s.chance_of_playing_next_round,
                    -- Points in that gameweek, summed over a double gameweek.
                    (SELECT SUM(g.total_points) FROM player_gw g
-                     WHERE g.season = :season AND g.gameweek = :gw
+                     WHERE g.season = %(season)s AND g.gameweek = %(gw)s
                        AND g.opta_code = ep.opta_code)                 AS gw_points,
                    {pred_cols}
             FROM entry_picks ep
             LEFT JOIN players p ON p.opta_code = ep.opta_code
-            LEFT JOIN season_players sp ON sp.opta_code = ep.opta_code AND sp.season = :season
-            LEFT JOIN teams t ON t.season = :season
+            LEFT JOIN season_players sp ON sp.opta_code = ep.opta_code AND sp.season = %(season)s
+            LEFT JOIN teams t ON t.season = %(season)s
                              AND t.fpl_team_id = COALESCE(sp.fpl_team_id, p.fpl_team_id)
             LEFT JOIN player_snapshots s
                    ON s.opta_code = ep.opta_code
                   AND s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
-                                       WHERE season = :season)
-            WHERE ep.season = :season AND ep.entry_id = :entry AND ep.gameweek = :gw
+                                       WHERE season = %(season)s)
+            WHERE ep.season = %(season)s AND ep.entry_id = %(entry)s AND ep.gameweek = %(gw)s
             ORDER BY ep.slot
             """,
             q,
         )
     )
     summary = conn.execute(
-        "SELECT * FROM entry_gw WHERE season = ? AND entry_id = ? AND gameweek = ?",
+        "SELECT * FROM entry_gw WHERE season = %s AND entry_id = %s AND gameweek = %s",
         (season, entry_id, gw),
     ).fetchone()
 
@@ -770,11 +771,11 @@ def my_team(
     # deadline, long before the matches finish, so the newest gameweek is often
     # "live": its points are partial (or 0) and must not read as final.
     live = conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM fixtures WHERE season = ? AND gameweek = ? AND finished = 0)",
+        "SELECT (EXISTS (SELECT 1 FROM fixtures WHERE season = %s AND gameweek = %s AND finished = 0))::int",
         (season, gw),
     ).fetchone()[0] == 1
     previous = conn.execute(
-        "SELECT gameweek, points FROM entry_gw WHERE season = ? AND entry_id = ? AND gameweek < ? "
+        "SELECT gameweek, points FROM entry_gw WHERE season = %s AND entry_id = %s AND gameweek < %s "
         "ORDER BY gameweek DESC LIMIT 1",
         (season, entry_id, gw),
     ).fetchone()
@@ -804,7 +805,7 @@ def my_team(
 
 # --- stats page ---------------------------------------------------------------
 
-def squad_codes(conn: sqlite3.Connection, season: str) -> set[str]:
+def squad_codes(conn: psycopg.Connection, season: str) -> set[str]:
     """opta_codes of the newest stored squad (the same team /team shows), or an
     empty set if no team has been fetched. Unmapped picks have no code and
     simply can't be highlighted."""
@@ -813,13 +814,13 @@ def squad_codes(conn: sqlite3.Connection, season: str) -> set[str]:
     return {r[0] for r in conn.execute(
         """
         SELECT opta_code FROM entry_picks
-        WHERE season = :s AND opta_code IS NOT NULL
+        WHERE season = %(s)s AND opta_code IS NOT NULL
           AND (entry_id, gameweek) = (SELECT entry_id, MAX(gameweek) FROM entry_picks
-                                      WHERE season = :s GROUP BY entry_id
+                                      WHERE season = %(s)s GROUP BY entry_id
                                       ORDER BY MAX(gameweek) DESC, entry_id LIMIT 1)
         """, {"s": season})}
 
-def stat_seasons(conn: sqlite3.Connection) -> list[str]:
+def stat_seasons(conn: psycopg.Connection) -> list[str]:
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT season FROM player_gw ORDER BY season DESC").fetchall()]
 
@@ -832,7 +833,7 @@ RECENT_MATCHES = 5
 
 
 def season_totals(
-    conn: sqlite3.Connection, season: str, pos: str | None = None
+    conn: psycopg.Connection, season: str, pos: str | None = None
 ) -> list[dict[str, Any]]:
     """One row per player for a whole season: minutes, points, G+A, xGI, price.
 
@@ -863,7 +864,7 @@ def season_totals(
     params: dict[str, Any] = {"season": season, "recent": RECENT_MATCHES}
     pos_filter = ""
     if pos in POSITIONS:
-        pos_filter = "WHERE COALESCE(sp.position, p.position) = :pos"
+        pos_filter = "WHERE COALESCE(sp.position, p.position) = %(pos)s"
         params["pos"] = pos
     return _rows(
         conn.execute(
@@ -877,22 +878,24 @@ def season_totals(
                        SUM(goals_scored)                AS goals,
                        SUM(assists)                     AS assists,
                        SUM(expected_goal_involvements)  AS xgi
-                FROM player_gw WHERE season = :season
+                FROM player_gw WHERE season = %(season)s
                 GROUP BY opta_code
             ),
             recent AS (
                 SELECT g.opta_code, g.minutes,
                        ROW_NUMBER() OVER (PARTITION BY g.opta_code
-                                          ORDER BY g.kickoff_utc DESC) AS rn,
+                                          ORDER BY g.kickoff_utc DESC NULLS LAST) AS rn,
                        (SELECT s.status FROM player_snapshots s
                          WHERE s.opta_code = g.opta_code
                            AND s.snapshot_ts < g.kickoff_utc
                            -- Same text format up to the seconds, so the string
                            -- comparison is a time comparison; a flag older
                            -- than 3 days says nothing about this match.
-                           AND s.snapshot_ts >= strftime('%Y-%m-%dT%H:%M:%S', g.kickoff_utc, '-3 days')
+                           AND s.snapshot_ts >= to_char(
+                                 (g.kickoff_utc::timestamptz - interval '3 days') AT TIME ZONE 'UTC',
+                                 'YYYY-MM-DD"T"HH24:MI:SS')
                          ORDER BY s.snapshot_ts DESC LIMIT 1) AS status_before
-                FROM player_gw g WHERE g.season = :season
+                FROM player_gw g WHERE g.season = %(season)s
             ),
             recent_agg AS (
                 SELECT opta_code,
@@ -901,20 +904,20 @@ def season_totals(
                                      THEN 0 ELSE 1 END) AS recent_available,
                        SUM(CASE WHEN minutes = 0 AND status_before IN ('i', 's', 'u', 'n')
                                 THEN 1 ELSE 0 END) AS recent_flagged_out
-                FROM recent WHERE rn <= :recent
+                FROM recent WHERE rn <= %(recent)s
                 GROUP BY opta_code
             ),
             now_status AS (
                 SELECT opta_code, status, news, chance_of_playing_next_round AS chance
                 FROM player_snapshots
                 WHERE snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
-                                     WHERE season = :season)
+                                     WHERE season = %(season)s)
             ),
             last_price AS (
                 SELECT opta_code, value / 10.0 AS price,
                        ROW_NUMBER() OVER (PARTITION BY opta_code
-                                          ORDER BY gameweek DESC, kickoff_utc DESC) AS rn
-                FROM player_gw WHERE season = :season
+                                          ORDER BY gameweek DESC, kickoff_utc DESC NULLS LAST) AS rn
+                FROM player_gw WHERE season = %(season)s
             )
             SELECT agg.*, lp.price, p.web_name,
                    ra.recent_minutes, ra.recent_available, ra.recent_flagged_out,
@@ -926,8 +929,8 @@ def season_totals(
             LEFT JOIN last_price lp ON lp.opta_code = agg.opta_code AND lp.rn = 1
             LEFT JOIN recent_agg ra ON ra.opta_code = agg.opta_code
             LEFT JOIN now_status ns ON ns.opta_code = agg.opta_code
-            LEFT JOIN season_players sp ON sp.opta_code = agg.opta_code AND sp.season = :season
-            LEFT JOIN teams t ON t.season = :season AND t.fpl_team_id = sp.fpl_team_id
+            LEFT JOIN season_players sp ON sp.opta_code = agg.opta_code AND sp.season = %(season)s
+            LEFT JOIN teams t ON t.season = %(season)s AND t.fpl_team_id = sp.fpl_team_id
             {pos_filter}
             """,
             params,
@@ -935,7 +938,7 @@ def season_totals(
     )
 
 
-def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
+def risers_input(conn: psycopg.Connection, season: str) -> list[dict[str, Any]]:
     """Per player, one dict (min, pts, xgi, g, a, xgc, cs) for every finished
     match of his current club this season, oldest first, plus price and market
     columns. g = goals, a = assists, xgc = expected goals conceded while he was
@@ -959,8 +962,8 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
             LEFT JOIN teams t ON t.season = sp.season AND t.fpl_team_id = sp.fpl_team_id
             LEFT JOIN player_snapshots s ON s.opta_code = sp.opta_code
                  AND s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
-                                      WHERE season = :season)
-            WHERE sp.season = :season
+                                      WHERE season = %(season)s)
+            WHERE sp.season = %(season)s
             """,
             {"season": season},
         )
@@ -969,7 +972,7 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
     for r in conn.execute(
         """
         SELECT fpl_fixture_id, gameweek, team_h, team_a FROM fixtures
-        WHERE season = ? AND finished = 1 AND kickoff_utc IS NOT NULL
+        WHERE season = %s AND finished = 1 AND kickoff_utc IS NOT NULL
         ORDER BY kickoff_utc, fpl_fixture_id
         """,
         (season,),
@@ -986,7 +989,7 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
             """SELECT opta_code, fpl_fixture_id, minutes, total_points,
                       expected_goal_involvements, goals_scored, assists,
                       expected_goals_conceded, clean_sheets
-               FROM player_gw WHERE season = ?""",
+               FROM player_gw WHERE season = %s""",
             (season,),
         )
     }
@@ -1000,11 +1003,11 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
             """
             WITH latest AS (
                 SELECT gameweek, MAX(snapshot_ts) AS snapshot_ts FROM player_snapshots
-                WHERE season = :season AND gameweek IS NOT NULL GROUP BY gameweek
+                WHERE season = %(season)s AND gameweek IS NOT NULL GROUP BY gameweek
             )
             SELECT s.opta_code, s.gameweek, s.status FROM player_snapshots s
             JOIN latest l ON l.gameweek = s.gameweek AND l.snapshot_ts = s.snapshot_ts
-            WHERE s.season = :season
+            WHERE s.season = %(season)s
             """,
             {"season": season},
         )
@@ -1022,7 +1025,7 @@ def risers_input(conn: sqlite3.Connection, season: str) -> list[dict[str, Any]]:
     return out
 
 
-def clean_sheet_kappa(conn: sqlite3.Connection, season: str) -> float:
+def clean_sheet_kappa(conn: psycopg.Connection, season: str) -> float:
     """kappa = actual clean sheets / sum of exp(-xGC), over every DEF and GKP
     full match (60+ minutes) this season so far. exp(-xGC) is the Poisson
     chance of conceding nothing and runs higher than reality; kappa rescales
@@ -1034,7 +1037,7 @@ def clean_sheet_kappa(conn: sqlite3.Connection, season: str) -> float:
         FROM player_gw g
         JOIN season_players sp ON sp.season = g.season AND sp.opta_code = g.opta_code
         JOIN players p ON p.opta_code = g.opta_code
-        WHERE g.season = ? AND g.minutes >= 60
+        WHERE g.season = %s AND g.minutes >= 60
           AND COALESCE(sp.position, p.position) IN ('DEF', 'GKP')
         """,
         (season,),

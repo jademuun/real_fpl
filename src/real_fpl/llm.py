@@ -7,12 +7,12 @@ on the wire. The pure parts live in `transform/llm.py`.
 from __future__ import annotations
 
 import os
-import sqlite3
 from typing import Any
 
 import requests
 
-from .config import DB_PATH, load_config
+from . import db
+from .config import load_config
 from .http import Fetcher, RetryableStatus
 from .transform import llm as t
 
@@ -65,19 +65,19 @@ def generate(prompt: str, schema: dict[str, Any] | None = None, fetcher: Fetcher
         raise LLMError(f"request to {url} failed: {type(exc).__name__}") from None
 
 
-def top_predictions(db_path=None, limit: int = 5) -> list[dict[str, Any]] | None:
+def top_predictions(dsn=None, limit: int = 5) -> list[dict[str, Any]] | None:
     """Top players by predicted points for the next gameweek, or None if no predictions.
 
-    Read-only connection (as the UI does): this task must never write the DB.
+    Read-only session (as the UI does): this task must never write the DB.
     """
+    import psycopg
+
     from .web import queries
 
-    path = (db_path or DB_PATH)
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
-    except sqlite3.OperationalError:
+        conn = db.connect(dsn, readonly=True)
+    except psycopg.OperationalError:
         return None
-    conn.row_factory = sqlite3.Row
     try:
         season = load_config()["current_season"]
         try:
@@ -96,12 +96,12 @@ def top_predictions(db_path=None, limit: int = 5) -> list[dict[str, Any]] | None
                                  AND t.fpl_team_id = COALESCE(sp.fpl_team_id, p.fpl_team_id)
                 LEFT JOIN player_snapshots s ON s.opta_code = pg.opta_code AND s.season = pg.season
                      AND s.snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots WHERE season = pg.season)
-                WHERE pg.season = ? AND pg.decision_gw = ? AND pg.gameweek = ? AND pg.model_version = ?
-                ORDER BY pg.pred_points DESC LIMIT ?
+                WHERE pg.season = %s AND pg.decision_gw = %s AND pg.gameweek = %s AND pg.model_version = %s
+                ORDER BY pg.pred_points DESC LIMIT %s
                 """,
                 (season, pred["decision_gw"], pred["decision_gw"], pred["model_version"], limit),
             ).fetchall()
-        except sqlite3.OperationalError:
+        except (psycopg.errors.UndefinedTable, psycopg.errors.LockNotAvailable):
             return None  # table missing or locked: data is refreshing
         out = [dict(r) for r in rows]
         for r in out:

@@ -13,7 +13,7 @@ The sequence, and why each step uses the seasons it does:
 
 from __future__ import annotations
 
-import sqlite3
+import psycopg
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -22,6 +22,7 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 
 from ..config import load_config
+from ..db import read_df
 from ..features.model_rows import FEATURES
 from . import availability
 from .evaluate import SPLIT, calibration, log_loss, report
@@ -59,8 +60,11 @@ class Result:
     calibration: dict | None = None
 
 
-def load(conn: sqlite3.Connection) -> pd.DataFrame:
-    df = pd.read_sql("SELECT * FROM model_rows", conn)
+def load(conn: psycopg.Connection) -> pd.DataFrame:
+    # Sorted by the primary key: without an ORDER BY a table scan returns rows in whatever
+    # order the engine likes, and row order can change the trees.
+    df = read_df(conn, "SELECT * FROM model_rows "
+                       "ORDER BY season, opta_code, decision_gw, fpl_fixture_id")
     # Trees treat a category as a set of labels, not a number (DEF isn't "2").
     df["position"] = df["position"].astype("category")
     # chance_next rides along for the injury rule; it's not in FEATURES, so no
@@ -142,7 +146,7 @@ def two_part_name(params: dict) -> str:
     return f"two_part[{params['loss']}, {params['max_iter']}]"
 
 
-def run(conn: sqlite3.Connection, write: bool = True) -> Result:
+def run(conn: psycopg.Connection, write: bool = True) -> Result:
     df = load(conn)
     known = df[df["points"].notna()]
     train = known[known.season.isin(SPLIT["train"])]

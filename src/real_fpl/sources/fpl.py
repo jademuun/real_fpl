@@ -17,7 +17,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
-import sqlite3
+import psycopg
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -34,12 +34,12 @@ def _url(endpoint: str, **kwargs: Any) -> str:
     return cfg["base_url"] + cfg["endpoints"][endpoint].format(**kwargs)
 
 
-def fetch_bootstrap(conn: sqlite3.Connection) -> dict[str, Any]:
+def fetch_bootstrap(conn: psycopg.Connection) -> dict[str, Any]:
     fetcher = fpl_fetcher(conn)
     return fetcher.get_json(_url("bootstrap"), label="bootstrap-static")
 
 
-def ingest_snapshot(conn: sqlite3.Connection, bootstrap: dict[str, Any] | None = None) -> dict:
+def ingest_snapshot(conn: psycopg.Connection, bootstrap: dict[str, Any] | None = None) -> dict:
     """One request. Records the player list and the current point-in-time state.
 
     Cheap enough to run on a schedule, and the only way to build a price and
@@ -69,7 +69,7 @@ def ingest_snapshot(conn: sqlite3.Connection, bootstrap: dict[str, Any] | None =
     }
 
 
-def ingest_fixtures(conn: sqlite3.Connection) -> int:
+def ingest_fixtures(conn: psycopg.Connection) -> int:
     season = load_config()["current_season"]
     fetcher = fpl_fetcher(conn)
     data = fetcher.get_json(_url("fixtures"), label="fixtures")
@@ -78,7 +78,7 @@ def ingest_fixtures(conn: sqlite3.Connection) -> int:
 
 
 def ingest_player_histories(
-    conn: sqlite3.Connection,
+    conn: psycopg.Connection,
     bootstrap: dict[str, Any] | None = None,
     progress: Callable[[int, int, str], None] | None = None,
 ) -> dict:
@@ -134,7 +134,7 @@ def ingest_player_histories(
     }
 
 
-def ingest_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
+def ingest_entry(conn: psycopg.Connection, entry_id: int) -> dict:
     """One manager's team: gameweek history, plus picks for each gameweek not
     yet stored. 1 request + 1 per new gameweek (about 3 a run once caught up).
 
@@ -155,7 +155,7 @@ def ingest_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
     upsert(conn, "entry_gw", gw_rows, key=("season", "entry_id", "gameweek"))
 
     have = {r[0] for r in conn.execute(
-        "SELECT DISTINCT gameweek FROM entry_picks WHERE season=? AND entry_id=?",
+        "SELECT DISTINCT gameweek FROM entry_picks WHERE season=%s AND entry_id=%s",
         (season, entry_id))}
     gws = sorted(r["gameweek"] for r in gw_rows)
     todo = sorted({gw for gw in gws if gw not in have} | set(gws[-2:]))
@@ -181,9 +181,9 @@ def _store_transfers(conn, transfers, season, entry_id, mapping) -> int:
     return upsert(conn, "entry_transfers", rows, key=("season", "entry_id", "time", "element_in"))
 
 
-def _element_mapping(conn: sqlite3.Connection, season: str) -> dict[int, str]:
+def _element_mapping(conn: psycopg.Connection, season: str) -> dict[int, str]:
     return {r[0]: r[1] for r in conn.execute(
-        "SELECT fpl_element_id, opta_code FROM season_players WHERE season=?", (season,))}
+        "SELECT fpl_element_id, opta_code FROM season_players WHERE season=%s", (season,))}
 
 
 def _store_picks(conn, picks, season, entry_id, gw, mapping) -> tuple[int, int, int]:
@@ -195,7 +195,7 @@ def _store_picks(conn, picks, season, entry_id, gw, mapping) -> tuple[int, int, 
     return n, len(subs), sum(r["opta_code"] is None for r in rows)
 
 
-def reparse_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
+def reparse_entry(conn: psycopg.Connection, entry_id: int) -> dict:
     """Re-store every gameweek's picks from the raw archive, no network.
 
     The raw-first rule (invariant 2) paying off: auto subs were added after
@@ -206,8 +206,8 @@ def reparse_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
     season = load_config()["current_season"]
     mapping = _element_mapping(conn, season)
     fetches = conn.execute(
-        "SELECT url, path FROM raw_fetches WHERE url LIKE ? AND http_status = 200 "
-        "ORDER BY fetched_at",
+        "SELECT url, path FROM raw_fetches WHERE url LIKE %s AND http_status = 200 "
+        "ORDER BY fetched_at, id",
         (f"%/entry/{entry_id}/event/%/picks/%",),
     ).fetchall()
     newest: dict[int, str] = {}
@@ -227,8 +227,8 @@ def reparse_entry(conn: sqlite3.Connection, entry_id: int) -> dict:
     # Each transfers response holds the whole season, so the newest one is enough.
     n_transfers = 0
     t_fetches = conn.execute(
-        "SELECT path FROM raw_fetches WHERE url LIKE ? AND http_status = 200 "
-        "ORDER BY fetched_at DESC", (f"%/entry/{entry_id}/transfers/%",)).fetchall()
+        "SELECT path FROM raw_fetches WHERE url LIKE %s AND http_status = 200 "
+        "ORDER BY fetched_at DESC, id DESC", (f"%/entry/{entry_id}/transfers/%",)).fetchall()
     if t_fetches:
         full = PROJECT_ROOT / t_fetches[0][0]
         if full.exists():

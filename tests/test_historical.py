@@ -59,8 +59,8 @@ def test_position_comes_from_element_type(players_raw):
     assert rows == {"p223094": "MID", "p100001": "GKP"}
 
 
-def test_backfill_never_overwrites_current_players(tmp_path, players_raw):
-    conn = db.connect(tmp_path / "t.db")
+def test_backfill_never_overwrites_current_players(dsn, players_raw):
+    conn = db.connect(dsn)
     db.init_db(conn)
     db.upsert(conn, "players",
               [{"opta_code": "p223094", "web_name": "Scott", "fpl_element_id": 401,

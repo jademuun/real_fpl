@@ -7,7 +7,7 @@ created_at. Changing any of those means telling the UI agent first.
 
 from __future__ import annotations
 
-import sqlite3
+import psycopg
 from datetime import datetime, timezone
 from typing import Iterable
 
@@ -19,8 +19,8 @@ CREATE TABLE IF NOT EXISTS predictions (
     fpl_fixture_id  INTEGER NOT NULL,
     gameweek        INTEGER NOT NULL,
     horizon         INTEGER NOT NULL,
-    pred_points     REAL    NOT NULL,   -- expected points, full precision
-    pred_points_if_plays REAL,          -- S of the two-part model; NULL elsewhere
+    pred_points     DOUBLE PRECISION NOT NULL,   -- expected points, full precision
+    pred_points_if_plays DOUBLE PRECISION, -- S of the two-part model; NULL elsewhere
     model_version   TEXT    NOT NULL,
     created_at      TEXT    NOT NULL,
     PRIMARY KEY (season, opta_code, decision_gw, fpl_fixture_id, model_version)
@@ -55,20 +55,19 @@ GROUP BY h.season, h.opta_code, h.decision_gw, g.gameweek, h.model_version;
 """
 
 
-def ensure_schema(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
+def ensure_schema(conn: psycopg.Connection) -> None:
+    conn.execute(SCHEMA)
     # CREATE TABLE IF NOT EXISTS never adds a column to a table that already
     # exists, so databases built before task 010 need an explicit ALTER. Old
     # rows keep NULL, which is correct: they had no S. A view's column list is
     # fixed when it is created, so recreate it every time (cheap, idempotent).
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(predictions)")}
-    if "pred_points_if_plays" not in cols:
-        conn.execute("ALTER TABLE predictions ADD COLUMN pred_points_if_plays REAL")
-    conn.executescript("DROP VIEW IF EXISTS predictions_gw;" + VIEW)
+    conn.execute("ALTER TABLE predictions ADD COLUMN IF NOT EXISTS pred_points_if_plays DOUBLE PRECISION")
+    conn.execute("DROP VIEW IF EXISTS predictions_gw;" + VIEW)
+    conn.commit()
 
 
 def write_predictions(
-    conn: sqlite3.Connection,
+    conn: psycopg.Connection,
     model_version: str,
     rows: Iterable[tuple],
     created_at: str | None = None,
@@ -86,15 +85,24 @@ def write_predictions(
     rows = list(rows)
     created_at = created_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
     deadlines = {(r[0], r[2]) for r in rows}
-    with conn:  # one transaction: the UI never sees a half-written version
+    # Not `with conn:` -- that would CLOSE a psycopg connection. transaction() is a real
+    # transaction here because ensure_schema committed, so nothing is open yet.
+    with conn.transaction():  # the UI never sees a half-written version
         for season, t in deadlines:
-            conn.execute("DELETE FROM predictions WHERE model_version=? AND season=? "
-                         "AND decision_gw=?", (model_version, season, t))
-        conn.executemany(
-            "INSERT INTO predictions (season, opta_code, decision_gw, fpl_fixture_id, "
-            "gameweek, horizon, pred_points, pred_points_if_plays, model_version, "
-            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [(*r[:7], r[7] if len(r) > 7 else None, model_version, created_at)
-             for r in rows],
-        )
+            conn.execute("DELETE FROM predictions WHERE model_version=%s AND season=%s "
+                         "AND decision_gw=%s", (model_version, season, _py(t)))
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO predictions (season, opta_code, decision_gw, fpl_fixture_id, "
+                "gameweek, horizon, pred_points, pred_points_if_plays, model_version, "
+                "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                [(*(_py(v) for v in r[:7]), _py(r[7]) if len(r) > 7 else None,
+                  model_version, created_at) for r in rows],
+            )
+    conn.commit()  # no-op normally; makes it durable if a caller had a transaction open
     return len(rows)
+
+
+def _py(v):
+    """numpy scalars (np.int64 from a DataFrame column) -> plain Python; psycopg can't adapt them."""
+    return v.item() if hasattr(v, "item") else v

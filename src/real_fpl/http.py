@@ -191,7 +191,7 @@ class Fetcher:
         self.conn.execute(
             """
             INSERT INTO raw_fetches (url, source, fetched_at, http_status, sha256, path)
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
             (
                 url,

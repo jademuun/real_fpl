@@ -7,8 +7,7 @@ here, never the real one.
 
 from __future__ import annotations
 
-import sqlite3
-
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -20,8 +19,8 @@ SEASON = "2026-27"
 
 
 @pytest.fixture
-def db_path(tmp_path):
-    path = tmp_path / "web.db"
+def web_dsn(dsn):
+    path = dsn
     c = db.connect(path)
     db.init_db(c)
     db.upsert(c, "teams", [
@@ -87,17 +86,21 @@ def db_path(tmp_path):
     return path
 
 
+def _many(c, sql, rows):
+    with c.cursor() as cur:
+        cur.executemany(sql, rows)
+
+
 @pytest.fixture
-def conn(db_path):
-    c = sqlite3.connect(db_path)
-    c.row_factory = sqlite3.Row
+def conn(web_dsn):
+    c = db.connect(web_dsn)
     yield c
     c.close()
 
 
 @pytest.fixture
-def client(db_path):
-    return TestClient(create_app(db_path, season=SEASON))
+def client(web_dsn):
+    return TestClient(create_app(web_dsn, season=SEASON))
 
 
 # --- queries ---------------------------------------------------------------
@@ -121,6 +124,24 @@ def test_unknown_sort_falls_back_to_default(conn):
     # A sort key that isn't whitelisted must never reach the SQL.
     rows = queries.latest_players(conn, SEASON, sort="1; DROP TABLE players")
     assert [r["web_name"] for r in rows] == ["Salah", "Saka", "Raya"]
+
+
+def test_null_values_sort_last_in_both_directions(web_dsn):
+    """SQLite put NULLs first in ascending order, Postgres puts them last: the players page
+    must keep "no value" at the bottom either way (and not depend on the engine's default)."""
+    c = db.connect(web_dsn)
+    db.upsert(c, "players", [{"opta_code": "p4", "web_name": "Nullman", "first_name": "N",
+                              "second_name": "M", "position": "MID", "fpl_team_id": 1}],
+              key=["opta_code"])
+    db.upsert(c, "season_players", [{"season": SEASON, "opta_code": "p4", "position": "MID",
+                                     "fpl_team_id": 1}], key=["season", "opta_code"])
+    db.append(c, "player_snapshots", [{"season": SEASON, "gameweek": 3, "form": None,
+                                       "selected_by_percent": 1.0, "snapshot_ts": "2026-09-02T08:00:00+00:00",
+                                       "opta_code": "p4", "now_cost": 45, "total_points": 0, "status": "a"}])
+    for desc in (True, False):
+        names = [r["web_name"] for r in queries.latest_players(c, SEASON, sort="form", desc=desc)]
+        assert names[-1] == "Nullman", (desc, names)
+    c.close()
 
 
 def test_double_gameweek_sums_points_in_chart_series(conn):
@@ -178,10 +199,9 @@ def test_fixtures_page(client):
     assert r.status_code == 200 and "LIV (H)" in r.text and "fdr-5" in r.text
 
 
-def test_connection_is_read_only(db_path):
-    uri = db_path.resolve().as_uri() + "?mode=ro"
-    c = sqlite3.connect(uri, uri=True)
-    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+def test_connection_is_read_only(web_dsn):
+    c = db.connect(web_dsn, readonly=True)
+    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
         c.execute("DELETE FROM teams")
 
 
@@ -191,21 +211,21 @@ def test_connection_is_read_only(db_path):
 # table with the same columns, which is all a reader can see anyway.
 
 @pytest.fixture
-def pred_db(db_path):
-    c = sqlite3.connect(db_path)
-    c.executescript("""
+def pred_db(web_dsn):
+    c = db.connect(web_dsn)
+    c.execute("""
         CREATE TABLE predictions (
             season TEXT NOT NULL, opta_code TEXT NOT NULL, decision_gw INTEGER NOT NULL,
             fpl_fixture_id INTEGER NOT NULL, gameweek INTEGER NOT NULL, horizon INTEGER NOT NULL,
-            pred_points REAL NOT NULL, model_version TEXT NOT NULL, created_at TEXT NOT NULL,
+            pred_points DOUBLE PRECISION NOT NULL, model_version TEXT NOT NULL, created_at TEXT NOT NULL,
             PRIMARY KEY (season, opta_code, decision_gw, fpl_fixture_id, model_version));
         CREATE TABLE predictions_gw (
             season TEXT, opta_code TEXT, decision_gw INTEGER, gameweek INTEGER,
-            model_version TEXT, pred_points REAL, n_fixtures INTEGER);
+            model_version TEXT, pred_points DOUBLE PRECISION, n_fixtures INTEGER);
     """)
     old, new = "2026-09-01T00:00:00Z", "2026-09-02T00:00:00Z"
-    c.executemany(
-        "INSERT INTO predictions VALUES (?,?,?,?,?,?,?,?,?)",
+    _many(c,
+        "INSERT INTO predictions VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         [
             # The baseline is older: the newer trees_v1 must win.
             (SEASON, "p1", 4, 10, 4, 0, 9.9, "baseline_last4", old),
@@ -213,8 +233,8 @@ def pred_db(db_path):
             (SEASON, "p1", 4, 10, 4, 0, 4.26, "trees_v1", new),
         ],
     )
-    c.executemany(
-        "INSERT INTO predictions_gw VALUES (?,?,?,?,?,?,?)",
+    _many(c,
+        "INSERT INTO predictions_gw VALUES (%s,%s,%s,%s,%s,%s,%s)",
         [
             (SEASON, "p1", 4, 4, "baseline_last4", 9.9, 1),
             (SEASON, "p1", 3, 3, "trees_v1", 1.0, 1),
@@ -226,15 +246,15 @@ def pred_db(db_path):
     )
     c.commit()
     c.close()
-    return db_path
+    return web_dsn
 
 
 def _add_if_plays(path):
     """Give pred_db the task-010 column, with two-part S for p1 only."""
-    c = sqlite3.connect(path)
-    c.execute("ALTER TABLE predictions_gw ADD COLUMN pred_points_if_plays REAL")
-    c.executemany(
-        "INSERT INTO predictions_gw VALUES (?,?,?,?,?,?,?,?)",
+    c = db.connect(path)
+    c.execute("ALTER TABLE predictions_gw ADD COLUMN pred_points_if_plays DOUBLE PRECISION")
+    _many(c,
+        "INSERT INTO predictions_gw VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
         [(SEASON, "p1", 4, 4, "two_part_v1_avail", 1.0, 1, 6.7),
          (SEASON, "p1", 4, 5, "two_part_v1_avail", 2.0, 2, 12.3),
          (SEASON, "p1", 4, 6, "two_part_v1_avail", 0.0, 0, None)])
@@ -259,8 +279,7 @@ def test_if_plays_shown_when_present_and_dash_when_missing(pred_db):
     assert "if he plays: –" in player                      # blank GW6
     page = client.get("/predictions").text
     assert "6.7" in page and "12.3" in page
-    c = sqlite3.connect(pred_db)
-    c.row_factory = sqlite3.Row
+    c = db.connect(pred_db)
     live = queries.live_predictions(c, SEASON)
     t = queries.predictions_table(c, SEASON, live)
     salah = next(r for r in t["rows"] if r["web_name"] == "Salah")
@@ -275,8 +294,7 @@ def test_no_predictions_yet(conn, client):
 
 
 def test_live_predictions_pick_newest_model_and_latest_gw(pred_db):
-    c = sqlite3.connect(pred_db)
-    c.row_factory = sqlite3.Row
+    c = db.connect(pred_db)
     live = queries.live_predictions(c, SEASON)
     assert (live["model_version"], live["decision_gw"]) == ("trees_v1", 4)
     rows = queries.latest_players(c, SEASON, pred=live, sort="pred")
@@ -294,13 +312,13 @@ def test_predictions_shown_to_one_decimal(pred_db):
     assert "10.0" in player and "Double GW" in player and "Blank GW" in player
 
 
-def test_missing_table_means_refreshing_not_crash(db_path):
+def test_missing_table_means_refreshing_not_crash(web_dsn):
     # Simulates the model worktree mid-rebuild, or pull-db.sh swapping the file.
-    c = sqlite3.connect(db_path)
+    c = db.connect(web_dsn)
     c.execute("DROP TABLE fixtures")
     c.commit()
     c.close()
-    r = TestClient(create_app(db_path, season=SEASON)).get("/fixtures")
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/fixtures")
     assert r.status_code == 503 and "refreshing" in r.text
 
 
@@ -360,8 +378,7 @@ def test_predictions_page_table(pred_db):
 
 
 def test_predictions_table_pivot(pred_db):
-    c = sqlite3.connect(pred_db)
-    c.row_factory = sqlite3.Row
+    c = db.connect(pred_db)
     live = queries.live_predictions(c, SEASON)
     t = queries.predictions_table(c, SEASON, live)
     saka = next(r for r in t["rows"] if r["web_name"] == "Saka")
@@ -380,11 +397,11 @@ def test_predictions_table_pivot(pred_db):
 
 def _add_team(path):
     # The entry tables come from db.init_db (the real schema, created by the
-    # db_path fixture), so the test can't drift from what the server writes.
-    c = sqlite3.connect(path)
-    c.executemany(
+    # web_dsn fixture), so the test can't drift from what the server writes.
+    c = db.connect(path)
+    _many(c,
         "INSERT INTO entry_picks (season, entry_id, gameweek, opta_code, fpl_element_id, slot,"
-        " multiplier, is_captain, is_vice_captain) VALUES (?,?,?,?,?,?,?,?,?)",
+        " multiplier, is_captain, is_vice_captain) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         [
             # An older gameweek's picks: must be ignored in favour of GW2.
             (SEASON, 1, 1, "p2", 22, 1, 2, 1, 0),
@@ -395,7 +412,7 @@ def _add_team(path):
         ],
     )
     c.execute(
-        "INSERT INTO entry_gw VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO entry_gw VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (SEASON, 1, 2, 30, 95, 123456, 15, 1002, 1, 4, 6, None),
     )
     c.commit()
@@ -407,10 +424,9 @@ def test_team_page_empty_state(client):
     assert r.status_code == 200 and "No team yet" in r.text
 
 
-def test_my_team_latest_gameweek_and_captaincy(db_path):
-    _add_team(db_path)
-    c = sqlite3.connect(db_path)
-    c.row_factory = sqlite3.Row
+def test_my_team_latest_gameweek_and_captaincy(web_dsn):
+    _add_team(web_dsn)
+    c = db.connect(web_dsn)
     squad = queries.my_team(c, SEASON, pred=None)
     assert squad["gameweek"] == 2 and squad["entry_id"] == 1
     assert [p["web_name"] for p in squad["picks"]] == ["Raya", "Saka", "#999", "Salah"]
@@ -441,17 +457,17 @@ def test_team_page_with_predictions(pred_db):
     assert "#999" in r.text and "/player/None" not in r.text
 
 
-def test_live_gameweek_shows_dashes_not_zeros(db_path):
-    _add_team(db_path)
-    c = sqlite3.connect(db_path)
+def test_live_gameweek_shows_dashes_not_zeros(web_dsn):
+    _add_team(web_dsn)
+    c = db.connect(web_dsn)
     # GW2 still has a match to play, and GW1's summary exists.
     c.execute("INSERT INTO fixtures (season, fpl_fixture_id, gameweek, team_h, team_a, finished)"
-              " VALUES (?, 50, 2, 1, 2, 0)", (SEASON,))
-    c.execute("INSERT INTO entry_gw (season, entry_id, gameweek, points) VALUES (?, 1, 1, 41)",
+              " VALUES (%s, 50, 2, 1, 2, 0)", (SEASON,))
+    c.execute("INSERT INTO entry_gw (season, entry_id, gameweek, points) VALUES (%s, 1, 1, 41)",
               (SEASON,))
     c.commit()
     c.close()
-    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/team")
     assert ">live<" in r.text and "GW1 points" in r.text and ">41<" in r.text
     assert "– pts" in r.text  # Raya has no GW2 match row yet
 
@@ -465,58 +481,57 @@ def test_stats_page(client):
     assert client.get("/stats?season=1999-00&pos=XX&min_minutes=abc").status_code == 200
 
 
-def test_squad_codes_is_the_newest_squad(db_path):
-    assert queries.squad_codes(sqlite3.connect(db_path), SEASON) == set()
-    _add_team(db_path)
+def test_squad_codes_is_the_newest_squad(web_dsn):
+    assert queries.squad_codes(db.connect(web_dsn), SEASON) == set()
+    _add_team(web_dsn)
     # GW2's mapped picks only: GW1's are older, and the unmapped one has no code.
-    assert queries.squad_codes(sqlite3.connect(db_path), SEASON) == {"p1", "p2", "p3"}
+    assert queries.squad_codes(db.connect(web_dsn), SEASON) == {"p1", "p2", "p3"}
 
 
-def test_stats_highlight_mine_needs_a_team(db_path):
-    client = TestClient(create_app(db_path, season=SEASON))
+def test_stats_highlight_mine_needs_a_team(web_dsn):
+    client = TestClient(create_app(web_dsn, season=SEASON))
     # No team stored: "mine" falls back to best, and the option isn't offered.
     r = client.get("/stats?hl=mine")
     assert '"hl": "best"' in r.text and 'value="mine"' not in r.text
-    _add_team(db_path)
+    _add_team(web_dsn)
     r = client.get("/stats?hl=mine")
     assert '"hl": "mine"' in r.text and 'value="mine"' in r.text
 
 
-def test_team_page_has_verdicts(db_path):
-    _add_team(db_path)
-    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+def test_team_page_has_verdicts(web_dsn):
+    _add_team(web_dsn)
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/team")
     assert "How each player is doing" in r.text
     # Only Saka has 270+ minutes in the fixture, and he's the lone MID: he
     # gets a row of numbers, the rest are "too little to judge".
     assert "too little to judge" in r.text
 
 
-def test_auto_subs_marked_on_my_team(db_path):
-    _add_team(db_path)
-    c = sqlite3.connect(db_path)
-    c.row_factory = sqlite3.Row
+def test_auto_subs_marked_on_my_team(web_dsn):
+    _add_team(web_dsn)
+    c = db.connect(web_dsn)
     assert all(not p["sub_in"] and not p["sub_out"]
                for p in queries.my_team(c, SEASON, pred=None)["picks"])
     # Raya (element 33) didn't play; Salah (22) came off the bench.
-    c.execute("INSERT INTO entry_auto_subs VALUES (?, 1, 2, 33, 22, 'p3', 'p2')", (SEASON,))
+    c.execute("INSERT INTO entry_auto_subs VALUES (%s, 1, 2, 33, 22, 'p3', 'p2')", (SEASON,))
     c.commit()
     by_name = {p["web_name"]: p for p in queries.my_team(c, SEASON, pred=None)["picks"]}
     assert by_name["Raya"]["sub_out"] and by_name["Salah"]["sub_in"]
     assert not by_name["Saka"]["sub_in"] and not by_name["Saka"]["sub_out"]
     c.close()
-    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/team")
     assert "subbed on" in r.text and "subbed off" in r.text
 
 
-def test_my_team_works_without_auto_subs_table(db_path):
+def test_my_team_works_without_auto_subs_table(web_dsn):
     # A database from before the table existed (e.g. a laptop copy pulled
     # before the server ran the new code) must still render the team.
-    _add_team(db_path)
-    c = sqlite3.connect(db_path)
+    _add_team(web_dsn)
+    c = db.connect(web_dsn)
     c.execute("DROP TABLE entry_auto_subs")
     c.commit()
     c.close()
-    r = TestClient(create_app(db_path, season=SEASON)).get("/team")
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/team")
     assert r.status_code == 200 and "subbed" not in r.text
 
 
@@ -546,8 +561,7 @@ def test_upcoming_gameweek_is_by_the_clock(conn):
 
 
 def test_player_fixtures_doubles_blanks_and_predictions(pred_db):
-    c = sqlite3.connect(pred_db)
-    c.row_factory = sqlite3.Row
+    c = db.connect(pred_db)
     pred = queries.live_predictions(c, SEASON)        # trees_v1, decision GW4
     fx = queries.player_fixtures(c, SEASON, {"p1", "nobody"}, 4, n=3, pred=pred)
     assert set(fx) == {"p1"}                          # unknown player: no row, not blanks
@@ -587,9 +601,8 @@ def test_easiest_teams_sums_ease_so_doubles_count(conn):
     assert queries.easiest_teams(conn, SEASON, 4, n=2, k=1)[0]["short_name"] == "LIV"
 
 
-def test_recent_minutes_skip_matches_missed_while_flagged_out(db_path):
-    c = sqlite3.connect(db_path)
-    c.row_factory = sqlite3.Row
+def test_recent_minutes_skip_matches_missed_while_flagged_out(web_dsn):
+    c = db.connect(web_dsn)
     gw = {"season": SEASON, "opta_code": "p2", "total_points": 2, "starts": 0,
           "goals_scored": 0, "assists": 0, "expected_goal_involvements": 0.1, "value": 130}
     db.upsert(c, "player_gw", [
@@ -613,8 +626,8 @@ def test_recent_minutes_skip_matches_missed_while_flagged_out(db_path):
     c.close()
 
 
-def test_best_fixtures_page(db_path, monkeypatch):
-    client = TestClient(create_app(db_path, season=SEASON))
+def test_best_fixtures_page(web_dsn, monkeypatch):
+    client = TestClient(create_app(web_dsn, season=SEASON))
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
     r = client.get("/best-fixtures?clubs=99&pos=XX")     # bad inputs fall back
     assert r.status_code == 200
@@ -627,8 +640,8 @@ def test_best_fixtures_page(db_path, monkeypatch):
     assert "No fixtures left" in client.get("/best-fixtures").text
 
 
-def test_risers_page_and_query(db_path):
-    c = sqlite3.connect(db_path)
+def test_risers_page_and_query(web_dsn):
+    c = db.connect(web_dsn)
     # Ten finished Arsenal matches; Saka (p1) was benched for the first five.
     db.upsert(c, "fixtures", [
         {"season": SEASON, "fpl_fixture_id": 100 + i, "gameweek": i, "team_h": 1, "team_a": 2,
@@ -645,25 +658,26 @@ def test_risers_page_and_query(db_path):
          "opta_code": "p1", "status": "i"}])
     c.commit()
     c.close()
-    rows = queries.risers_input(_ro(db_path), SEASON)
+    rows = queries.risers_input(_ro(web_dsn), SEASON)
     saka = next(r for r in rows if r["code"] == "p1")
     assert len(saka["matches"]) == 10 and saka["matches"][0]["min"] == 0 and saka["matches"][-1]["g"] == 0
     assert saka["matches"][1]["status"] == "i"      # GW2 match: snapshot of gameweek 1
     assert saka["matches"][3]["status"] == "a"      # GW4 match: the gameweek-3 snapshot
     assert saka["matches"][0]["status"] is None     # no snapshot before GW1
-    r = TestClient(create_app(db_path, season=SEASON)).get("/risers")
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/risers")
     assert r.status_code == 200 and "Saka" in r.text and "10.0" in r.text
-    d = TestClient(create_app(db_path, season=SEASON)).get("/risers?pos=DEF")
+    d = TestClient(create_app(web_dsn, season=SEASON)).get("/risers?pos=DEF")
     assert d.status_code == 200 and "clean-sheet" in d.text and "κ" in d.text
-    assert queries.clean_sheet_kappa(_ro(db_path), SEASON) == 1.0     # no DEF/GKP data
+    assert queries.clean_sheet_kappa(_ro(web_dsn), SEASON) == 1.0     # no DEF/GKP data
 
 
 def _ro(path):
-    c = sqlite3.connect(path)
-    c.row_factory = sqlite3.Row
+    c = db.connect(path)
     return c
 
 
-def test_risers_page_without_db_is_refreshing(tmp_path):
-    r = TestClient(create_app(tmp_path / "missing.db", season=SEASON)).get("/risers")
+def test_risers_page_without_db_is_refreshing():
+    # Nothing listens on port 1: the "database is down" case, which is a 503 like a rebuild.
+    nowhere = "host=127.0.0.1 port=1 dbname=nope_test user=nobody connect_timeout=2"
+    r = TestClient(create_app(nowhere, season=SEASON)).get("/risers")
     assert r.status_code == 503
