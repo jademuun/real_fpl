@@ -52,6 +52,73 @@ def calibration(y: np.ndarray, p: np.ndarray, buckets: int = 10) -> pd.DataFrame
                                     actual=("y", "mean")).reset_index())
 
 
+# Fine bins of raw P, chosen to zoom in on the top: with 10 equal-count buckets the
+# regulars all land in the last one and a gap like "0.84 predicted vs 0.91 actual" averages away.
+FINE_EDGES = (0.0, 0.5, 0.7, 0.8, 0.85, 0.9, 0.95, 1.0)
+
+
+def calibration_bins(y: np.ndarray, p: np.ndarray, edges=FINE_EDGES) -> pd.DataFrame:
+    """Calibration in bins of *fixed* P ranges [lo, hi); the last bin also holds P == 1.
+
+    Every bin is returned, even an empty one (n = 0, means NaN), so tables from different
+    groups or seasons line up row for row. Note n counts rows, not independent events: one
+    player's match appears up to 3 times (horizons 0/1/2) and a player's rows are correlated,
+    so the effective sample is smaller than n and small gaps in small bins mean nothing.
+    """
+    y = np.asarray(y, dtype=float)
+    p = np.asarray(p, dtype=float)
+    edges = list(edges)
+    rows = []
+    for i, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
+        last = i == len(edges) - 2
+        m = (p >= lo) & ((p <= hi) if last else (p < hi))
+        n = int(m.sum())
+        rows.append({"bin": f"{lo:.2f}-{hi:.2f}", "n": n,
+                     "mean_pred": float(p[m].mean()) if n else float("nan"),
+                     "actual": float(y[m].mean()) if n else float("nan")})
+    return pd.DataFrame(rows)
+
+
+def regular(df: pd.DataFrame, strict: bool = False) -> pd.Series:
+    """Who is a "regular", from features only (the past, never the outcome).
+
+    minutes_l4 is the average over his last 4 listed matches, start_rate the share of this
+    season's listed matches he started. strict=True is the near-certain starter, to ask
+    whether P can tell *those* apart from ordinary regulars.
+    """
+    if strict:
+        return (df["start_rate"] >= 0.95) & (df["minutes_l4"] >= 85)
+    return (df["minutes_l4"] >= 75) & (df["start_rate"] >= 0.8)
+
+
+def by_horizon(df: pd.DataFrame, y: np.ndarray, p: np.ndarray) -> pd.DataFrame:
+    """n, mean P and actual share per horizon (0 = next match)."""
+    d = pd.DataFrame({"h": df["horizon"].to_numpy(), "y": np.asarray(y, float),
+                      "p": np.asarray(p, float)})
+    return (d.groupby("h").agg(n=("y", "size"), mean_pred=("p", "mean"), actual=("y", "mean"))
+            .reset_index().rename(columns={"h": "horizon"}))
+
+
+def p_report(df: pd.DataFrame, p: pd.Series) -> dict[str, pd.DataFrame]:
+    """The P(plays) tables printed by `train` on every run (task 003a).
+
+    Bias (is mean P right?) and separation (does P rank near-certain starters above the
+    rest?) are different questions; the groups let you see both. Rows whose outcome is not
+    known yet are dropped. Reads only; nothing here changes a prediction.
+    """
+    known = df["actual_minutes"].notna()
+    d, p = df[known], p[known]
+    y = (d["actual_minutes"] > 0).astype(float)
+    reg, strict = regular(d), regular(d, strict=True)
+    return {
+        "all rows": calibration_bins(y, p),
+        "regulars": calibration_bins(y[reg], p[reg]),
+        "strict regulars": calibration_bins(y[strict], p[strict]),
+        "by horizon, all": by_horizon(d, y, p),
+        "by horizon, regulars": by_horizon(d[reg], y[reg], p[reg]),
+    }
+
+
 def metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
     y = np.asarray(y, dtype=float)
     p = np.asarray(p, dtype=float)

@@ -34,7 +34,7 @@ How the workflow runs: `docs/operations.md`.
 | 012a | [Fetch team transfers (purchase prices)](tasks/012a-entry-transfers.md) | ingest | done |
 | 012b | [Transfer candidates in code](tasks/012b-transfer-candidates.md) | model | done |
 | 012c | [Advice factors in code](tasks/012c-advice-factors.md) | model | done |
-| 003a | [Diagnose P(plays) calibration](tasks/003a-p-plays-calibration.md) | model | in progress |
+| 003a | [Diagnose P(plays) calibration](tasks/003a-p-plays-calibration.md) | model | review |
 
 Serial chains (shared files, never in parallel): 003 → 004 → 005 → 007 → 008 all touch
 `features/model_rows.py` or `model/train.py`; 001 → 002 share `web/stats.py`.

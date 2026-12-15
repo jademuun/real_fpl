@@ -1,6 +1,6 @@
 # 003a: Diagnose P(plays) calibration (step 1: measure, no fix)
 
-Status: in progress   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-14)
+Status: review   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-14)
 
 ## Goal
 Find out whether the two-part model's P(plays) is too low for regular starters, by how much,
