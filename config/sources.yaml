@@ -53,6 +53,19 @@ pl_official:
     fixtures: "/fixtures"
     match_stats: "/stats/match/{fixture_id}"
     ranked_players: "/stats/ranked/players/{stat}"
+    # Task 014: one match with its line-ups and events, and the player list.
+    match: "/fixtures/{fixture_id}"
+    players: "/players"
+  # European and cup competitions (task 014). `comp` is the competition id and
+  # `seasons` maps our season label to that competition's own compSeason id (they
+  # differ per competition, which is why they are listed rather than computed).
+  # Checked live 2026-12-15. Qualifying rounds are not in these lists.
+  cups:
+    UCL:  {comp: 2,    seasons: {"2024-25": 737, "2025-26": 813, "2026-27": 846}}
+    UEL:  {comp: 3,    seasons: {"2024-25": 738, "2025-26": 814, "2026-27": 847}}
+    UECL: {comp: 2247, seasons: {"2024-25": 763, "2025-26": 827, "2026-27": 860}}
+    FAC:  {comp: 4,    seasons: {"2024-25": 773, "2025-26": 829, "2026-27": 861}}
+    EFL:  {comp: 5,    seasons: {"2024-25": 733, "2025-26": 812, "2026-27": 843}}
 
 historical:
   # vaastav/Fantasy-Premier-League mirrors FPL's own per-gameweek data as CSVs

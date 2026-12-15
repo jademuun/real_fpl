@@ -67,6 +67,8 @@ uv run real-fpl fetch-fpl --all            # + fixtures + every player's match h
 uv run real-fpl fetch-historical           # one-off: 2024-25, 2025-26 from the FPL mirror
 uv run real-fpl build-features             # rebuild the model's derived tables (~7 s)
 uv run real-fpl train                      # compare models, write live predictions (~35 s)
+uv run real-fpl fetch-cups                 # server: European and cup matches, who played (daily --all does it too)
+uv run real-fpl fetch-cups --season 2024-25  # server, one-off per past season (~3 min each; repeatable)
 uv run real-fpl reparse-entry              # server: re-store My team picks + auto subs from data/raw
 uv run real-fpl export                     # CSV / Parquet out
 uv run real-fpl status                     # row counts and last-fetch times
@@ -90,6 +92,10 @@ CLI:
   deadlines (stored in `gameweeks`) are at most 4 hours old. Player stats still arrive only
   with the daily full fetch, so a match counts as played ("settled") only once it is finished
   *and* has player minutes; the live gameweek is the first whose deadline is still ahead.
+- The daily full fetch ends with the European and cup matches of the current season
+  (`fetch-cups`): the match list for five competitions, then one request for each finished
+  match we have not stored yet. If that step fails it only prints a warning; the FPL data
+  already stored is untouched and the next day's run picks up where it stopped.
 - Snapshots are the time-sensitive part (see above); the full fetch only refreshes history
   that can always be re-downloaded. It runs daily because midweek gameweeks made a weekly run
   leave the model predicting with form one gameweek old (~6 min, ~650 polite requests).

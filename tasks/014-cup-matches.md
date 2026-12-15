@@ -1,6 +1,6 @@
 # 014: European and cup matches (who played midweek)
 
-Status: in progress   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-15)
+Status: review   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-15)
 
 ## Goal
 Know when our clubs play outside the Premier League and **who played, for how many minutes**, for

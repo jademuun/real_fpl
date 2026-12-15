@@ -246,6 +246,37 @@ CREATE TABLE IF NOT EXISTS entry_transfers (
     PRIMARY KEY (season, entry_id, time, element_in)
 );
 
+-- European and cup matches of that season's Premier League clubs (task 014), from the
+-- Premier League's own API. Facts about the schedule only: no goals, xG or cards.
+-- Names are kept because opponents such as PSG are not in `teams`.
+CREATE TABLE IF NOT EXISTS cup_fixtures (
+    pl_fixture_id    INTEGER PRIMARY KEY,
+    season           TEXT    NOT NULL,
+    competition      TEXT    NOT NULL,   -- UCL, UEL, UECL, FAC, EFL
+    kickoff_utc      TEXT,               -- same format as fixtures.kickoff_utc
+    home_pl_team_id  INTEGER,            -- = teams.pl_team_id for our clubs
+    away_pl_team_id  INTEGER,
+    home_name        TEXT,
+    away_name        TEXT,
+    status           TEXT,               -- C finished, U upcoming, L live
+    extra_time       INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_cup_fixtures_season ON cup_fixtures (season, competition);
+
+-- Who was in the matchday squad of a Premier League club, and for how long he played.
+-- An unused substitute is 0/0/0; a player not in the squad has no row (FPL's data can't
+-- tell "not selected" from "injured" either). Opponents' players are not stored.
+-- opta_code is not a foreign key on purpose: players who left the league are kept too.
+CREATE TABLE IF NOT EXISTS cup_player_match (
+    pl_fixture_id   INTEGER NOT NULL,
+    opta_code       TEXT    NOT NULL,
+    pl_team_id      INTEGER NOT NULL,
+    started         INTEGER NOT NULL,
+    came_on         INTEGER NOT NULL,
+    minutes         INTEGER NOT NULL,
+    PRIMARY KEY (pl_fixture_id, opta_code)
+);
+
 -- APPEND ONLY. Never UPDATE a row in this table; see module docstring.
 CREATE TABLE IF NOT EXISTS player_snapshots (
     snapshot_ts     TEXT    NOT NULL,
@@ -315,7 +346,8 @@ FOR EACH STATEMENT EXECUTE FUNCTION player_snapshots_guard();
 
 # Tables whose contents are derived and can be rebuilt from data/raw/.
 FACT_TABLES = ("teams", "players", "season_players", "fixtures", "gameweeks", "player_gw", "player_season",
-               "entry_gw", "entry_picks", "entry_auto_subs", "entry_transfers")
+               "entry_gw", "entry_picks", "entry_auto_subs", "entry_transfers",
+               "cup_fixtures", "cup_player_match")
 ALL_TABLES = FACT_TABLES + ("player_snapshots", "raw_fetches")
 
 

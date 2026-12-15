@@ -22,6 +22,7 @@ scripts/refresh-predict.sh               # laptop: pull-db + build-features + tr
 uv run real-fpl status
 uv run real-fpl fetch-fpl --snapshot     # SERVER ONLY
 uv run real-fpl fetch-fpl --all          # SERVER ONLY (~6 min)
+uv run real-fpl fetch-cups               # SERVER ONLY (cup matches; --season 2024-25 for backfill)
 uv run real-fpl reparse-entry            # SERVER ONLY
 ```
 
@@ -38,8 +39,8 @@ Always `uv run`: the system Python is PEP 668 externally-managed, so `python`/`p
 
 ## Data and machines
 
-- The home server runs `master` and is the **only machine that fetches**. Never run `fetch-fpl`
-  or `fetch-historical` on the laptop: two fetchers would fork the append-only history.
+- The home server runs `master` and is the **only machine that fetches**. Never run `fetch-fpl`,
+  `fetch-historical` or `fetch-cups` on the laptop: two fetchers would fork the append-only history.
 - Both machines run Postgres 17 in Docker (`compose.yaml`, copied to `~/services/postgres`). The
   laptop's `fpl` database is a copy, replaced by `scripts/pull-db.sh` (a dump over ssh);
   afterwards rebuild derived tables. Every worktree shares it (`REAL_FPL_DSN`, default
