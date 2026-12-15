@@ -651,6 +651,12 @@ def test_risers_page_and_query(web_dsn):
         {"season": SEASON, "gameweek": i, "opta_code": "p1", "fpl_fixture_id": 100 + i,
          "minutes": 90, "total_points": 7, "expected_goal_involvements": 0.4}
         for i in range(6, 11)
+    ] + [
+        # Liverpool's Salah played GW1-5, so those matches are settled (their stats are in)
+        # even though Saka wasn't used.
+        {"season": SEASON, "gameweek": i, "opta_code": "p2", "fpl_fixture_id": 100 + i,
+         "minutes": 90, "total_points": 5, "expected_goal_involvements": 0.2}
+        for i in range(1, 6)
     ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
     # A snapshot taken during GW1 flags Saka injured before GW2's deadline.
     db.append(c, "player_snapshots", [
@@ -669,6 +675,27 @@ def test_risers_page_and_query(web_dsn):
     d = TestClient(create_app(web_dsn, season=SEASON)).get("/risers?pos=DEF")
     assert d.status_code == 200 and "clean-sheet" in d.text and "κ" in d.text
     assert queries.clean_sheet_kappa(_ro(web_dsn), SEASON) == 1.0     # no DEF/GKP data
+
+
+def test_risers_skip_a_finished_match_whose_stats_are_not_in(web_dsn):
+    """Fixture 111 is finished (fixtures refresh at every snapshot) but player_gw still holds
+    only 0-minute pre-match rows: counting it would show everyone as having missed it."""
+    c = db.connect(web_dsn)
+    db.upsert(c, "fixtures", [
+        {"season": SEASON, "fpl_fixture_id": 110 + i, "gameweek": i, "team_h": 1, "team_a": 2,
+         "finished": 1, "kickoff_utc": f"2026-11-{i:02d}T15:00:00Z"} for i in (1, 2)
+    ], key=["season", "fpl_fixture_id"])
+    db.upsert(c, "player_gw", [
+        {"season": SEASON, "gameweek": 1, "opta_code": "p1", "fpl_fixture_id": 111,
+         "minutes": 90, "total_points": 6},
+        {"season": SEASON, "gameweek": 2, "opta_code": "p1", "fpl_fixture_id": 112,
+         "minutes": 0, "total_points": 0},
+        {"season": SEASON, "gameweek": 2, "opta_code": "p2", "fpl_fixture_id": 112,
+         "minutes": 0, "total_points": 0},
+    ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    c.close()
+    saka = next(r for r in queries.risers_input(_ro(web_dsn), SEASON) if r["code"] == "p1")
+    assert [m["min"] for m in saka["matches"]] == [90]
 
 
 def _ro(path):

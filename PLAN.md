@@ -22,7 +22,7 @@ How the workflow runs: `docs/operations.md`.
 ## Next
 | # | Task | Area | Status |
 |---|---|---|---|
-| 006 | [Live gameweek + fixture lag](tasks/006-live-deadline.md) | ingest | in progress |
+| 006 | [Live gameweek + fixture lag](tasks/006-live-deadline.md) | ingest | review |
 | 004 | [DEF bias + last-season features](tasks/004-def-bias-last-season.md) | model | todo |
 | 002 | [Targets for best-fixture clubs](tasks/002-fixture-targets.md) | ui | todo |
 | 005 | [Schedule-adjusted strength](tasks/005-schedule-adjusted-strength.md) | model | todo |

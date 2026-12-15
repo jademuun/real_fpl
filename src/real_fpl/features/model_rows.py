@@ -31,6 +31,8 @@ early-season rows rest on few matches; `n_listed` / `team_n` say how few.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import psycopg
 
 from . import target
@@ -82,6 +84,13 @@ STEPS: tuple[str, ...] = (
                END AS dc_hit
         FROM player_gw g
         JOIN fixtures f USING (season, fpl_fixture_id)
+        -- Settled matches only. The as-of join below cuts the running totals off at a
+        -- settled match, but a club's OLDER match can be unsettled while a newer one is
+        -- settled (stats for the old one not fetched yet, or a rescheduled match with an
+        -- early kickoff). Its pre-match 0-minute rows would then sit inside the running
+        -- totals and drag every rate down with phantom zero-minute matches (n_listed,
+        -- minutes_pm, points_pm, ...). Left out, it simply isn't part of the history.
+        JOIN settled_fixtures sf USING (season, fpl_fixture_id)
         LEFT JOIN season_players sp ON sp.season = g.season AND sp.opta_code = g.opta_code
     )
     SELECT season, opta_code, fpl_fixture_id, value,
@@ -113,7 +122,7 @@ STEPS: tuple[str, ...] = (
     "CREATE INDEX ix_pr ON player_running (season, opta_code, fpl_fixture_id)",
     "ANALYZE player_running",
 
-    # One row per team per finished match: xG (summed from its players) and
+    # One row per team per settled match: xG (summed from its players) and
     # goals (from the score), for and against.
     """
     CREATE TEMP TABLE team_match AS
@@ -127,11 +136,11 @@ STEPS: tuple[str, ...] = (
     sides AS (
         SELECT season, fpl_fixture_id, kickoff_utc, team_h AS team, team_a AS opp,
                team_h_score AS gf, team_a_score AS ga
-        FROM fixtures WHERE finished = 1
+        FROM fixtures JOIN settled_fixtures USING (season, fpl_fixture_id)
         UNION ALL
         SELECT season, fpl_fixture_id, kickoff_utc, team_a, team_h,
                team_a_score, team_h_score
-        FROM fixtures WHERE finished = 1
+        FROM fixtures JOIN settled_fixtures USING (season, fpl_fixture_id)
     )
     SELECT s.season, s.fpl_fixture_id, s.kickoff_utc, s.team, s.gf, s.ga,
            f.xg AS xg_for, a.xg AS xg_against
@@ -227,9 +236,9 @@ STEPS: tuple[str, ...] = (
 TEMP_TABLES = ("player_running", "team_match", "team_running")
 
 
-def build_all(conn: psycopg.Connection) -> dict[str, int]:
-    """Rebuild target_rows, then model_rows on top of it."""
-    n_target = target.build_target(conn, keep_temp=True)
+def build_all(conn: psycopg.Connection, now: datetime | None = None) -> dict[str, int]:
+    """Rebuild target_rows, then model_rows on top of it. `now`: see build_target."""
+    n_target = target.build_target(conn, keep_temp=True, now=now)
     try:
         for t in TEMP_TABLES:
             conn.execute(f"DROP TABLE IF EXISTS pg_temp.{t}")

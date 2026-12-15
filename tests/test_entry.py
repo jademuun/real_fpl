@@ -240,3 +240,93 @@ def test_a_database_error_in_the_entry_fetch_does_not_stop_the_steps_after_it(ds
     result = CliRunner().invoke(cli.app, ["fetch-fpl", "--all"])
     assert result.exit_code == 0, result.output
     assert ran == ["fixtures", "histories"]
+
+
+# ---------------------------------------------------------------------------
+# fetch-fpl: deadlines with the snapshot, fixtures in every run
+# ---------------------------------------------------------------------------
+
+def _cli_run(dsn, monkeypatch, args, fixtures_step, bootstrap):
+    """Run `fetch-fpl` with the real snapshot ingest on a sample bootstrap, a stand-in for
+    the fixtures fetch, and the histories recorded rather than fetched. No network."""
+    from typer.testing import CliRunner
+
+    from real_fpl import cli
+
+    c = db.connect(dsn)
+    db.init_db(c)
+    monkeypatch.setattr(cli.db, "connect", lambda *a, **k: c)
+    monkeypatch.delenv("REAL_FPL_ENTRY_ID", raising=False)
+    ran = []
+
+    def fixtures(conn):
+        ran.append("fixtures")
+        return fixtures_step(conn)
+
+    def histories(conn, b, progress=None):
+        ran.append("histories")
+        return {"players_fetched": 0, "player_gw_rows": 0, "player_season_rows": 0,
+                "failures": []}
+
+    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: bootstrap)
+    monkeypatch.setattr(fpl_source, "ingest_fixtures", fixtures)
+    monkeypatch.setattr(fpl_source, "ingest_player_histories", histories)
+    result = CliRunner().invoke(cli.app, ["fetch-fpl", *args])
+    return result, ran, c
+
+
+def _sample_bootstrap():
+    import json
+    from pathlib import Path
+
+    return json.loads((Path(__file__).parent / "fixtures" / "bootstrap_sample.json").read_text())
+
+
+def test_snapshot_run_fetches_fixtures_but_not_histories(dsn, monkeypatch):
+    result, ran, c = _cli_run(dsn, monkeypatch, ["--snapshot"], lambda conn: 380,
+                              _sample_bootstrap())
+    assert result.exit_code == 0, result.output
+    assert ran == ["fixtures"]
+    assert c.execute("SELECT COUNT(*) FROM player_snapshots").fetchone()[0] > 0
+    assert c.execute("SELECT COUNT(*) FROM gameweeks").fetchone()[0] == len(
+        _sample_bootstrap()["events"])
+
+
+@pytest.mark.parametrize("flags, expected", [(["--snapshot"], ["fixtures"]),
+                                             (["--all"], ["fixtures", "histories"])])
+@pytest.mark.parametrize("failure", ["network", "database"])
+def test_a_fixtures_failure_keeps_the_snapshot_and_the_run_going(
+        dsn, monkeypatch, flags, expected, failure):
+    def broken(conn):
+        if failure == "database":
+            conn.execute("SELECT * FROM no_such_table")   # poisons the transaction
+        raise RuntimeError("fixtures endpoint is down")
+
+    result, ran, c = _cli_run(dsn, monkeypatch, flags, broken, _sample_bootstrap())
+    assert result.exit_code == 0, result.output
+    assert "fixtures fetch failed" in result.output
+    assert ran == expected                                # --all still ran the histories
+    assert c.execute("SELECT COUNT(*) FROM player_snapshots").fetchone()[0] > 0
+    c.execute("SELECT 1")                                 # the connection is usable again
+
+
+def test_deadlines_are_stored_after_the_snapshot_and_cannot_undo_it(dsn, monkeypatch):
+    c = db.connect(dsn)
+    db.init_db(c)
+    bootstrap = _sample_bootstrap()
+    monkeypatch.setattr(fpl_source, "load_config", lambda: {"current_season": S})
+    # Re-runs upsert (FPL moves deadlines) while the snapshot append is a no-op re-run.
+    first = fpl_source.ingest_snapshot(c, bootstrap)
+    assert first["deadlines"] == len(bootstrap["events"])
+    n_snaps = c.execute("SELECT COUNT(*) FROM player_snapshots").fetchone()[0]
+    assert n_snaps == first["snapshots"] > 0
+
+    # A deadlines failure -- here a database error -- is swallowed after the snapshot is
+    # committed, and leaves the connection usable.
+    def boom(bootstrap, season):
+        c.execute("SELECT * FROM no_such_table")
+    monkeypatch.setattr(fpl_source.players, "gameweeks_rows", boom)
+    c.execute("DELETE FROM gameweeks")
+    second = fpl_source.ingest_snapshot(c, bootstrap)
+    assert second["deadlines"] == 0
+    assert c.execute("SELECT COUNT(*) FROM player_snapshots").fetchone()[0] >= n_snaps

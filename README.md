@@ -81,11 +81,15 @@ CLI:
 
 | Timer | Command | When |
 |---|---|---|
-| `real-fpl-snapshot` | `fetch-fpl --snapshot` | every 4 h: 02, 06, 10, 14, 18, 22:00 (server time) |
+| `real-fpl-snapshot` | `fetch-fpl --snapshot` (bootstrap + fixtures) | every 4 h: 02, 06, 10, 14, 18, 22:00 (server time) |
 | `real-fpl-full` | `fetch-fpl --all` | daily, 04:00 (was Mondays 08:30 until 2026-12-14) |
 
 - With `REAL_FPL_ENTRY_ID` set (server only), the snapshot run also fetches that FPL team's
   gameweek history and any new gameweek's picks, about 2 requests a day.
+- Every run also fetches the fixture list (one request), so results and the transfer
+  deadlines (stored in `gameweeks`) are at most 4 hours old. Player stats still arrive only
+  with the daily full fetch, so a match counts as played ("settled") only once it is finished
+  *and* has player minutes; the live gameweek is the first whose deadline is still ahead.
 - Snapshots are the time-sensitive part (see above); the full fetch only refreshes history
   that can always be re-downloaded. It runs daily because midweek gameweeks made a weekly run
   leave the model predicting with form one gameweek old (~6 min, ~650 polite requests).

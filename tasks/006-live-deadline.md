@@ -1,6 +1,6 @@
 # 006: "Live" gameweek is wrong mid-gameweek, and fixtures lag
 
-Status: in progress   ·   Area: ingest + model   ·   Model tier: sonnet
+Status: review   ·   Area: ingest + model   ·   Model tier: sonnet
 (Re-planned 2026-12-15 against the Postgres code.)
 
 ## Goal

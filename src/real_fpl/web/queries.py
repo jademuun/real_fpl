@@ -260,11 +260,11 @@ def upcoming_gameweek(
 ) -> int | None:
     """The next gameweek whose matches haven't started: the one transfers are for.
 
-    By the clock, not by `fixtures.finished`: that flag only updates on the
-    weekly full fetch, so on a laptop copy a long-finished gameweek can still
-    look unplayed. Kickoff times are known all season. This is "the first
-    gameweek whose first kickoff is still ahead", which is a few hours later
-    than the real deadline (~90 min before it), close enough for display.
+    By the clock, not by `fixtures.finished`: that flag is only as fresh as the
+    last fetch (every snapshot now, but a laptop copy can be older), so a
+    long-finished gameweek can still look unplayed. Kickoff times are known
+    all season. This is "the first gameweek whose first kickoff is still
+    ahead", which is a few hours later than the real deadline (~90 min before it), close enough for display.
     `now` is a parameter so tests don't depend on the date they run.
     """
     now = now or datetime.now(timezone.utc)
@@ -971,9 +971,15 @@ def risers_input(conn: psycopg.Connection, season: str) -> list[dict[str, Any]]:
     club_matches: dict[int, list[tuple[int, int]]] = {}
     for r in conn.execute(
         """
-        SELECT fpl_fixture_id, gameweek, team_h, team_a FROM fixtures
-        WHERE season = %s AND finished = 1 AND kickoff_utc IS NOT NULL
-        ORDER BY kickoff_utc, fpl_fixture_id
+        SELECT f.fpl_fixture_id, f.gameweek, f.team_h, f.team_a FROM fixtures f
+        WHERE f.season = %s AND f.finished = 1 AND f.kickoff_utc IS NOT NULL
+          -- Settled, not just finished: fixtures refresh at every snapshot but player stats
+          -- only daily, and until they arrive every player has a 0-minute row. Counting
+          -- that match would show everyone as having missed it.
+          AND EXISTS (SELECT 1 FROM player_gw g
+                      WHERE g.season = f.season AND g.fpl_fixture_id = f.fpl_fixture_id
+                      GROUP BY g.season, g.fpl_fixture_id HAVING SUM(g.minutes) > 0)
+        ORDER BY f.kickoff_utc, f.fpl_fixture_id
         """,
         (season,),
     ):
