@@ -73,7 +73,10 @@ def main(path: str) -> int:
             print(f"note: {table}: SQLite lacks {missing}; they stay NULL")
         plan[table] = cols
 
-    # One transaction: either every table arrives or none does.
+    # One transaction: either every table arrives or none does. The commit first matters:
+    # the queries above left a transaction open, and inside one, transaction() is only a
+    # savepoint, so nothing would ever be committed.
+    dst.commit()
     with dst.transaction():
         for table, cols in plan.items():
             collist = ", ".join(cols)
@@ -86,8 +89,12 @@ def main(path: str) -> int:
         # The ids came from SQLite, so the identity counter is still at 1: move it past them.
         dst.execute("SELECT setval(pg_get_serial_sequence('raw_fetches', 'id'), "
                     "COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM raw_fetches")
+    dst.commit()
 
-    # Verification: every row of every table, both directions.
+    # Verification: every row of every table, both directions, read back from the database
+    # (a fresh connection, so it sees only what was really committed).
+    dst.close()
+    dst = db.connect()
     bad = 0
     total = 0
     worst_float = 0.0

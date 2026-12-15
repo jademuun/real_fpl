@@ -97,8 +97,8 @@ STEPS: tuple[str, ...] = (
            SUM(expected_goal_involvements)  OVER w  AS xgi_sum,
            SUM(dc_hit)                      OVER w  AS dc_hits,
            COUNT(dc_hit)                    OVER w  AS dc_chances,
-           AVG(minutes)                     OVER w4 AS minutes_l4,
-           AVG(total_points)                OVER w4 AS points_l4,
+           AVG(minutes::double precision)     OVER w4 AS minutes_l4,
+           AVG(total_points::double precision) OVER w4 AS points_l4,
            SUM(expected_goal_involvements)  OVER w4 AS xgi_l4_sum,
            SUM(minutes)                     OVER w4 AS min_l4_sum
     FROM m
@@ -146,8 +146,8 @@ STEPS: tuple[str, ...] = (
            COUNT(*)         OVER w  AS n,
            AVG(xg_for)      OVER w  AS xg_for_pm,
            AVG(xg_against)  OVER w  AS xg_against_pm,
-           AVG(gf)          OVER w  AS gf_pm,
-           AVG(ga)          OVER w  AS ga_pm,
+           AVG(gf::double precision) OVER w AS gf_pm,
+           AVG(ga::double precision) OVER w AS ga_pm,
            AVG(xg_for)      OVER w6 AS xg_for_l6,
            AVG(xg_against)  OVER w6 AS xg_against_l6
     FROM team_match
@@ -175,21 +175,22 @@ STEPS: tuple[str, ...] = (
         CASE WHEN r.horizon = 0 THEN g.xp END AS baseline_fpl_xp,
 
         sp.position,
-        -- Every computed column is cast to DOUBLE PRECISION: left alone, Postgres stores
-        -- integer division and AVG as `numeric`, which reads back as Decimal.
-        (p.value / 10.0)::double precision                     AS price,
+        -- Every computed column is DOUBLE PRECISION, and the arithmetic is done in doubles
+        -- (not numeric): left alone, Postgres turns integer division and AVG into `numeric`,
+        -- which reads back as Decimal and rounds differently from SQLite's double maths.
+        p.value::double precision / 10.0                       AS price,
         p.n_listed, p.n_apps,
-        (1.0 * p.min_sum / p.n_listed)::double precision       AS minutes_pm,
-        (1.0 * p.starts_sum / p.n_listed)::double precision    AS start_rate,
-        (1.0 * p.pts_sum / p.n_listed)::double precision       AS points_pm,
-        (1.0 * p.bonus_sum / p.n_listed)::double precision     AS bonus_pm,
-        (1.0 * p.bps_sum / p.n_listed)::double precision       AS bps_pm,
-        (90.0 * p.xg_sum  / NULLIF(p.min_sum, 0))::double precision   AS xg90,
-        (90.0 * p.xa_sum  / NULLIF(p.min_sum, 0))::double precision   AS xa90,
-        (90.0 * p.xgi_sum / NULLIF(p.min_sum, 0))::double precision   AS xgi90,
-        (1.0 * p.dc_hits / NULLIF(p.dc_chances, 0))::double precision AS dc_hit_rate,
-        p.minutes_l4::double precision AS minutes_l4, p.points_l4::double precision AS points_l4,
-        (90.0 * p.xgi_l4_sum / NULLIF(p.min_l4_sum, 0))::double precision AS xgi90_l4,
+        p.min_sum::double precision / p.n_listed               AS minutes_pm,
+        p.starts_sum::double precision / p.n_listed            AS start_rate,
+        p.pts_sum::double precision / p.n_listed               AS points_pm,
+        p.bonus_sum::double precision / p.n_listed             AS bonus_pm,
+        p.bps_sum::double precision / p.n_listed               AS bps_pm,
+        90.0::double precision * p.xg_sum  / NULLIF(p.min_sum, 0)  AS xg90,
+        90.0::double precision * p.xa_sum  / NULLIF(p.min_sum, 0)  AS xa90,
+        90.0::double precision * p.xgi_sum / NULLIF(p.min_sum, 0)  AS xgi90,
+        p.dc_hits::double precision / NULLIF(p.dc_chances, 0)  AS dc_hit_rate,
+        p.minutes_l4, p.points_l4,
+        90.0::double precision * p.xgi_l4_sum / NULLIF(p.min_l4_sum, 0) AS xgi90_l4,
 
         tr.n AS team_n, tr.xg_for_pm::double precision AS team_xg_for_pm,
         tr.xg_against_pm::double precision AS team_xg_against_pm,
