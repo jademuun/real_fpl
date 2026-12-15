@@ -8,6 +8,10 @@ Add what he did the season before, to improve predictions in the first weeks of 
 By mid-season expect little difference.
 
 ## Context
+> **Updated 2026-12-16:** 015 does the 2023-24 backfill (and 2022-23), and both seasons do get
+> `model_rows` rows: `train.load` keeps them out of training instead, and 016 decides whether to
+> train on them. Where the points below say otherwise, this note wins. Revise before starting.
+
 Agreed with Erik 2026-12-15; split out of 004.
 
 - **Three features** from season S-1: points per match, minutes per match, xGI per 90.

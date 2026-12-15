@@ -12,6 +12,10 @@ Status: paused (after 014)   ·   Area: model   ·   Model tier: sonnet (planned
 > would hint at who later left. Check first that it's only a few. Note that P means "any minutes":
 > an older player taken off after 60 still counts as playing (that's the three-part model's job).
 
+> **Also to revise (2026-12-16), after 016:** 004 has taken the names `two_part_v2` and
+> `two_part_v2_avail`, so step 2 needs new ones; 016 adds the player bootstrap this spec asks for;
+> and the training seasons follow 016's result.
+
 ## Goal
 Help P(plays) tell *which* players in contention will miss a match, using past starts, the club's
 rotation and days of rest. **It's an experiment: the rule for keeping it is fixed below, before
