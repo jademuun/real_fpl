@@ -148,6 +148,34 @@ def test_two_part_is_p_times_s_and_non_negative():
     assert np.allclose(out, p * train.predict(s_model, df))
 
 
+def test_dc_rate_mixes_his_record_with_his_positions():
+    df = pd.DataFrame({"dc_hits": [0, 1, 20, 0], "dc_chances": [0, 1, 30, 0],
+                       "dc_prior": [0.2, 0.2, 0.2, np.nan]})
+    r = train.dc_rate(df, 10)
+    assert r[0] == pytest.approx(0.2)            # no appearances: exactly the position's share
+    assert r[1] == pytest.approx(3 / 11)         # one lucky match is not 100%
+    assert r[2] == pytest.approx(22 / 40)        # many matches: mostly his own 67%
+    assert r[3] == 0.0                           # GKP, or a season without the stat
+
+
+def test_v2_adds_dc_points_only_for_matches_he_plays():
+    base, p, rate = pd.Series([3.0, 3.0]), pd.Series([0.5, 0.0]), pd.Series([0.4, 0.4])
+    assert train.trees_v2(base, p, rate).tolist() == pytest.approx([3.4, 3.0])
+    assert train.two_part_v2(base, p, rate).tolist() == pytest.approx([1.9, 0.0])
+    no_dc = pd.Series([0.0, 0.0])                # a goalkeeper: nothing is added
+    assert train.trees_v2(base, p, no_dc).tolist() == base.tolist()
+
+
+def test_v2_model_never_reads_dc_points():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({c: rng.normal(size=200) for c in train.FEATURES_EX_DC if c != "position"})
+    df["position"] = pd.Series(rng.choice(["DEF", "MID"], 200)).astype("category")
+    df["points_ex_dc"] = rng.integers(0, 10, 200)   # no "points" column: reading it would crash
+    m = train.fit_ex_dc(df, {"loss": "poisson", "max_iter": 5, "learning_rate": 0.05})
+    assert not {"points_pm", "points_l4", "dc_hit_rate"} & set(m.feature_names_in_)
+    assert {"points_ex_dc_pm", "points_ex_dc_l4"} <= set(m.feature_names_in_)
+
+
 def test_log_loss_and_calibration():
     y = np.array([1, 0, 1, 0])
     assert log_loss(y, np.array([0.5] * 4)) == pytest.approx(np.log(2))

@@ -23,7 +23,7 @@ seasons, with line-ups.
 ## Next
 | # | Task | Area | Status |
 |---|---|---|---|
-| 004 | [DEF bias + last-season features](tasks/004-def-bias-last-season.md) | model | todo |
+| 004 | [DEF bias + last-season features](tasks/004-def-bias-last-season.md) | model | review |
 | 002 | [Targets for best-fixture clubs](tasks/002-fixture-targets.md) | ui | todo |
 | 005 | [Schedule-adjusted strength](tasks/005-schedule-adjusted-strength.md) | model | todo |
 | 007 | [Set-piece takers](tasks/007-set-piece-takers.md) | model | todo |

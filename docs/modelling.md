@@ -271,3 +271,23 @@ players were read off the live model, whose P differs from the spec's table by a
 My reading: the evidence players look low because their last-4 minutes were pulled down, not
 because regulars as a group are under-predicted; option 1 is the one that could help, and its
 benefit is in ranking, not in a level shift.
+
+## Defensive-contribution (DC) points are predicted separately in v2 (task 004)
+
+DC points (2 per match at a position's threshold, `DC_THRESHOLD`) began in 2025-26. A model
+trained on 2024-25 learns a points level that no longer exists, so on validation defenders came
+out 0.17-0.20 too low. `trees_v2` and `two_part_v2` therefore split the target:
+
+- `points = points_ex_dc + dc_points`, both target-side columns of `model_rows`.
+- The trees predict `points_ex_dc` from `FEATURES_EX_DC`, where points per match and the last-4
+  average also leave DC points out. Otherwise the higher 2025-26 level would read as better form.
+- Expected DC points are a formula, because the first training season has no DC data:
+  `2 x P(plays) x rate`, with `rate = (hits + k x position share) / (appearances + k)`. The
+  position share counts only gameweeks before the deadline.
+
+Why not a "rules era" column or season weights: validation trains on 2024-25 alone, where an era
+column is constant and weights change nothing, so neither could be judged there.
+
+Result: the validation bias for defenders nearly disappears and RMSE improves slightly. On
+2026-27 to GW15 v2 is no better than v1, because v1 is by then also trained on 2025-26 and has
+seen DC points. v1 stays the version the UI shows.
