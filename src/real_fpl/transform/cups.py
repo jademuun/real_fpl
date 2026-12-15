@@ -33,7 +33,7 @@ class BadList(ValueError):
 
 
 class BadLineup(ValueError):
-    """A finished match whose line-up is missing or isn't 11 players for one of our clubs."""
+    """A finished match whose line-up is missing or clearly incomplete for one of our clubs."""
 
 
 def _utc(millis: Any) -> datetime | None:
@@ -157,12 +157,11 @@ def minutes_by_player(match: dict[str, Any]) -> dict[int, dict[str, int]]:
         elif e.get("type") == "B" and e.get("description") == "Y" and pid not in booked:
             booked.add(pid)  # a first yellow: he plays on
         elif e.get("type") == "B":
-            # A second yellow (we don't know if the API has its own code for it) or another card.
-            # Only the yellow code ("Y") has been seen in real data, and no sample has a red.
-            # Anything else on a card event is treated as a sending-off, loudly, so the first
-            # real one gets checked against the API (see the spec's server check).
-            log.warning("match %s: card event %r for person %s treated as a sending-off at "
-                        "minute %s", match.get("id"), e.get("description"), pid, minute)
+            # Seen in real data: "YR" (second yellow) and "R" (straight red). Two plain "Y"
+            # for one person, or a code we don't know, count as a sending-off too, but loudly.
+            if e.get("description") not in ("YR", "R"):
+                log.warning("match %s: card event %r for person %s treated as a sending-off at "
+                            "minute %s", match.get("id"), e.get("description"), pid, minute)
             sent_off.setdefault(pid, minute)  # the first one counts, if it is reported twice
 
     out: dict[int, dict[str, int]] = {}
@@ -186,8 +185,11 @@ def minutes_by_player(match: dict[str, Any]) -> dict[int, dict[str, int]]:
 def match_rows(match: dict[str, Any], club_ids: set[int]) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """(cup_player_match rows, {opta_code: birth date}) for the Premier League clubs in a finished match.
 
-    Raises BadLineup when a club of ours has no line-up or not exactly 11 starters, so the
-    caller can skip the match and try again next run instead of storing a half picture.
+    Raises BadLineup when a club of ours has no line-up or an implausible one, so the caller
+    can skip the match and try again next run instead of storing a half picture. One missing
+    starter is let through with a warning: the API really does that (5 of 453 matches, four of
+    them Liverpool without a goalkeeper), and refusing would lose everyone else in the match.
+    Such a side is recognisable afterwards: its `started` adds up to 10.
     """
     fid = to_int(match.get("id"))
     mins = minutes_by_player(match)
@@ -199,8 +201,12 @@ def match_rows(match: dict[str, Any], club_ids: set[int]) -> tuple[list[dict[str
         if club not in club_ids:
             continue  # opponents' players are not stored
         team = lists.get(club)
-        if not team or len(team.get("lineup") or []) != 11:
-            raise BadLineup(f"match {fid}: no 11-player line-up for team {club}")
+        n = len((team or {}).get("lineup") or [])
+        if n not in (10, 11):
+            raise BadLineup(f"match {fid}: {n} starters listed for team {club}")
+        if n == 10:
+            log.warning("match %s: the API lists only 10 starters for team %s; stored without "
+                        "the missing one", fid, club)
         for p in (team.get("lineup") or []) + (team.get("substitutes") or []):
             opta = (p.get("altIds") or {}).get("opta")
             pid = to_int(p.get("id"))

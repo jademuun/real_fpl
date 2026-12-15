@@ -101,7 +101,11 @@ current season). Facts about the schedule and who played; no goals, xG or cards.
   the league).
 - `minutes` counts to the end of the match: 90, or 120 after extra time. A substitute who came
   on in stoppage time at the end has `came_on = 1` and `minutes = 0`. Each side normally adds up
-  to exactly 11 x 90 (11 x 120); a sending-off is the exception.
+  to exactly 11 x 90 (11 x 120). Exceptions: a sending-off, a player who goes off injured with no
+  substitute left, and a side for which the API forgot one starter.
+- **That forgotten starter** (5 of 453 matches so far, mostly Liverpool's goalkeeper) has no row,
+  although he played. Recognise such a side by `SUM(started) = 10`, and don't read a missing row
+  there as "not in the squad".
 - **Leakage warning for features:** for past seasons the table knows which cup rounds a club
   reached. Two weeks before a match, nobody knew that. Use only matches whose `kickoff_utc` is
   before the moment you predict from, and never "this club is still in the cup" as a fact.
