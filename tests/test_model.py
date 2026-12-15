@@ -13,7 +13,7 @@ import pytest
 from real_fpl import db
 from real_fpl.model import availability
 from real_fpl.model import train
-from real_fpl.model.evaluate import calibration, groups, log_loss, metrics, poisson_deviance
+from real_fpl.model.evaluate import calibration, calibration_bins, groups, regular, log_loss, metrics, poisson_deviance
 from real_fpl.model.predictions import write_predictions
 
 S = "2099-00"
@@ -153,6 +153,27 @@ def test_log_loss_and_calibration():
     assert log_loss(y, np.array([0.5] * 4)) == pytest.approx(np.log(2))
     t = calibration(np.tile(y, 5), np.linspace(0.05, 0.95, 20), buckets=10)
     assert len(t) == 10 and t["n"].sum() == 20
+
+
+def test_calibration_bins_edges_and_empty_bins():
+    y = np.array([1, 0, 1, 1, 0])
+    p = np.array([0.5, 0.7, 0.7, 1.0, 0.2])
+    t = calibration_bins(y, p, edges=(0.0, 0.5, 0.7, 1.0))
+    assert list(t["n"]) == [1, 1, 3]            # lower edge inclusive, so 0.5 and 0.7 move up
+    assert t.loc[2, "actual"] == pytest.approx(2 / 3)   # the last bin includes P == 1.0
+    assert t.loc[0, "mean_pred"] == pytest.approx(0.2)
+    e = calibration_bins(y, p, edges=(0.0, 0.1, 1.0))   # nothing in 0-0.1
+    assert e.loc[0, "n"] == 0 and np.isnan(e.loc[0, "mean_pred"]) and np.isnan(e.loc[0, "actual"])
+    assert len(e) == 2
+
+
+def test_regular_mask_uses_features_only():
+    df = pd.DataFrame({"minutes_l4": [80, 80, 70, 90], "start_rate": [0.85, 0.7, 0.9, 0.96],
+                       "actual_minutes": [0, 90, 90, 0], "points": [0, 5, 5, 0]})
+    assert list(regular(df)) == [True, False, False, True]
+    assert list(regular(df, strict=True)) == [False, False, False, True]
+    # the outcome columns play no part: changing them changes nothing
+    assert list(regular(df.assign(actual_minutes=90, points=9))) == list(regular(df))
 
 
 # --- task 010: points if he plays (S) ---------------------------------------

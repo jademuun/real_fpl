@@ -139,6 +139,11 @@ def train_cmd(
     for split, c in (r.calibration or {}).items():
         print(f"\nP(plays) calibration, {split}: log loss {c['log_loss']:.4f}")
         print(c["table"].round(3).to_string(index=False))
+        # Task 003a: the same check zoomed in on regulars. n counts rows, and one
+        # player's match appears up to 3 times, so read gaps of a point or so as noise.
+        for title, t in c["detail"].items():
+            print(f"\n  P(plays), {split}: {title}")
+            print(t.round(3).to_string(index=False))
     for version, n in r.written.items():
         console.print(f"[green]predictions[/green] {version}: {n:,} rows")
 

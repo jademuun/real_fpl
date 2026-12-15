@@ -25,7 +25,7 @@ from ..config import load_config
 from ..db import read_df
 from ..features.model_rows import FEATURES
 from . import availability
-from .evaluate import SPLIT, calibration, log_loss, report
+from .evaluate import SPLIT, calibration, log_loss, p_report, report
 from .predictions import write_predictions
 
 TREES_VERSION = "trees_v1"
@@ -179,7 +179,8 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
     val_preds[TWO_PART_VERSION] = val_preds[two_part_name(chosen_s)]
     val_report = report(val, val_preds)
     calib = {"validation": {"log_loss": log_loss(val_played, p_val[p_iter]),
-                            "table": calibration(val_played, p_val[p_iter])}}
+                            "table": calibration(val_played, p_val[p_iter]),
+                            "detail": p_report(val, p_val[p_iter])}}
 
     # 2. test once
     # The injury rule needs no tuning, and the training seasons have no
@@ -201,7 +202,8 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
     test_report = report(test, test_preds)
     test_played = (test["actual_minutes"] > 0).astype(int)
     calib["test"] = {"log_loss": log_loss(test_played, p_test),
-                     "table": calibration(test_played, p_test)}
+                     "table": calibration(test_played, p_test),
+                     "detail": p_report(test, p_test)}
 
     # 3. refit on every known answer, predict the live deadline
     written: dict[str, int] = {}
