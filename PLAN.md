@@ -43,6 +43,8 @@ Serial chains (shared files, never in parallel): 003b → 004 → 005 → 007 �
   and clean sheets only from 60 min, so "plays" isn't one outcome.
 - Make the two-part model the UI default: decided against for now (ties with trees on
   2026-27); revisit later in the season.
+- 004a [last-season features](tasks/004a-last-season-features.md), incl. a 2023-24 backfill:
+  after 004, before August 2027 (it helps mainly in the first weeks of a season). 008 goes before 004.
 - LLM transfer advice, after 012c (debrief 2026-12-14). Code computes, the LLM weighs:
   012d modes (differential / safe / fixtures / balanced): shortlist per mode = top ~8 by gain +
   the best mode-specific candidates that pass budget and club rules; merge ties (same IN, same
