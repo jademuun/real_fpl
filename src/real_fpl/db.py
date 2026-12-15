@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS fixtures (
     PRIMARY KEY (season, fpl_fixture_id)
 );
 
+-- When each gameweek's transfer deadline falls, as FPL serves it ("2026-08-21T17:30:00Z").
+-- The live gameweek is the first one whose deadline is still ahead; a closed season has
+-- no rows here and keeps the older "last finished + 1" rule. Upserted, because FPL moves
+-- deadlines (postponements, rescheduled rounds).
+CREATE TABLE IF NOT EXISTS gameweeks (
+    season        TEXT    NOT NULL,
+    gameweek      INTEGER NOT NULL,
+    deadline_utc  TEXT    NOT NULL,
+    PRIMARY KEY (season, gameweek)
+);
+
 CREATE TABLE IF NOT EXISTS player_gw (
     season          TEXT    NOT NULL,
     gameweek        INTEGER NOT NULL,
@@ -303,7 +314,7 @@ FOR EACH STATEMENT EXECUTE FUNCTION player_snapshots_guard();
 """
 
 # Tables whose contents are derived and can be rebuilt from data/raw/.
-FACT_TABLES = ("teams", "players", "season_players", "fixtures", "player_gw", "player_season",
+FACT_TABLES = ("teams", "players", "season_players", "fixtures", "gameweeks", "player_gw", "player_season",
                "entry_gw", "entry_picks", "entry_auto_subs", "entry_transfers")
 ALL_TABLES = FACT_TABLES + ("player_snapshots", "raw_fetches")
 

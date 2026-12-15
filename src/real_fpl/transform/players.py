@@ -45,6 +45,20 @@ def teams_rows(bootstrap: dict[str, Any], season: str) -> list[dict[str, Any]]:
     ]
 
 
+def gameweeks_rows(bootstrap: dict[str, Any], season: str) -> list[dict[str, Any]]:
+    """Transfer deadlines, one row per gameweek, kept as text exactly as served.
+
+    The stored format ("2026-08-21T17:30:00Z") is fixed-width and UTC, so comparing two of
+    them as text is also comparing them as times. An event without a deadline is skipped
+    rather than stored as NULL: a missing deadline must not look like "already passed".
+    """
+    return [
+        {"season": season, "gameweek": e["id"], "deadline_utc": deadline}
+        for e in bootstrap["events"]
+        if (deadline := to_str(e.get("deadline_time")))
+    ]
+
+
 def players_rows(bootstrap: dict[str, Any]) -> list[dict[str, Any]]:
     positions = position_map(bootstrap)
     rows = []

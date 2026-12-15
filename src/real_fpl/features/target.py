@@ -26,9 +26,17 @@ The rules, each pinned by a test in tests/test_features.py:
   * His club is the club of that most recent match, so a January transfer is
     followed from the first deadline after it.
   * `points` is the target: whole FPL points actually scored, unclipped (it can
-    be negative). If the match is finished and he has no row for it (he left
+    be negative). If the match is settled and he has no row for it (he left
     the club mid-window), points = 0: what owning him paid for that match. If
     the match isn't played yet, points is NULL: a row to predict.
+  * The last decision is the live one: the first gameweek whose deadline is still ahead
+    (from the `gameweeks` table), so mid-gameweek it is the NEXT gameweek, the one
+    nobody has locked in yet. A season with no stored deadlines (a closed one) falls back
+    to "last fully finished gameweek + 1".
+  * "Played" means SETTLED: the fixture is finished AND its player stats are in
+    (some player has minutes). FPL lists every squad player with a 0-minute row before the
+    match, and fixtures now refresh more often than player stats, so "finished" alone could
+    briefly mean "0 points for everyone". An unsettled match behaves like an unplayed one.
   * No decisions before GW2: with nothing played yet there is no "as of".
     Look-backs don't cross the summer in v1.
 
@@ -37,6 +45,8 @@ can't be recomputed from player_gw and fixtures).
 """
 
 from __future__ import annotations
+
+from datetime import datetime, timezone
 
 import psycopg
 
@@ -77,36 +87,75 @@ CREATE TABLE {TABLE} (
 # Each temp table is also ANALYZEd once filled and indexed: autovacuum never
 # analyzes temp tables, so without it the planner would guess their size.
 STEPS: tuple[str, ...] = (
+    # Settled matches, computed once and shared with model_rows.py: finished AND the match's
+    # player stats are in (SUM(minutes) > 0). Why both: fixtures refresh at every snapshot,
+    # but player_gw only with `fetch-fpl --all`, and before a match FPL already lists every
+    # squad player with a 0-minute row. Trusting `finished` alone would, for a few hours
+    # after full time, store "0 points, 0 minutes" as the truth. (Checked on the laptop
+    # copy: all 900 finished matches have 1,846+ minutes, so no real match is 0.)
+    """
+    CREATE TEMP TABLE settled_fixtures AS
+    SELECT f.season, f.fpl_fixture_id
+    FROM fixtures f
+    JOIN (SELECT season, fpl_fixture_id FROM player_gw
+          GROUP BY season, fpl_fixture_id HAVING SUM(minutes) > 0) m
+      USING (season, fpl_fixture_id)
+    WHERE f.finished = 1
+    """,
+    "CREATE UNIQUE INDEX ix_sf ON settled_fixtures (season, fpl_fixture_id)",
+    "ANALYZE settled_fixtures",
+
     # Each fixture once from each side, so "a team's matches" is one filter.
     """
     CREATE TEMP TABLE team_fixtures AS
-    SELECT season, fpl_fixture_id, gameweek, kickoff_utc, finished,
-           team_h AS team, team_a AS opponent, 1 AS was_home
-    FROM fixtures WHERE gameweek IS NOT NULL
-    UNION ALL
-    SELECT season, fpl_fixture_id, gameweek, kickoff_utc, finished,
-           team_a, team_h, 0
-    FROM fixtures WHERE gameweek IS NOT NULL
+    WITH both_sides AS (
+        SELECT season, fpl_fixture_id, gameweek, kickoff_utc,
+               team_h AS team, team_a AS opponent, 1 AS was_home
+        FROM fixtures WHERE gameweek IS NOT NULL
+        UNION ALL
+        SELECT season, fpl_fixture_id, gameweek, kickoff_utc,
+               team_a, team_h, 0
+        FROM fixtures WHERE gameweek IS NOT NULL
+    )
+    SELECT b.*, (s.fpl_fixture_id IS NOT NULL)::int AS settled
+    FROM both_sides b
+    LEFT JOIN settled_fixtures s USING (season, fpl_fixture_id)
     """,
     "CREATE INDEX ix_tf ON team_fixtures (season, team, gameweek)",
     "ANALYZE team_fixtures",
+)
 
-    # Deadlines: GW2 up to the one after the last fully finished gameweek. For
-    # the current season that last deadline is the live one.
-    """
+# Deadlines: GW2 up to the live gameweek, per season. It takes the clock as a parameter
+# (%(now)s, text in the stored deadline format), so it runs apart from STEPS.
+#   * season with stored deadlines: the live gameweek is the first whose deadline is still
+#     ahead; if every deadline has passed, the season's last gameweek.
+#   * season without any (closed seasons; a database pulled before the server stored
+#     deadlines): the old rule, one past the last fully finished gameweek. It deliberately
+#     keeps using `finished`, not `settled`, so those seasons come out exactly as before.
+DECISIONS_STEP = """
     CREATE TEMP TABLE decisions AS
-    WITH progress AS (
+    WITH old_rule AS (
         SELECT season,
                COALESCE(MIN(CASE WHEN COALESCE(finished, 0) = 0 THEN gameweek END) - 1,
-                        MAX(gameweek)) AS last_done
+                        MAX(gameweek)) + 1 AS last_t
         FROM fixtures WHERE gameweek IS NOT NULL
+        GROUP BY season
+    ),
+    by_deadline AS (
+        SELECT season,
+               COALESCE(MIN(gameweek) FILTER (WHERE deadline_utc > %(now)s),
+                        MAX(gameweek)) AS last_t
+        FROM gameweeks
         GROUP BY season
     )
     SELECT DISTINCT f.season, f.gameweek AS t
-    FROM fixtures f JOIN progress p USING (season)
-    WHERE f.gameweek >= 2 AND f.gameweek <= p.last_done + 1
-    """,
+    FROM fixtures f
+    JOIN old_rule o USING (season)
+    LEFT JOIN by_deadline d USING (season)
+    WHERE f.gameweek >= 2 AND f.gameweek <= COALESCE(d.last_t, o.last_t)
+    """
 
+STEPS_AFTER_DECISIONS: tuple[str, ...] = (
     # A team's finished match m is "its most recent match" for every deadline t
     # with  m.gameweek < t <= next match's gameweek. In a double gameweek the
     # first match's range is empty (the next match is in the same gameweek), so
@@ -118,7 +167,7 @@ STEPS: tuple[str, ...] = (
         SELECT season, team, fpl_fixture_id, gameweek AS from_gw,
                LEAD(gameweek) OVER (PARTITION BY season, team
                                     ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id) AS until_gw
-        FROM team_fixtures WHERE finished = 1
+        FROM team_fixtures WHERE settled = 1
     ) m
     JOIN decisions d
       ON d.season = m.season
@@ -158,8 +207,8 @@ STEPS: tuple[str, ...] = (
     SELECT e.season, e.opta_code, e.t, tf.gameweek, tf.gameweek - e.t,
            tf.fpl_fixture_id, e.team, tf.opponent, tf.was_home, tf.kickoff_utc,
            e.asof_fixture_id,
-           CASE WHEN tf.finished = 1 THEN COALESCE(g.total_points, 0) END,
-           CASE WHEN tf.finished = 1 THEN COALESCE(g.minutes, 0) END
+           CASE WHEN tf.settled = 1 THEN COALESCE(g.total_points, 0) END,
+           CASE WHEN tf.settled = 1 THEN COALESCE(g.minutes, 0) END
     FROM eligible e
     JOIN team_fixtures tf
       ON tf.season = e.season
@@ -172,12 +221,19 @@ STEPS: tuple[str, ...] = (
     """,
 )
 
-TEMP_TABLES = ("team_fixtures", "decisions", "team_latest", "player_matches", "eligible")
+TEMP_TABLES = ("settled_fixtures", "team_fixtures", "decisions", "team_latest", "player_matches", "eligible")
 
 
-def build_target(conn: psycopg.Connection, keep_temp: bool = False) -> int:
+def build_target(conn: psycopg.Connection, keep_temp: bool = False,
+                 now: datetime | None = None) -> int:
     """Rebuild target_rows. keep_temp leaves the helper tables (team_latest...)
-    in place for the feature build that runs straight after."""
+    in place for the feature build that runs straight after. `now` is the clock for
+    "which deadline is still ahead" (default: the current UTC time); tests pass one so
+    they don't depend on the date they run."""
+    now = now or datetime.now(timezone.utc)
+    # Same text format as stored, so the string comparison is also a time comparison
+    # (as in web/queries.py:upcoming_gameweek).
+    now_text = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     # One transaction: DDL is transactional in Postgres, so the DROP TABLE below holds its
     # lock until the commit. A UI page opened mid-rebuild waits, hits its 5 s lock_timeout
     # and shows the "data refreshing" page, and never sees a half-built table.
@@ -186,6 +242,9 @@ def build_target(conn: psycopg.Connection, keep_temp: bool = False) -> int:
     conn.execute(SCHEMA)
     drop_temp(conn)
     for step in STEPS:
+        conn.execute(step)
+    conn.execute(DECISIONS_STEP, {"now": now_text})
+    for step in STEPS_AFTER_DECISIONS:
         conn.execute(step)
     if not keep_temp:
         drop_temp(conn)

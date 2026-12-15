@@ -60,10 +60,23 @@ def ingest_snapshot(conn: psycopg.Connection, bootstrap: dict[str, Any] | None =
     n_snaps = append(conn, "player_snapshots",
                      players.snapshot_rows(bootstrap, season, snapshot_ts))
 
+    # Deliberately AFTER the append, which has committed: the snapshot is the one thing that
+    # can't be fetched again, so nothing new may run before it or be able to undo it. And a
+    # failure here (a database error included) must not abort the run either: the deadlines
+    # arrive again with the next snapshot, so warn, roll back, and carry on.
+    try:
+        n_deadlines = upsert(conn, "gameweeks", players.gameweeks_rows(bootstrap, season),
+                             key=("season", "gameweek"))
+    except Exception as exc:  # noqa: BLE001
+        conn.rollback()
+        log.warning("gameweek deadlines not stored: %s", exc)
+        n_deadlines = 0
+
     return {
         "teams": n_teams,
         "players": n_players,
         "snapshots": n_snaps,
+        "deadlines": n_deadlines,
         "snapshot_ts": snapshot_ts,
         "gameweek": players.current_gameweek(bootstrap),
     }

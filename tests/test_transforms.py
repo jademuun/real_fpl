@@ -45,6 +45,20 @@ def test_teams_use_pulse_id_not_opta(bootstrap):
     assert all(r["opta_id"] is None for r in rows)
 
 
+def test_gameweeks_rows_keep_the_deadline_text_as_served(bootstrap):
+    rows = players.gameweeks_rows(bootstrap, "2026-27")
+    assert len(rows) == len(bootstrap["events"])
+    assert rows[0] == {"season": "2026-27", "gameweek": 1, "deadline_utc": "2026-08-21T17:30:00Z"}
+
+
+def test_gameweeks_rows_skip_an_event_without_a_deadline():
+    # A missing deadline must not be stored as something that reads "already passed".
+    rows = players.gameweeks_rows(
+        {"events": [{"id": 1, "deadline_time": "2026-08-21T17:30:00Z"},
+                    {"id": 2, "deadline_time": None}, {"id": 3}]}, "2026-27")
+    assert [r["gameweek"] for r in rows] == [1]
+
+
 def test_snapshot_rows_carry_point_in_time_fields(bootstrap):
     rows = players.snapshot_rows(bootstrap, "2026-27", "2026-09-11T19:00:00+00:00")
     assert len(rows) == len(bootstrap["elements"])

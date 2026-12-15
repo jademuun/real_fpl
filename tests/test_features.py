@@ -9,7 +9,7 @@ Teams 1-4. Gameweeks:
     GW6  1-2                         not played
 So the last fully finished gameweek is 4 and deadlines run GW2..GW5.
 
-Players:
+Players (plus p_t4 on team 4, who only keeps fixture 12 supplied with stats):
     p_reg   team 1 throughout (GW1, GW2, both GW4 matches)
     p_new   joins team 1 in GW4
     p_move  team 2 in GW1-2, then team 3 from GW3
@@ -17,6 +17,8 @@ Players:
 """
 
 from __future__ import annotations
+
+from datetime import datetime, timezone
 
 import pytest
 
@@ -51,6 +53,12 @@ PLAYER_GW = [
     ("p_move", 22, 2, 1, 3, 90),
     ("p_move", 31, 3, 0, 5, 90),   # now away side = team 3
     ("p_left", 11, 1, 1, 0, 0),
+    # A team-4 player: fixture 12 would otherwise have no player stats at all, and a
+    # finished match without stats is (rightly) not "settled". He also gives GW5's
+    # unplayed match 52 a row to predict.
+    ("p_t4", 12, 1, 0, 1, 90),
+    ("p_t4", 22, 2, 0, 2, 90),
+    ("p_t4", 41, 4, 0, 1, 90),
 ]
 
 
@@ -123,6 +131,98 @@ def test_player_who_left_scores_zero_then_drops_out(conn):
     assert rows(conn, "p_left", 3) == []
 
 
+# ---------------------------------------------------------------------------
+# The live gameweek comes from deadlines; "played" means settled
+# ---------------------------------------------------------------------------
+
+# One deadline 90 minutes before each gameweek's first kickoff, like FPL's.
+DEADLINES = {2: "2099-08-08T13:30:00Z", 3: "2099-08-15T13:30:00Z", 4: "2099-08-22T13:30:00Z",
+             5: "2099-08-29T13:30:00Z", 6: "2099-09-05T13:30:00Z"}
+
+
+def at(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def store_deadlines(conn, deadlines=DEADLINES):
+    db.upsert(conn, "gameweeks",
+              [{"season": S, "gameweek": gw, "deadline_utc": d} for gw, d in deadlines.items()],
+              key=("season", "gameweek"))
+
+
+def decision_gws(conn):
+    return {r[0] for r in conn.execute(f"SELECT DISTINCT decision_gw FROM {TABLE}")}
+
+
+def play(conn, fixture, gw, players):
+    """Mark a fixture finished and give players (opta, was_home, points, minutes) rows in it."""
+    conn.execute("UPDATE fixtures SET finished=1 WHERE season=%s AND fpl_fixture_id=%s",
+                 (S, fixture))
+    db.upsert(conn, "player_gw", [
+        {"season": S, "gameweek": gw, "opta_code": o, "fpl_fixture_id": fixture,
+         "was_home": h, "total_points": pts, "minutes": mins} for o, h, pts, mins in players
+    ], key=("season", "gameweek", "opta_code", "fpl_fixture_id"))
+
+
+def test_live_gameweek_is_the_first_deadline_still_ahead(conn):
+    """GW5's deadline has passed and only one of its two matches is played. The stored rule
+    ("last finished gameweek + 1") would still say GW5; the live gameweek is 6."""
+    store_deadlines(conn)
+    play(conn, 51, 5, [("p_reg", 1, 4, 90), ("p_move", 0, 2, 90)])
+    build_target(conn, now=at("2099-08-30T12:00:00Z"))
+    assert decision_gws(conn) == {2, 3, 4, 5, 6}
+    # Match 52 isn't played: its row is one to predict, not a 0.
+    assert rows(conn, "p_t4", 5) == [(5, 0, 52, 4, None)]
+    assert rows(conn, "p_reg", 5)[0] == (5, 0, 51, 1, 4)
+
+
+def test_before_a_deadline_it_is_still_the_live_gameweek(conn):
+    store_deadlines(conn)
+    build_target(conn, now=at("2099-08-28T12:00:00Z"))   # GW5's deadline is 29 Aug
+    assert decision_gws(conn) == {2, 3, 4, 5}
+
+
+def test_no_deadlines_stored_keeps_the_old_rule(conn):
+    """A closed season, or a database pulled before the server stored deadlines."""
+    build_target(conn, now=at("2100-01-01T00:00:00Z"))   # the clock must not matter
+    assert decision_gws(conn) == {2, 3, 4, 5}
+
+
+def test_all_deadlines_past_means_the_last_gameweek(conn):
+    store_deadlines(conn)
+    build_target(conn, now=at("2100-01-01T00:00:00Z"))
+    assert decision_gws(conn) == {2, 3, 4, 5, 6}
+
+
+def test_deadlines_of_one_season_leave_another_on_the_old_rule(conn):
+    store_deadlines(conn, {2: "2099-08-08T13:30:00Z"})   # only GW2's deadline known...
+    build_target(conn, now=at("2099-08-01T00:00:00Z"))
+    assert decision_gws(conn) == {2}                      # ...so the live gameweek is 2
+    db.upsert(conn, "gameweeks", [{"season": "1999-00", "gameweek": 2, "deadline_utc": "x"}],
+              key=("season", "gameweek"))
+    build_target(conn, now=at("2099-08-01T00:00:00Z"))
+    assert decision_gws(conn) == {2}                      # another season's rows change nothing
+
+
+def test_finished_but_without_stats_is_not_played(conn):
+    """Fixture 51 is finished (a fresh fixtures fetch) but player_gw still holds only the
+    pre-match 0-minute rows. It must not become "0 points, 0 minutes" as the truth, and it
+    must not be anybody's as-of match."""
+    store_deadlines(conn)
+    play(conn, 51, 5, [("p_reg", 1, 0, 0), ("p_move", 0, 0, 0)])
+    build_target(conn, now=at("2099-08-30T12:00:00Z"))
+    assert rows(conn, "p_reg", 5)[0] == (5, 0, 51, 1, None)
+    asof = {r[0] for r in conn.execute(f"SELECT DISTINCT asof_fixture_id FROM {TABLE}")}
+    assert 51 not in asof
+    # Team 1's most recent match before GW6 is still 42, not the unsettled 51.
+    assert conn.execute(f"SELECT DISTINCT asof_fixture_id FROM {TABLE} "
+                        "WHERE opta_code='p_reg' AND decision_gw=6").fetchall()[0][0] == 42
+    # Once the stats arrive, the same fixture settles.
+    play(conn, 51, 5, [("p_reg", 1, 4, 90), ("p_move", 0, 2, 90)])
+    build_target(conn, now=at("2099-08-30T12:00:00Z"))
+    assert rows(conn, "p_reg", 5)[0] == (5, 0, 51, 1, 4)
+
+
 def test_rebuild_is_idempotent(conn):
     n = conn.execute(f"SELECT COUNT(*) FROM {TABLE}").fetchone()[0]
     assert build_target(conn) == n
@@ -135,7 +235,7 @@ def test_rebuild_is_idempotent(conn):
 from real_fpl.features.model_rows import FEATURES, build_all  # noqa: E402
 
 SCORES = {11: (1, 0), 12: (2, 2), 21: (0, 1), 22: (3, 0), 31: (1, 1), 41: (2, 0), 42: (1, 1)}
-POSITIONS = {"p_reg": "DEF", "p_new": "MID", "p_move": "FWD", "p_left": "GKP"}
+POSITIONS = {"p_reg": "DEF", "p_new": "MID", "p_move": "FWD", "p_left": "GKP", "p_t4": "MID"}
 
 
 @pytest.fixture
@@ -190,6 +290,23 @@ def test_dc_rate_is_null_where_it_cannot_score(built):
     assert feature(built, "p_reg", 3, 41, "dc_hit_rate") == pytest.approx(1.0)  # DEF, 11 >= 10
     assert feature(built, "p_move", 3, 31, "dc_hit_rate") is None              # FWD
     assert feature(built, "p_left", 2, 21, "dc_hit_rate") is None              # GKP
+
+
+def test_an_unsettled_match_stays_out_of_every_running_total(built):
+    """Design point 4's question: can a later deadline's features include the 0-minute rows
+    of an unsettled match? Yes, if it sits BEFORE a settled match in kickoff order. Here
+    fixture 41 (GW4, 22 Aug) loses its stats while 42 (GW4, 25 Aug) keeps them. Team 1's
+    as-of match before GW5 is 42, and the running totals up to it run through 41's row.
+    That row must not count as a match he was listed for (n_listed), nor 41 as a match
+    his club played (team_n)."""
+    built.execute("UPDATE player_gw SET total_points=0, minutes=0 WHERE fpl_fixture_id=41")
+    built.commit()
+    build_all(built)
+    # p_reg's history: GW1 (2 pts), GW2 (6), GW4's 42 (1) -- not 41's phantom 0.
+    assert feature(built, "p_reg", 5, 51, "n_listed") == 3
+    assert feature(built, "p_reg", 5, 51, "points_pm") == pytest.approx(3.0)
+    assert feature(built, "p_reg", 5, 51, "team_n") == 3        # 11, 21, 42
+    assert feature(built, "p_reg", 5, 51, "minutes_pm") == pytest.approx((90 + 90 + 30) / 3)
 
 
 def _features_before(conn, last_t):

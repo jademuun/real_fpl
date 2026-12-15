@@ -27,7 +27,7 @@ def init_db() -> None:
 
 @app.command("fetch-fpl")
 def fetch_fpl(
-    snapshot: bool = typer.Option(False, "--snapshot", help="Bootstrap only (one request)."),
+    snapshot: bool = typer.Option(False, "--snapshot", help="Bootstrap + fixtures (two requests)."),
     all_: bool = typer.Option(False, "--all", help="Bootstrap + fixtures + every player."),
 ) -> None:
     """Fetch from the FPL API."""
@@ -62,9 +62,17 @@ def fetch_fpl(
             conn.rollback()
             console.print(f"[yellow]entry fetch failed:[/yellow] {exc}")
 
-    if all_:
+    # Fixtures in every run, so a match is marked finished within hours, not at 04:00 the
+    # next day. Like the entry fetch, its failure must not stop what follows (the snapshot
+    # is already stored; --all's histories still have work to do).
+    try:
         n = fpl_source.ingest_fixtures(conn)
         console.print(f"[green]fixtures[/green] {n} rows")
+    except Exception as exc:  # noqa: BLE001
+        conn.rollback()
+        console.print(f"[yellow]fixtures fetch failed:[/yellow] {exc}")
+
+    if all_:
 
         with console.status("fetching player histories...") as status:
             def progress(i: int, total: int, name: str) -> None:
