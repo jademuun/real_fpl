@@ -1,6 +1,6 @@
 # 013: Move the database from SQLite to Postgres
 
-Status: in progress   ·   Area: ingest + model + ui   ·   Model tier: sonnet
+Status: review   ·   Area: ingest + model + ui   ·   Model tier: sonnet
 
 ## Goal
 Postgres 17 in Docker replaces SQLite everywhere, with **the same data and the same numbers**.
@@ -125,6 +125,9 @@ back and compares **every row**, exiting non-zero on any difference. Derived tab
       on Postgres, from the same source data: same keys, floats within 1e-9, everything else equal
 - [ ] **Same model:** `train`'s evaluation report matches `master`'s to the printed precision (row
       order can affect the trees, so `load()` must sort by the primary key in both runs)
+      **Result: not identical, accepted 2026-12-15.** The tree models' numbers differ by up to 0.022,
+      because the engines round float sums differently (~1e-16) and that moves histogram bins. With
+      the features rounded to 9 decimals on both sides, the two reports are identical.
 - [ ] `build-features` takes under 30 s (about 7 s on SQLite)
 - [ ] Every UI page returns 200 with real data; during a rebuild it returns the 503 page
 - [ ] `fpl` is not a superuser, and a second project's user can't connect to the `fpl` database
