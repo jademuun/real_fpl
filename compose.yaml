@@ -1,0 +1,35 @@
+# One Postgres instance per machine, shared by every project on it: each project gets its own
+# database and user (scripts/create-db.sh). Copy this file and a .env to ~/services/postgres and
+# start it there, so the instance doesn't depend on this repo or on which worktree you're in.
+
+# Compose prefixes volumes and networks with the project name, which defaults to the FOLDER name.
+# Fixed here, so starting it from another folder can't quietly create a second, empty database.
+name: postgres
+
+services:
+  postgres:
+    image: postgres:17          # major version pinned: 18 can't read 17's data files
+    container_name: postgres
+    restart: unless-stopped     # come back after a crash or reboot, unless stopped by hand
+    environment:
+      # Admin password, from .env beside this file. ":?" refuses to start without one.
+      # Only used the first time, when the volume is empty; changing it later needs SQL.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      # Also first start only. Sort text by code point, whatever the host's locale.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=builtin --locale=C.UTF-8
+    ports:
+      # host:container. Without 127.0.0.1 Docker would open it to the whole network,
+      # and Docker's own rules bypass the usual host firewall.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # The data lives in this named volume, not in the container: `docker compose down` keeps
+      # it, `docker compose down -v` DELETES it.
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

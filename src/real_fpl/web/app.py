@@ -18,7 +18,7 @@ only the table when a filter changes.
 
 from __future__ import annotations
 
-import sqlite3
+import psycopg
 from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlencode
@@ -30,7 +30,8 @@ from fastapi.templating import Jinja2Templates
 
 from markdown_it import MarkdownIt
 
-from ..config import DB_PATH, PROJECT_ROOT, load_config
+from .. import db
+from ..config import DSN, PROJECT_ROOT, load_config
 from . import queries, stats
 from .teams import kit_id, kit_sprite, team_style
 
@@ -144,57 +145,63 @@ def _optional_float(value: str | None) -> float | None:
         return None
 
 
-def create_app(db_path: Path | None = None, season: str | None = None) -> FastAPI:
-    """Build the app. Tests pass their own small database and season."""
-    db_path = Path(db_path or DB_PATH)
+class DatabaseUnavailable(Exception):
+    """The database could not be reached at all (container down or restarting)."""
+
+
+# Temporary states that get the 503 page instead of a crash: a table that is gone mid-rebuild,
+# or locked behind the rebuild's DROP TABLE past the session's 5 s lock_timeout.
+# Checked by exception class: message text changes between versions and languages.
+REFRESHING = (psycopg.errors.UndefinedTable, psycopg.errors.LockNotAvailable)
+
+
+def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
+    """Build the app. Tests pass their own database (a DSN) and season."""
+    dsn = dsn or DSN
     season = season or load_config()["current_season"]
 
     app = FastAPI(title="real_fpl")
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
-    @app.exception_handler(sqlite3.OperationalError)
-    def data_refreshing(request: Request, exc: sqlite3.OperationalError):
+    @app.exception_handler(psycopg.Error)
+    @app.exception_handler(DatabaseUnavailable)
+    def data_refreshing(request: Request, exc: Exception):
         """Show "data refreshing" instead of a crash while the DB is being rebuilt.
 
         The model worktree drops and rebuilds derived tables (target_rows,
-        predictions) for a few seconds at a time, and pull-db.sh replaces the
-        whole file. A page that lands in that window sees "no such table" or
-        "database is locked". That is a normal, temporary state, so it gets a
-        503 ("try again shortly") page. Any other database error is a real bug
-        and is re-raised.
+        predictions) for a few seconds at a time, and pull-db.sh swaps in a whole
+        new database. A page that lands in that window finds a missing table, a
+        table locked behind the rebuild, or no database to connect to. That is a
+        normal, temporary state, so it gets a 503 ("try again shortly") page.
+        Any other database error is a real bug and is re-raised.
         """
-        msg = str(exc)
-        if "no such table" in msg or "locked" in msg or "unable to open" in msg:
+        if isinstance(exc, (DatabaseUnavailable, *REFRESHING)):
             return templates.TemplateResponse(
                 request, "refreshing.html", {"season": season}, status_code=503,
                 headers={"Retry-After": "5"},
             )
         raise exc
 
-    def get_conn() -> Iterator[sqlite3.Connection]:
+    def get_conn() -> Iterator[psycopg.Connection]:
         """One read-only connection per request, closed when the request ends.
 
-        mode=ro is the safety catch: the UI only reads, so it should be
-        *unable* to write. It can't then trip the player_snapshots triggers or
-        change the laptop's copy of the database by accident. It also refuses
-        to open a missing file instead of quietly creating an empty database.
-
-        check_same_thread=False because FastAPI may run this dependency and the
-        route on different worker threads; each connection is still used by
-        only one request at a time.
+        A read-only session is the safety catch: the UI only reads, so the server
+        itself refuses its writes. It can't then trip the player_snapshots triggers
+        or change the laptop's copy of the database by accident. The session also
+        waits at most 5 s behind a rebuild's lock (lock_timeout), which is usually
+        long enough to ride it out.
         """
-        uri = db_path.resolve().as_uri() + "?mode=ro"
-        # timeout: wait up to 5s for a writer to finish before giving up with
-        # "database is locked", which is usually long enough to ride it out.
-        conn = sqlite3.connect(uri, uri=True, check_same_thread=False, timeout=5)
-        conn.row_factory = sqlite3.Row
+        try:
+            conn = db.connect(dsn, readonly=True)
+        except psycopg.OperationalError as exc:
+            raise DatabaseUnavailable(str(exc)) from None
         try:
             yield conn
         finally:
             conn.close()
 
     @app.get("/", response_class=HTMLResponse)
-    def home_page(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
+    def home_page(request: Request, conn: psycopg.Connection = Depends(get_conn)):
         return templates.TemplateResponse(
             request, "home.html",
             {
@@ -225,7 +232,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         max_price: str | None = None,
         sort: str = queries.DEFAULT_SORT,
         dir: str = "desc",
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         filters = {
             "pos": pos if pos in queries.POSITIONS else "",
@@ -288,7 +295,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         # `season` is already taken by the current season above, so the URL's
         # ?season= is read into a differently named argument.
         season_param: str | None = Query(None, alias="season"),
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         header = queries.player_header(conn, opta_code, season)
         if header is None:
@@ -325,7 +332,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
     def team_page(
         request: Request,
         entry: str | None = None,
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         # The UI never needs the manager's FPL id: it shows whichever team the
         # server fetched (newest gameweek). ?entry= only matters if several
@@ -349,7 +356,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         model: str | None = None,
         pos: str | None = None,
         sort: str = "total",
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         models = queries.model_versions(conn, season)
         pred = queries.live_predictions(conn, season, model)
@@ -383,7 +390,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         pos: str | None = None,
         min_minutes: str | None = None,
         hl: str | None = None,
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         seasons = queries.stat_seasons(conn)
         # The current squad: highlighted in a past season too, which answers
@@ -431,7 +438,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
         request: Request,
         pos: str | None = None,
         clubs: str | None = None,
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         """Clubs ranked by how easy their next gameweeks are, and the players
         from the easiest ones already scoring above the price baseline.
@@ -468,7 +475,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
     def risers_page(
         request: Request,
         pos: str | None = None,
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         """Players of one position whose last 3 club matches beat their earlier ones."""
         pos = pos if pos in queries.POSITIONS else "MID"
@@ -484,7 +491,7 @@ def create_app(db_path: Path | None = None, season: str | None = None) -> FastAP
     def fixtures_page(
         request: Request,
         start: str | None = None,
-        conn: sqlite3.Connection = Depends(get_conn),
+        conn: psycopg.Connection = Depends(get_conn),
     ):
         n_gw = 5
         next_gw = queries.next_gameweek(conn, season) or 1

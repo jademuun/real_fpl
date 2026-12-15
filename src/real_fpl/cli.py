@@ -9,7 +9,6 @@ from rich.console import Console
 from rich.table import Table
 
 from . import db
-from .config import DB_PATH
 from .sources import fpl as fpl_source
 
 app = typer.Typer(add_completion=False, help="Premier League / FPL data ingestion.")
@@ -20,10 +19,10 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 
 @app.command("init-db")
 def init_db() -> None:
-    """Create the SQLite schema."""
+    """Create the schema."""
     conn = db.connect()
     db.init_db(conn)
-    console.print(f"[green]schema ready[/green] at {DB_PATH}")
+    console.print("[green]schema ready[/green]")
 
 
 @app.command("fetch-fpl")
@@ -58,6 +57,9 @@ def fetch_fpl(
                           f"{r['picks_fetched_for'] or 'nothing new'}, {r['auto_subs']} auto subs, "
                           f"{r['transfers']} transfers")
         except Exception as exc:  # noqa: BLE001
+            # After a database error the transaction is dead until a rollback; without this
+            # the --all steps below would all fail with "current transaction is aborted".
+            conn.rollback()
             console.print(f"[yellow]entry fetch failed:[/yellow] {exc}")
 
     if all_:
@@ -311,14 +313,14 @@ def serve(
     """Run the web UI at http://localhost:PORT (read-only view of the database)."""
     import uvicorn
 
-    if not DB_PATH.exists():
-        # Fail loudly: in a second checkout (the `ui` worktree) data/ doesn't
-        # exist, and pointing at nothing would just show empty pages.
-        console.print(
-            f"[red]no database at {DB_PATH}[/red] -- set REAL_FPL_DB to the real one"
-        )
+    try:
+        db.connect(readonly=True).close()
+    except Exception as exc:  # noqa: BLE001
+        # Fail loudly rather than serve pages that all say "data refreshing".
+        console.print(f"[red]cannot reach the database[/red] ({type(exc).__name__}) -- "
+                      "is Postgres up (docker compose up -d) and REAL_FPL_DSN right?")
         raise typer.Exit(1)
-    console.print(f"serving {DB_PATH} at [bold]http://localhost:{port}[/bold]")
+    console.print(f"serving at [bold]http://localhost:{port}[/bold]")
     # 127.0.0.1, not 0.0.0.0: reachable from this machine only. The site has no
     # login, so it shouldn't be on the network until that's a deliberate choice.
     uvicorn.run("real_fpl.web.app:app", host="127.0.0.1", port=port, reload=reload)

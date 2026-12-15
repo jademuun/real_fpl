@@ -1,16 +1,18 @@
 """Load the tracked team and the predictions (read-only), then run the transfer search.
 
-The pure logic is in `transform/transfers.py`. The DB is opened with mode=ro, as
-`llm.top_predictions` does: this task must never write it.
+The pure logic is in `transform/transfers.py`. The DB is opened with a read-only
+session (db.connect(readonly=True)), as `llm.top_predictions` does: this task must never write it.
 """
 
 from __future__ import annotations
 
-import sqlite3
 import time
 from typing import Any
 
-from .config import DB_PATH, load_config
+import psycopg
+
+from . import db
+from .config import load_config
 from .transform import transfers as t
 from .web import queries, stats
 
@@ -19,28 +21,29 @@ class NoData(RuntimeError):
     """Something needed is missing (message is safe to print)."""
 
 
-def _connect(db_path=None) -> sqlite3.Connection:
-    path = db_path or DB_PATH
+# "Data is refreshing": the table is gone mid-rebuild, or locked behind the rebuild's DROP.
+REFRESHING = (psycopg.errors.UndefinedTable, psycopg.errors.LockNotAvailable)
+
+
+def _connect(dsn=None) -> psycopg.Connection:
     try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
-    except sqlite3.OperationalError as exc:
-        raise NoData(f"cannot open the database read-only: {exc}") from None
-    conn.row_factory = sqlite3.Row
-    return conn
+        return db.connect(dsn, readonly=True)
+    except psycopg.OperationalError as exc:
+        raise NoData(f"cannot open the database: {exc}") from None
 
 
-def load_and_search(free: int = 1, db_path=None) -> dict[str, Any]:
-    conn = _connect(db_path)
+def load_and_search(free: int = 1, dsn=None) -> dict[str, Any]:
+    conn = _connect(dsn)
     try:
         try:
             return _run(conn, free)
-        except sqlite3.OperationalError as exc:
+        except REFRESHING as exc:
             raise NoData(f"data refreshing or table missing: {exc}") from None
     finally:
         conn.close()
 
 
-def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
+def _run(conn: psycopg.Connection, free: int) -> dict[str, Any]:
     t0 = time.perf_counter()
     season = load_config()["current_season"]
     pred = queries.live_predictions(conn, season)
@@ -50,7 +53,7 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
 
     # Same entry the UI's "My team" page shows: the newest gameweek with picks.
     latest = conn.execute(
-        "SELECT entry_id, MAX(gameweek) AS gw FROM entry_picks WHERE season = ? "
+        "SELECT entry_id, MAX(gameweek) AS gw FROM entry_picks WHERE season = %s "
         "GROUP BY entry_id ORDER BY gw DESC, entry_id LIMIT 1", (season,)
     ).fetchone()
     if latest is None:
@@ -58,23 +61,23 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
     entry, gw = latest["entry_id"], latest["gw"]
 
     chips = {r["gameweek"]: r["active_chip"] for r in conn.execute(
-        "SELECT gameweek, active_chip FROM entry_gw WHERE season = ? AND entry_id = ?",
+        "SELECT gameweek, active_chip FROM entry_gw WHERE season = %s AND entry_id = %s",
         (season, entry))}
     freehit_gws = {g for g, c in chips.items() if c == "freehit"}
     # After a free hit the squad reverts, so the free hit week's picks are not "my team".
     pick_gw = gw - 1 if gw in freehit_gws else gw
 
     pick_rows = conn.execute(
-        "SELECT opta_code, fpl_element_id FROM entry_picks WHERE season = ? AND entry_id = ? "
-        "AND gameweek = ? ORDER BY slot", (season, entry, pick_gw)).fetchall()
+        "SELECT opta_code, fpl_element_id FROM entry_picks WHERE season = %s AND entry_id = %s "
+        "AND gameweek = %s ORDER BY slot", (season, entry, pick_gw)).fetchall()
     if any(r["opta_code"] is None for r in pick_rows):
         raise NoData("a pick has no opta_code (unmapped element); cannot continue")
     picks = [r["opta_code"] for r in pick_rows]
     bank_row = conn.execute(
-        "SELECT bank FROM entry_gw WHERE season = ? AND entry_id = ? AND gameweek = ?",
+        "SELECT bank FROM entry_gw WHERE season = %s AND entry_id = %s AND gameweek = %s",
         (season, entry, pick_gw)).fetchone()
     transfers = [dict(r) for r in conn.execute(
-        "SELECT * FROM entry_transfers WHERE season = ? AND entry_id = ?", (season, entry))]
+        "SELECT * FROM entry_transfers WHERE season = %s AND entry_id = %s", (season, entry))]
     if any(x["opta_in"] is None or x["opta_out"] is None for x in transfers):
         raise NoData("an entry_transfers row has no opta_code (unmapped); cannot continue")
 
@@ -95,13 +98,13 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
                tm.short_name AS club
         FROM player_snapshots s
         JOIN (SELECT opta_code, MAX(snapshot_ts) AS ts FROM player_snapshots
-              WHERE season = :season GROUP BY opta_code) m
+              WHERE season = %(season)s GROUP BY opta_code) m
           ON m.opta_code = s.opta_code AND m.ts = s.snapshot_ts
         LEFT JOIN players p ON p.opta_code = s.opta_code
-        LEFT JOIN season_players sp ON sp.opta_code = s.opta_code AND sp.season = :season
-        LEFT JOIN teams tm ON tm.season = :season
+        LEFT JOIN season_players sp ON sp.opta_code = s.opta_code AND sp.season = %(season)s
+        LEFT JOIN teams tm ON tm.season = %(season)s
                           AND tm.fpl_team_id = COALESCE(sp.fpl_team_id, p.fpl_team_id)
-        WHERE s.season = :season
+        WHERE s.season = %(season)s
         """, {"season": season}):
         info[r["opta_code"]] = dict(r)
     missing = [p for p in squad if p not in info]
@@ -112,7 +115,7 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
     window = [d, d + 1, d + 2]
     for r in conn.execute(
         "SELECT opta_code, gameweek, SUM(pred_points) AS pts FROM predictions_gw "
-        "WHERE season = ? AND decision_gw = ? AND model_version = ? AND gameweek BETWEEN ? AND ? "
+        "WHERE season = %s AND decision_gw = %s AND model_version = %s AND gameweek BETWEEN %s AND %s "
         "GROUP BY opta_code, gameweek", (season, d, pred["model_version"], d, d + 2)):
         points.setdefault(r["opta_code"], [0.0, 0.0, 0.0])[r["gameweek"] - d] = r["pts"] or 0.0
 
@@ -129,7 +132,7 @@ def _run(conn: sqlite3.Connection, free: int) -> dict[str, Any]:
     has_two_part: set[str] = set()
     for r in conn.execute(
         "SELECT opta_code, gameweek, pred_points, pred_points_if_plays FROM predictions_gw "
-        "WHERE season = ? AND decision_gw = ? AND model_version = ? AND gameweek BETWEEN ? AND ?",
+        "WHERE season = %s AND decision_gw = %s AND model_version = %s AND gameweek BETWEEN %s AND %s",
         (season, d, queries.IF_PLAYS_VERSION, d, d + 2)):
         p_play.setdefault(r["opta_code"], [1.0, 1.0, 1.0])[r["gameweek"] - d] = t.p_plays(
             r["pred_points"], r["pred_points_if_plays"])
@@ -197,7 +200,7 @@ def _factors(conn, season: str, d: int, info: dict, p_play: dict) -> dict[str, d
     """
     fixtures = [dict(r) for r in conn.execute(
         "SELECT gameweek, team_h, team_a, team_h_difficulty, team_a_difficulty "
-        "FROM fixtures WHERE season = ? AND gameweek BETWEEN ? AND ?",
+        "FROM fixtures WHERE season = %s AND gameweek BETWEEN %s AND %s",
         (season, d + t.OUTLOOK_FIRST, d + t.OUTLOOK_FIRST + len(t.OUTLOOK_WEIGHTS) - 1))]
     outlook = t.club_outlooks(fixtures, d)
 

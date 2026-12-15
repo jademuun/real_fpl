@@ -86,14 +86,19 @@ from committing to one branch. The linked folder's `.git` is a one-line file poi
 `~/repos/real_fpl/.git/worktrees/`. `git worktree list` shows them all.
 
 Gitignored files are **not** shared: each worktree has its own `.venv/` and no `data/` or
-`docs/LEARNING.md`. That's why every worktree uses `REAL_FPL_DB` to point at the one database
-in the main checkout.
+`docs/LEARNING.md`. That's why every worktree shares the one local Postgres database (`REAL_FPL_DSN`,
+default `fpl`) instead of keeping its own copy.
 
 ## The database
 
-One laptop copy, `~/repos/real_fpl/data/fpl.db`, pulled from the server. Only one model task at a
-time may write it (`build-features`, `train`); UI code opens it read-only. Never fetch on the
+One laptop copy, the local Postgres database `fpl`, pulled from the server with
+`scripts/pull-db.sh`. Only one model task at a time may write it (`build-features`, `train`); UI
+code uses a read-only session. Tests run in a separate `fpl_test` database. Never fetch on the
 laptop (see CLAUDE.md).
+
+The instance is one container named `postgres` from `compose.yaml` (kept in `~/services/postgres`,
+listening on 127.0.0.1 only). Each project gets its own database and user via
+`scripts/create-db.sh <name>`. `docker compose up -d` starts it; `down -v` would delete the data.
 
 ## Cost habits
 

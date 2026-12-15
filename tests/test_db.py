@@ -7,16 +7,15 @@ every source, forever. So it is enforced by database trigger and tested here.
 
 from __future__ import annotations
 
-import sqlite3
-
+import psycopg
 import pytest
 
 from real_fpl import db
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = db.connect(tmp_path / "test.db")
+def conn(dsn):
+    c = db.connect(dsn)
     db.init_db(c)
     return c
 
@@ -57,14 +56,62 @@ def test_snapshot_reinsert_at_same_ts_is_a_noop(conn):
 
 def test_snapshots_reject_update(conn):
     db.append(conn, "player_snapshots", [_snapshot("2026-09-11T10:00:00+00:00")])
-    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+    with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
         conn.execute("UPDATE player_snapshots SET now_cost = 1")
 
 
 def test_snapshots_reject_delete(conn):
     db.append(conn, "player_snapshots", [_snapshot("2026-09-11T10:00:00+00:00")])
-    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+    with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
         conn.execute("DELETE FROM player_snapshots")
+
+
+def test_snapshots_reject_truncate(conn):
+    """Row triggers don't see TRUNCATE, so it has its own statement-level trigger."""
+    db.append(conn, "player_snapshots", [_snapshot("2026-09-11T10:00:00+00:00")])
+    with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+        conn.execute("TRUNCATE player_snapshots")
+
+
+def test_readonly_connection_cannot_write(dsn, conn):
+    conn.commit()
+    ro = db.connect(dsn, readonly=True)
+    assert ro.execute("SELECT COUNT(*) FROM players").fetchone()[0] == 0
+    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+        ro.execute("INSERT INTO players (opta_code) VALUES ('p1')")
+
+
+def test_row_supports_index_name_dict_and_tuple(conn):
+    r = conn.execute("SELECT 1 AS a, 'x' AS b").fetchone()
+    assert r[0] == 1 and r["a"] == 1 and r[1] == "x" and r["b"] == "x"
+    assert r.keys() == ["a", "b"]
+    assert dict(r) == {"a": 1, "b": "x"}
+    assert tuple(r) == (1, "x")
+    a, b = r
+    assert (a, b) == (1, "x")
+    with pytest.raises(IndexError):
+        r["nope"]
+
+
+def test_numeric_comes_back_as_float(conn):
+    """AVG / SUM(bigint) / "/ 10.0" are numeric in Postgres: Decimal would break pandas."""
+    v = conn.execute("SELECT AVG(x) FROM (VALUES (1), (2)) t(x)").fetchone()[0]
+    assert isinstance(v, float) and v == 1.5
+
+
+def test_insert_missing_counts_only_rows_inserted(conn):
+    db.upsert(conn, "players", [{"opta_code": "p1", "web_name": "A"}], key=("opta_code",))
+    rows = [{"opta_code": "p1", "web_name": "B"}, {"opta_code": "p2", "web_name": "C"}]
+    assert db.insert_missing(conn, "players", rows) == 1
+    assert conn.execute("SELECT web_name FROM players WHERE opta_code='p1'").fetchone()[0] == "A"
+
+
+def test_table_counts_marks_missing_tables_without_poisoning_the_transaction(dsn):
+    c = db.connect(dsn)
+    counts = db.table_counts(c, ["players"])
+    assert counts == {"players": -1}
+    db.init_db(c)
+    assert db.table_counts(c, ["players"]) == {"players": 0}
 
 
 def test_empty_writes_are_safe(conn):
@@ -72,12 +119,11 @@ def test_empty_writes_are_safe(conn):
     assert db.append(conn, "player_snapshots", []) == 0
 
 
-def test_migration_adds_xp_to_an_old_database(tmp_path):
+def test_migration_adds_xp_to_an_old_database(dsn):
     """A database created before `xp` existed must gain the column on init_db."""
-    conn = db.connect(tmp_path / "old.db")
+    conn = db.connect(dsn)
     conn.execute("CREATE TABLE player_gw (season TEXT, gameweek INTEGER, opta_code TEXT, "
                  "fpl_fixture_id INTEGER, PRIMARY KEY (season, gameweek, opta_code, fpl_fixture_id))")
     db.init_db(conn)
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(player_gw)")}
-    assert "xp" in cols
+    assert db.has_column(conn, "player_gw", "xp")
     db.init_db(conn)  # and running it again is harmless

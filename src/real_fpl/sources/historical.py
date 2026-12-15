@@ -12,7 +12,7 @@ on the next pull.
 from __future__ import annotations
 
 import logging
-import sqlite3
+import psycopg
 
 from ..config import load_config
 from ..db import insert_missing, upsert
@@ -22,7 +22,7 @@ from ..transform import historical as t
 log = logging.getLogger(__name__)
 
 
-def ingest_season(conn: sqlite3.Connection, season: str) -> dict:
+def ingest_season(conn: psycopg.Connection, season: str) -> dict:
     cfg = load_config()["historical"]
     fetcher = historical_fetcher(conn)
 

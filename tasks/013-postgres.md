@@ -1,6 +1,6 @@
 # 013: Move the database from SQLite to Postgres
 
-Status: todo   ·   Area: ingest + model + ui   ·   Model tier: sonnet
+Status: review   ·   Area: ingest + model + ui   ·   Model tier: sonnet
 
 ## Goal
 Postgres 17 in Docker replaces SQLite everywhere, with **the same data and the same numbers**.
@@ -39,8 +39,10 @@ pure engine swap: no new features, no changed predictions.
 ### Container and configuration
 - `compose.yaml`: one service, container name `postgres`, image `postgres:17`, named volume,
   `restart: unless-stopped`, healthcheck with `pg_isready`, port `127.0.0.1:5432:5432`, admin
-  password from a gitignored `.env`. Never commit a real password. The laptop runs it from the
-  repo; the server runs a copy in its own folder, so the instance doesn't depend on this project.
+  password from a gitignored `.env`. Never commit a real password. Both machines
+  run a copy from `~/services/postgres`, so the instance doesn't depend on this repo or a worktree.
+  **Already written by the planner; the human starts it** and creates `fpl` and `fpl_test` by hand,
+  to learn how it's done. Implementer: never run `docker compose` or change the instance itself.
 - `scripts/create-db.sh <name>`: creates a user and a database it owns, and revokes `CONNECT` from
   `PUBLIC` (by default any user may connect to any database). The user is not a superuser and can't
   create databases or roles. Safe to re-run. It prompts for the password, never takes it as an
@@ -123,6 +125,9 @@ back and compares **every row**, exiting non-zero on any difference. Derived tab
       on Postgres, from the same source data: same keys, floats within 1e-9, everything else equal
 - [ ] **Same model:** `train`'s evaluation report matches `master`'s to the printed precision (row
       order can affect the trees, so `load()` must sort by the primary key in both runs)
+      **Result: not identical, accepted 2026-12-15.** The tree models' numbers differ by up to 0.022,
+      because the engines round float sums differently (~1e-16) and that moves histogram bins. With
+      the features rounded to 9 decimals on both sides, the two reports are identical.
 - [ ] `build-features` takes under 30 s (about 7 s on SQLite)
 - [ ] Every UI page returns 200 with real data; during a rebuild it returns the 503 page
 - [ ] `fpl` is not a superuser, and a second project's user can't connect to the `fpl` database

@@ -18,3 +18,6 @@ docs/LEARNING.md
 # don't, because they must stay flexible for whoever depends on them.
 docs/TO_DO*.md
 real_fpl.code-workspace
+
+# Passwords. .env.example (no values) is the committed one.
+.env

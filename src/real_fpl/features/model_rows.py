@@ -31,7 +31,7 @@ early-season rows rest on few matches; `n_listed` / `team_n` say how few.
 
 from __future__ import annotations
 
-import sqlite3
+import psycopg
 
 from . import target
 
@@ -75,10 +75,10 @@ STEPS: tuple[str, ...] = (
                -- stat was measured; NULL otherwise (FWD, GKP, 2024-25, no minutes)
                CASE WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
                          AND sp.position = 'DEF'
-                    THEN g.defensive_contribution >= {DC_THRESHOLD['DEF']}
+                    THEN (g.defensive_contribution >= {DC_THRESHOLD['DEF']})::int
                     WHEN g.minutes > 0 AND g.defensive_contribution IS NOT NULL
                          AND sp.position = 'MID'
-                    THEN g.defensive_contribution >= {DC_THRESHOLD['MID']}
+                    THEN (g.defensive_contribution >= {DC_THRESHOLD['MID']})::int
                END AS dc_hit
         FROM player_gw g
         JOIN fixtures f USING (season, fpl_fixture_id)
@@ -86,7 +86,7 @@ STEPS: tuple[str, ...] = (
     )
     SELECT season, opta_code, fpl_fixture_id, value,
            COUNT(*)                         OVER w  AS n_listed,
-           SUM(minutes > 0)                 OVER w  AS n_apps,
+           COUNT(*) FILTER (WHERE minutes > 0) OVER w AS n_apps,
            SUM(minutes)                     OVER w  AS min_sum,
            SUM(starts)                      OVER w  AS starts_sum,
            SUM(total_points)                OVER w  AS pts_sum,
@@ -97,20 +97,21 @@ STEPS: tuple[str, ...] = (
            SUM(expected_goal_involvements)  OVER w  AS xgi_sum,
            SUM(dc_hit)                      OVER w  AS dc_hits,
            COUNT(dc_hit)                    OVER w  AS dc_chances,
-           AVG(minutes)                     OVER w4 AS minutes_l4,
-           AVG(total_points)                OVER w4 AS points_l4,
+           AVG(minutes::double precision)     OVER w4 AS minutes_l4,
+           AVG(total_points::double precision) OVER w4 AS points_l4,
            SUM(expected_goal_involvements)  OVER w4 AS xgi_l4_sum,
            SUM(minutes)                     OVER w4 AS min_l4_sum
     FROM m
     -- "Last 4" means his last 4 listed matches (ROWS), so a double gameweek
     -- counts as two. Every window ends at CURRENT ROW: the as-of match, never
     -- later. Widening it is exactly the leak the leakage test exists to catch.
-    WINDOW w  AS (PARTITION BY season, opta_code ORDER BY kickoff_utc, fpl_fixture_id
+    WINDOW w  AS (PARTITION BY season, opta_code ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id
                   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
-           w4 AS (PARTITION BY season, opta_code ORDER BY kickoff_utc, fpl_fixture_id
+           w4 AS (PARTITION BY season, opta_code ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id
                   ROWS BETWEEN 3 PRECEDING AND CURRENT ROW)
     """,
-    "CREATE INDEX temp.ix_pr ON player_running (season, opta_code, fpl_fixture_id)",
+    "CREATE INDEX ix_pr ON player_running (season, opta_code, fpl_fixture_id)",
+    "ANALYZE player_running",
 
     # One row per team per finished match: xG (summed from its players) and
     # goals (from the score), for and against.
@@ -138,28 +139,29 @@ STEPS: tuple[str, ...] = (
     LEFT JOIN txg f ON f.season = s.season AND f.fpl_fixture_id = s.fpl_fixture_id AND f.team = s.team
     LEFT JOIN txg a ON a.season = s.season AND a.fpl_fixture_id = s.fpl_fixture_id AND a.team = s.opp
     """,
+    "ANALYZE team_match",
     """
     CREATE TEMP TABLE team_running AS
     SELECT season, team, fpl_fixture_id,
            COUNT(*)         OVER w  AS n,
            AVG(xg_for)      OVER w  AS xg_for_pm,
            AVG(xg_against)  OVER w  AS xg_against_pm,
-           AVG(gf)          OVER w  AS gf_pm,
-           AVG(ga)          OVER w  AS ga_pm,
+           AVG(gf::double precision) OVER w AS gf_pm,
+           AVG(ga::double precision) OVER w AS ga_pm,
            AVG(xg_for)      OVER w6 AS xg_for_l6,
            AVG(xg_against)  OVER w6 AS xg_against_l6
     FROM team_match
-    WINDOW w  AS (PARTITION BY season, team ORDER BY kickoff_utc, fpl_fixture_id
+    WINDOW w  AS (PARTITION BY season, team ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id
                   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
-           w6 AS (PARTITION BY season, team ORDER BY kickoff_utc, fpl_fixture_id
+           w6 AS (PARTITION BY season, team ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id
                   ROWS BETWEEN 5 PRECEDING AND CURRENT ROW)
     """,
-    "CREATE INDEX temp.ix_tr ON team_running (season, team, fpl_fixture_id)",
-    "CREATE INDEX temp.ix_tl ON team_latest (season, t, team)",
+    "CREATE INDEX ix_tr ON team_running (season, team, fpl_fixture_id)",
+    "ANALYZE team_running",
+    "CREATE INDEX ix_tl ON team_latest (season, t, team)",
+    "ANALYZE team_latest",
 
-    f"""
-    DROP TABLE IF EXISTS {TABLE}
-    """,
+    f"DROP TABLE IF EXISTS {TABLE}",
     f"""
     CREATE TABLE {TABLE} AS
     SELECT
@@ -173,27 +175,34 @@ STEPS: tuple[str, ...] = (
         CASE WHEN r.horizon = 0 THEN g.xp END AS baseline_fpl_xp,
 
         sp.position,
-        p.value / 10.0                                         AS price,
+        -- Every computed column is DOUBLE PRECISION, and the arithmetic is done in doubles
+        -- (not numeric): left alone, Postgres turns integer division and AVG into `numeric`,
+        -- which reads back as Decimal and rounds differently from plain double maths.
+        p.value::double precision / 10.0                       AS price,
         p.n_listed, p.n_apps,
-        1.0 * p.min_sum / p.n_listed                           AS minutes_pm,
-        1.0 * p.starts_sum / p.n_listed                        AS start_rate,
-        1.0 * p.pts_sum / p.n_listed                           AS points_pm,
-        1.0 * p.bonus_sum / p.n_listed                         AS bonus_pm,
-        1.0 * p.bps_sum / p.n_listed                           AS bps_pm,
-        90.0 * p.xg_sum  / NULLIF(p.min_sum, 0)                AS xg90,
-        90.0 * p.xa_sum  / NULLIF(p.min_sum, 0)                AS xa90,
-        90.0 * p.xgi_sum / NULLIF(p.min_sum, 0)                AS xgi90,
-        1.0 * p.dc_hits / NULLIF(p.dc_chances, 0)              AS dc_hit_rate,
+        p.min_sum::double precision / p.n_listed               AS minutes_pm,
+        p.starts_sum::double precision / p.n_listed            AS start_rate,
+        p.pts_sum::double precision / p.n_listed               AS points_pm,
+        p.bonus_sum::double precision / p.n_listed             AS bonus_pm,
+        p.bps_sum::double precision / p.n_listed               AS bps_pm,
+        90.0::double precision * p.xg_sum  / NULLIF(p.min_sum, 0)  AS xg90,
+        90.0::double precision * p.xa_sum  / NULLIF(p.min_sum, 0)  AS xa90,
+        90.0::double precision * p.xgi_sum / NULLIF(p.min_sum, 0)  AS xgi90,
+        p.dc_hits::double precision / NULLIF(p.dc_chances, 0)  AS dc_hit_rate,
         p.minutes_l4, p.points_l4,
-        90.0 * p.xgi_l4_sum / NULLIF(p.min_l4_sum, 0)          AS xgi90_l4,
+        90.0::double precision * p.xgi_l4_sum / NULLIF(p.min_l4_sum, 0) AS xgi90_l4,
 
-        tr.n AS team_n, tr.xg_for_pm AS team_xg_for_pm, tr.xg_against_pm AS team_xg_against_pm,
-        tr.gf_pm AS team_gf_pm, tr.ga_pm AS team_ga_pm,
-        tr.xg_for_l6 AS team_xg_for_l6, tr.xg_against_l6 AS team_xg_against_l6,
+        tr.n AS team_n, tr.xg_for_pm::double precision AS team_xg_for_pm,
+        tr.xg_against_pm::double precision AS team_xg_against_pm,
+        tr.gf_pm::double precision AS team_gf_pm, tr.ga_pm::double precision AS team_ga_pm,
+        tr.xg_for_l6::double precision AS team_xg_for_l6,
+        tr.xg_against_l6::double precision AS team_xg_against_l6,
 
-        orr.n AS opp_n, orr.xg_for_pm AS opp_xg_for_pm, orr.xg_against_pm AS opp_xg_against_pm,
-        orr.gf_pm AS opp_gf_pm, orr.ga_pm AS opp_ga_pm,
-        orr.xg_for_l6 AS opp_xg_for_l6, orr.xg_against_l6 AS opp_xg_against_l6
+        orr.n AS opp_n, orr.xg_for_pm::double precision AS opp_xg_for_pm,
+        orr.xg_against_pm::double precision AS opp_xg_against_pm,
+        orr.gf_pm::double precision AS opp_gf_pm, orr.ga_pm::double precision AS opp_ga_pm,
+        orr.xg_for_l6::double precision AS opp_xg_for_l6,
+        orr.xg_against_l6::double precision AS opp_xg_against_l6
     FROM target_rows r
     -- his totals up to and including the as-of match (eligibility guarantees a row)
     JOIN player_running p
@@ -218,18 +227,20 @@ STEPS: tuple[str, ...] = (
 TEMP_TABLES = ("player_running", "team_match", "team_running")
 
 
-def build_all(conn: sqlite3.Connection) -> dict[str, int]:
+def build_all(conn: psycopg.Connection) -> dict[str, int]:
     """Rebuild target_rows, then model_rows on top of it."""
     n_target = target.build_target(conn, keep_temp=True)
     try:
         for t in TEMP_TABLES:
-            conn.execute(f"DROP TABLE IF EXISTS temp.{t}")
+            conn.execute(f"DROP TABLE IF EXISTS pg_temp.{t}")
         for step in STEPS:
             conn.execute(step)
-        conn.commit()
-    finally:
-        target.drop_temp(conn)
         for t in TEMP_TABLES:
-            conn.execute(f"DROP TABLE IF EXISTS temp.{t}")
+            conn.execute(f"DROP TABLE IF EXISTS pg_temp.{t}")
+        target.drop_temp(conn)
+        conn.commit()          # one transaction for both tables; see build_target
+    except BaseException:
+        conn.rollback()
+        raise
     n_model = conn.execute(f"SELECT COUNT(*) FROM {TABLE}").fetchone()[0]
     return {target.TABLE: n_target, TABLE: n_model}

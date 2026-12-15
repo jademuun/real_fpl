@@ -38,7 +38,7 @@ can't be recomputed from player_gw and fixtures).
 
 from __future__ import annotations
 
-import sqlite3
+import psycopg
 
 TABLE = "target_rows"
 
@@ -69,13 +69,13 @@ CREATE TABLE {TABLE} (
 """
 
 # Built as a sequence of temporary tables rather than one big WITH query.
-# A first single-query version took minutes: SQLite re-derived the stacked
+# A first single-query version took minutes: the engine re-derived the stacked
 # fixture list per row and, with no index on "players listed for fixture X",
 # scanned the whole season of player_gw for every (deadline, team) pair --
 # about 400 million row checks. Each step below is computed once and indexed
-# on exactly the columns the next step looks up by. EXPLAIN QUERY PLAN is how
-# to see this: "SEARCH ... USING INDEX (season=?)" on a big table inside a loop
-# means a near-full scan per row.
+# on exactly the columns the next step looks up by. EXPLAIN is how to see this.
+# Each temp table is also ANALYZEd once filled and indexed: autovacuum never
+# analyzes temp tables, so without it the planner would guess their size.
 STEPS: tuple[str, ...] = (
     # Each fixture once from each side, so "a team's matches" is one filter.
     """
@@ -88,7 +88,8 @@ STEPS: tuple[str, ...] = (
            team_a, team_h, 0
     FROM fixtures WHERE gameweek IS NOT NULL
     """,
-    "CREATE INDEX temp.ix_tf ON team_fixtures (season, team, gameweek)",
+    "CREATE INDEX ix_tf ON team_fixtures (season, team, gameweek)",
+    "ANALYZE team_fixtures",
 
     # Deadlines: GW2 up to the one after the last fully finished gameweek. For
     # the current season that last deadline is the live one.
@@ -116,7 +117,7 @@ STEPS: tuple[str, ...] = (
     FROM (
         SELECT season, team, fpl_fixture_id, gameweek AS from_gw,
                LEAD(gameweek) OVER (PARTITION BY season, team
-                                    ORDER BY kickoff_utc, fpl_fixture_id) AS until_gw
+                                    ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id) AS until_gw
         FROM team_fixtures WHERE finished = 1
     ) m
     JOIN decisions d
@@ -124,6 +125,8 @@ STEPS: tuple[str, ...] = (
      AND d.t > m.from_gw
      AND (m.until_gw IS NULL OR d.t <= m.until_gw)
     """,
+    "ANALYZE decisions",
+    "ANALYZE team_latest",
 
     # Which club each player was listed for in each match (every squad player
     # is listed, with or without minutes).
@@ -133,7 +136,8 @@ STEPS: tuple[str, ...] = (
            CASE WHEN g.was_home = 1 THEN f.team_h ELSE f.team_a END AS team
     FROM player_gw g JOIN fixtures f USING (season, fpl_fixture_id)
     """,
-    "CREATE INDEX temp.ix_pm ON player_matches (season, fpl_fixture_id, team)",
+    "CREATE INDEX ix_pm ON player_matches (season, fpl_fixture_id, team)",
+    "ANALYZE player_matches",
 
     # Eligible: listed for his club's most recent match before t. That club is
     # his club as of the deadline.
@@ -146,6 +150,7 @@ STEPS: tuple[str, ...] = (
      AND pm.fpl_fixture_id = tl.fpl_fixture_id
      AND pm.team = tl.team
     """,
+    "ANALYZE eligible",
 
     # One row per upcoming match of his club in gameweeks t..t+2.
     f"""
@@ -170,20 +175,24 @@ STEPS: tuple[str, ...] = (
 TEMP_TABLES = ("team_fixtures", "decisions", "team_latest", "player_matches", "eligible")
 
 
-def build_target(conn: sqlite3.Connection, keep_temp: bool = False) -> int:
+def build_target(conn: psycopg.Connection, keep_temp: bool = False) -> int:
     """Rebuild target_rows. keep_temp leaves the helper tables (team_latest...)
     in place for the feature build that runs straight after."""
-    conn.executescript(SCHEMA)
-    for t in TEMP_TABLES:
-        conn.execute(f"DROP TABLE IF EXISTS temp.{t}")
+    # One transaction: DDL is transactional in Postgres, so the DROP TABLE below holds its
+    # lock until the commit. A UI page opened mid-rebuild waits, hits its 5 s lock_timeout
+    # and shows the "data refreshing" page, and never sees a half-built table.
+    # With keep_temp the caller (build_all) still has model_rows to build in the same
+    # transaction, so it does the commit.
+    conn.execute(SCHEMA)
+    drop_temp(conn)
     for step in STEPS:
         conn.execute(step)
-    conn.commit()
     if not keep_temp:
         drop_temp(conn)
+        conn.commit()
     return conn.execute(f"SELECT COUNT(*) FROM {TABLE}").fetchone()[0]
 
 
-def drop_temp(conn: sqlite3.Connection) -> None:
+def drop_temp(conn: psycopg.Connection) -> None:
     for t in TEMP_TABLES:
-        conn.execute(f"DROP TABLE IF EXISTS temp.{t}")
+        conn.execute(f"DROP TABLE IF EXISTS pg_temp.{t}")
