@@ -80,3 +80,30 @@ No manager names are stored.
 - Readers show the entry with the newest gameweek and need no id. Until the tables have rows:
   "no team yet".
 
+## Contract: cup matches (fetch writes, model reads)
+
+Added with task 014. European and cup matches of each season's Premier League clubs, from the
+Premier League's own API. Filled by `fetch-cups` (the daily `fetch-fpl --all` runs it for the
+current season). Facts about the schedule and who played; no goals, xG or cards.
+
+- `cup_fixtures (pl_fixture_id, season, competition, kickoff_utc, home_pl_team_id,
+  away_pl_team_id, home_name, away_name, status, extra_time)`, PK `pl_fixture_id`.
+  `competition` is `UCL`, `UEL`, `UECL`, `FAC` or `EFL`. `*_pl_team_id` = `teams.pl_team_id`
+  for our clubs; the opponent (PSG, a lower-league side) is only in the name. `status` is `C`
+  finished, `U` upcoming, `L` live. `kickoff_utc` has the same format as `fixtures.kickoff_utc`.
+  Only matches with at least one of that season's Premier League clubs. Upcoming matches that
+  disappear from the API (moved, cancelled) are deleted; finished ones never are.
+- `cup_player_match (pl_fixture_id, opta_code, pl_team_id, started, came_on, minutes)`,
+  PK (`pl_fixture_id`, `opta_code`). One row per player in the matchday squad of one of our
+  clubs, only for finished matches. An unused substitute has 0/0/0. **A player with no row was
+  not in the squad**: nothing says whether he was injured or left out, so read it as "unknown".
+  Opponents' players are not stored. `opta_code` may be missing from `players` (players who left
+  the league).
+- `minutes` counts to the end of the match: 90, or 120 after extra time. A substitute who came
+  on in stoppage time at the end has `came_on = 1` and `minutes = 0`. Each side normally adds up
+  to exactly 11 x 90 (11 x 120); a sending-off is the exception.
+- **Leakage warning for features:** for past seasons the table knows which cup rounds a club
+  reached. Two weeks before a match, nobody knew that. Use only matches whose `kickoff_utc` is
+  before the moment you predict from, and never "this club is still in the cup" as a fact.
+- Until the tables have rows (or exist): "no cup data".
+

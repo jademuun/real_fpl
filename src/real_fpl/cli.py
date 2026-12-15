@@ -10,6 +10,7 @@ from rich.table import Table
 
 from . import db
 from .sources import fpl as fpl_source
+from .sources import pl_official
 
 app = typer.Typer(add_completion=False, help="Premier League / FPL data ingestion.")
 console = Console()
@@ -87,6 +88,43 @@ def fetch_fpl(
         )
         if hist["failures"]:
             console.print(f"[yellow]{len(hist['failures'])} players failed[/yellow]")
+
+        # Last, so it can never cost the FPL data above (all of it is already stored). It runs
+        # even if the FPL fixtures step failed: this is a different API, so one being down says
+        # nothing about the other.
+        _fetch_cups(conn, [], warn_only=True)
+
+
+def _fetch_cups(conn, seasons: list[str], warn_only: bool = False) -> None:
+    """Run the cup step and print what it did. With warn_only, nothing it does can raise."""
+    try:
+        r = pl_official.ingest_cups(conn, seasons or None, player_list=bool(seasons))
+    except Exception as exc:  # noqa: BLE001
+        if not warn_only:
+            raise
+        conn.rollback()  # a database error leaves the transaction dead until a rollback
+        console.print(f"[yellow]cup matches fetch failed:[/yellow] {exc}")
+        return
+    console.print(f"[green]cups[/green] {r['fixtures']} matches listed, {r['matches']} line-ups stored, "
+                  f"{r['births']} birth dates filled")
+    if r["skipped"]:
+        console.print(f"[yellow]{r['skipped']} matches skipped (tried again next run)[/yellow]")
+    for problem in r["problems"]:
+        console.print(f"cups: {problem}", style="yellow", markup=False)
+
+
+@app.command("fetch-cups")
+def fetch_cups(
+    season: list[str] = typer.Option(
+        None, "--season",
+        help="Season like 2024-25; repeatable. Backfills it, with the player list for birth dates. "
+             "Default: the current season only.",
+    ),
+) -> None:
+    """Fetch European and cup matches and who played (SERVER ONLY)."""
+    conn = db.connect()
+    db.init_db(conn)
+    _fetch_cups(conn, list(season or []))
 
 
 @app.command("fetch-historical")

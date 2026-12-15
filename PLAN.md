@@ -7,7 +7,7 @@ How the workflow runs: `docs/operations.md`.
 ## Now
 | # | Task | Area | Status |
 |---|---|---|---|
-| 014 | [European and cup matches](tasks/014-cup-matches.md) | ingest | todo |
+| 014 | [European and cup matches](tasks/014-cup-matches.md) | ingest | review |
 | 003b | [Better P(plays) from who starts (experiment)](tasks/003b-p-start-features.md) | model | paused (2026-12-15; after 014) |
 
 **014 comes before 003b** (decided 2026-12-15): clubs rotate around midweek European and cup

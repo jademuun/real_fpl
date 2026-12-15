@@ -13,6 +13,17 @@ ends. Approved by Jade 2026-11-27 for the 2024-25 and 2025-26 backfill. Never us
 current season; the live API is authoritative there. Its `teams.csv` strength and fixture
 difficulty are end-of-season values: never features (leakage).
 
+**What we use the Premier League's own API for (task 014):** European and cup matches of that
+season's Premier League clubs, and who was in each matchday squad and for how many minutes
+(`cup_fixtures`, `cup_player_match`). Five competitions: Champions League, Europa League,
+Conference League, FA Cup and League Cup, for 2024-25, 2025-26 and the current season. We also
+use it to fill in missing **birth dates** (only where FPL's own is empty; FPL's value always
+wins), from the match line-ups and, when backfilling a past season, from its player list.
+Nothing else is taken from it: no goals, xG or cards, and no Premier League matches.
+
+**Known gap:** European qualifying rounds in August are not in the API's lists, so a club's
+early European games are missing. Everything from the league phase / group stage on is there.
+
 **Deliberately excluded**, each checked live on 2026-09-11:
 
 | Source | Why not |
