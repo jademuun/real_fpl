@@ -117,13 +117,14 @@ Strict regulars:
 | 0.90-0.95 | 2,496 | 0.929 | 0.911 | 1,534 | 0.927 | 0.942 |
 | 0.95-1.00 | 2,028 | 0.964 | 0.943 | 632 | 0.960 | 0.959 |
 
-(Their 0.00-0.70 bins: 3 and 15 rows in validation, 1 and 13 in test.) The bins at 0.70-0.85
-under-predict in both seasons (e.g. strict regulars at 0.70-0.80: 0.77 predicted, 0.86-0.87
+(Their 0.00-0.70 bins: 3 and 15 rows in validation, 1 and 13 in test.) For strict
+regulars the bins at 0.70-0.85 under-predict in both seasons (e.g. strict regulars at 0.70-0.80: 0.77 predicted, 0.86-0.87
 actual), but they hold a few hundred rows at most. The top bin is, if anything, over-confident
 on validation (0.964 vs 0.943) and right on test.
 
 Regulars on the test season with **no FPL flag** (`chance_next` null or 100), restricted to the
-decision gameweeks that have a snapshot (4, 12, 13, 14, 15, 16; there is a gap for most of GW5-11):
+decision gameweeks with both a snapshot and known outcomes (4 and 12 in full, 13 for horizons 0-1,
+14 for horizon 0 only; no snapshots were taken for 5-11):
 977 rows, mean P 0.908, actual 0.924 (bias -1.6 points). The 34 regulars *with* a flag played
 0.588 of the time against P 0.906, which is the flag's job and why raw P ignoring it is expected
 to look high there. Fine bins for the no-flag regulars (small n, noisy):
@@ -138,7 +139,7 @@ to look high there. Fine bins for the no-flag regulars (small n, noisy):
 | 0.95-1.00 | 171 | 0.961 | 0.971 |
 
 This is the one cut where P looks a bit low: the 0.80-0.85 bin (66 rows) played 95.5%. It is
-about 1000 rows over 6 gameweeks, so it is a hint, not a result.
+about 1000 rows over 4 gameweeks, two of them partial, so it is a hint, not a result.
 
 ### 3. By horizon
 
@@ -188,8 +189,8 @@ horizon 0 (the classifier fitted on all known rows; the raw P, no flag applied):
 | P | 0.934 | 0.877 | 0.728 | 0.969 |
 
 (The full feature list is in the script's output.) The low P of these players is explained by
-`minutes_l4`: Vuskovic averaged 78 minutes over his last 4 (he started every match but was
-subbed off early), Calafiori 49 (a recent shortened run). "Featured in 15/15" counts 10 minutes
+`minutes_l4`: Vuskovic averaged 78 minutes over his last 4 because of one match (43 minutes in
+GW12, 90 in the others), Calafiori 49 (90, 45, 0, 60: he missed GW13 altogether). "Featured in 15/15" counts 10 minutes
 as a match; the model sees minutes, which is a different thing. Even Haaland, at 90 minutes
 and a 100% start rate, gets 0.969, close to the ceiling the model ever uses.
 
@@ -244,8 +245,9 @@ regulars' error is dominated by how many points they score when they play (S), n
 
 ### Limits
 
-One and a half seasons of testing; n counts correlated rows; the flag cut covers 6 decision
-gameweeks; raw P is measured, not the flag-adjusted `two_part_v1_avail` the UI uses; the evidence
+One and a half seasons of testing; n counts correlated rows; the flag cut covers 4 decision
+gameweeks, two of them partial; raw P is measured, not the flag-adjusted one in `two_part_v1_avail` (the UI's "if he plays" and the transfer
+advice read that version; the UI's main prediction is `trees_v1_avail`, which has no P); the evidence
 players were read off the live model, whose P differs from the spec's table by a few points
 (Calafiori 0.73 here against 0.66 then) because the data had moved on.
 
@@ -254,7 +256,7 @@ players were read off the live model, whose P differs from the spec's table by a
 1. **Start-based features** (starts in the last N, consecutive starts, minutes of the last 2 and
    6). This attacks *separation*: P leans on one feature (`minutes_l4`) and the AUC among
    regulars is only 0.59-0.65. It would move P for players like Vuskovic and Calafiori whose
-   `minutes_l4` is dragged down by one early substitution. It needs a new `model_rows` column per
+   `minutes_l4` is dragged down by one short match. It needs a new `model_rows` column per
    feature and must keep `test_no_feature_sees_the_future` passing. Changes `FEATURES`, so S and
    the trees see it too.
 2. **A calibration step fitted on the validation season** (isotonic or Platt, on a classifier

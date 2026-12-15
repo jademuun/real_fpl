@@ -88,8 +88,11 @@ def main() -> None:
     snap_gws = sorted(ch[ch.season.isin(SPLIT["test"])].decision_gw.unique())
     # Where a snapshot exists, a null chance means "FPL has no concern" (fit). Where none
     # exists it means "unknown", so those decision gameweeks are left out of this cut.
-    print(f"\nTest decision gameweeks with a snapshot: {snap_gws}")
+    # Printed from the rows, not from snap_gws: snapshots also exist for the live deadline and
+    # the one after it, which have no known outcomes and so add nothing here.
     has_snap = test["decision_gw"].isin(snap_gws)
+    used = test[has_snap].groupby("decision_gw")["horizon"].unique().map(lambda h: sorted(h.tolist()))
+    print(f"\nTest decision gameweeks used (snapshot + known outcome), with horizons: {used.to_dict()}")
     no_flag = test["chance_next"].isna() | (test["chance_next"] == 100)
     reg = regular(test)
     cut = reg & has_snap
