@@ -1,6 +1,6 @@
 # 012a: Fetch the tracked team's transfer history (purchase prices)
 
-Status: todo   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-13)
+Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-13)
 
 ## Goal
 Store every transfer the tracked team has made this season, with the price paid and received.

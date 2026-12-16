@@ -1,6 +1,6 @@
 # 013: Move the database from SQLite to Postgres
 
-Status: review   ·   Area: ingest + model + ui   ·   Model tier: sonnet
+Area: ingest + model + ui   ·   Model tier: sonnet
 
 ## Goal
 Postgres 17 in Docker replaces SQLite everywhere, with **the same data and the same numbers**.

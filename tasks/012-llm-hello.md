@@ -1,6 +1,6 @@
 # 012: Hello Gemini (first LLM API call)
 
-Status: todo   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
+Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
 
 ## Goal
 `uv run real-fpl ask-llm "..."` sends a prompt to Google's Gemini API and prints the reply and

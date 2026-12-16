@@ -1,6 +1,6 @@
 # 015: Load 2022-23 and 2023-24 (league, cups, birth dates)
 
-Status: todo (step 0 first)   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-16)
+Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-16)
 
 ## Goal
 Store two more closed seasons, with the same data as 2024-25: league matches, European and cup

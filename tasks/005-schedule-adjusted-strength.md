@@ -1,6 +1,6 @@
 # 005: Schedule-adjusted opponent strength
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet
+Area: model   ·   Model tier: sonnet
 
 ## Goal
 Raw xG averages punish a team that just played strong opponents. Fit attack/defence ratings on

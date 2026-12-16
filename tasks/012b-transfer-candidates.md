@@ -1,6 +1,6 @@
 # 012b: Transfer candidates in code (legal single transfers + roll)
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-13)
+Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-13)
 
 ## Goal
 `uv run real-fpl transfers --free N` lists every legal single transfer for the tracked team,

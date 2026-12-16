@@ -1,6 +1,6 @@
 # 003b: Better P(plays) from who starts (an experiment)
 
-Status: paused (after 014)   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-15)
+Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-15)
 
 > **Paused 2026-12-15 (Erik):** European and cup matches come first, as task 014. Before starting,
 > revise this spec: `days_rest` must count those matches, and consider features such as "played
@@ -97,7 +97,6 @@ out too, and merge only the write-up, so the negative result is on record and no
   `scripts/experiment_p.py` (new), `tests/test_features.py`, `tests/test_model.py`,
   `docs/modelling.md` (new section "Start features for P, 003b")
 - Step 2: the readers listed above, their tests, and CLAUDE.md's "a model reads only `FEATURES`"
-- `PLAN.md` and this file: status lines only
 
 ## Acceptance checks
 Step 1:

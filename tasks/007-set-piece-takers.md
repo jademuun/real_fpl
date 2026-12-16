@@ -1,6 +1,6 @@
 # 007: Set-piece taker feature
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet
+Area: model   ·   Model tier: sonnet
 
 ## Goal
 Penalty, corner/indirect and direct free-kick order as features.
