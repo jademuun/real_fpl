@@ -232,7 +232,8 @@ def test_rebuild_is_idempotent(conn):
 # model_rows: features as of the deadline
 # ---------------------------------------------------------------------------
 
-from real_fpl.features.model_rows import DC_INPUTS, FEATURES, FEATURES_EX_DC, build_all  # noqa: E402
+from real_fpl.features.model_rows import (  # noqa: E402
+    DC_INPUTS, FEATURES, FEATURES_EX_DC, FEATURES_LAST, build_all)
 
 SCORES = {11: (1, 0), 12: (2, 2), 21: (0, 1), 22: (3, 0), 31: (1, 1), 41: (2, 0), 42: (1, 1)}
 POSITIONS = {"p_reg": "DEF", "p_new": "MID", "p_move": "FWD", "p_left": "GKP", "p_t4": "MID"}
@@ -375,9 +376,72 @@ def test_an_unsettled_match_stays_out_of_every_running_total(built):
     assert feature(built, "p_reg", 5, 51, "minutes_pm") == pytest.approx((90 + 90 + 30) / 3)
 
 
+def last_match(conn, opta, t, fixture):
+    return (feature(conn, opta, t, fixture, "minutes_last"),
+            feature(conn, opta, t, fixture, "start_streak"))
+
+
+def _set_match(conn, opta, fixture, minutes, starts):
+    conn.execute("UPDATE player_gw SET minutes=%s, starts=%s WHERE opta_code=%s AND fpl_fixture_id=%s",
+                 (minutes, starts, opta, fixture))
+
+
+def test_last_match_and_start_streak_by_hand(built):
+    # p_reg: GW1 90 min start, GW2 90 min start, then GW4's 41 (90, start) and 42 (30, sub).
+    assert last_match(built, "p_reg", 2, 21) == (90, 1)     # first match: a streak of one
+    assert last_match(built, "p_reg", 3, 41) == (90, 2)
+    assert last_match(built, "p_reg", 5, 51) == (30, 0)     # last was a substitute appearance
+    # p_new: 0 minutes in 41, then 60 minutes and a start in 42 (a streak restarts at 1)
+    assert last_match(built, "p_new", 5, 51) == (60, 1)
+    # horizons 0-2 share the values of their deadline
+    for col in FEATURES_LAST:
+        assert len({feature(built, "p_reg", 2, fx, col) for fx in (21, 41, 42)}) == 1, col
+
+
+def test_start_streak_counts_both_matches_of_a_double_gameweek(built):
+    _set_match(built, "p_reg", 42, 90, 1)       # starts 11, 21, 41, 42
+    built.commit()
+    build_all(built)
+    assert last_match(built, "p_reg", 5, 51) == (90, 4)
+
+
+def test_a_substitute_appearance_breaks_the_streak(built):
+    _set_match(built, "p_reg", 41, 20, 0)       # off the bench in 41, starts again in 42
+    _set_match(built, "p_reg", 42, 90, 1)
+    built.commit()
+    build_all(built)
+    assert last_match(built, "p_reg", 5, 51) == (90, 1)
+
+
+def test_zero_minutes_break_the_streak(built):
+    _set_match(built, "p_reg", 41, 0, 0)        # listed but didn't play (others did)
+    _set_match(built, "p_reg", 42, 90, 1)
+    built.commit()
+    build_all(built)
+    assert last_match(built, "p_reg", 5, 51) == (90, 1)
+
+
+def test_a_match_he_was_not_listed_for_does_not_break_the_streak(built):
+    built.execute("DELETE FROM player_gw WHERE opta_code='p_reg' AND fpl_fixture_id=21")
+    _set_match(built, "p_reg", 41, 90, 1)
+    _set_match(built, "p_reg", 42, 90, 1)
+    built.commit()
+    build_all(built)
+    assert last_match(built, "p_reg", 5, 51) == (90, 3)     # 11, 41, 42
+
+
+def test_an_unsettled_match_does_not_break_the_streak(built):
+    # 41 loses everyone's stats (see the test above): not a match he was listed for.
+    built.execute("UPDATE player_gw SET total_points=0, minutes=0, starts=0 WHERE fpl_fixture_id=41")
+    _set_match(built, "p_reg", 42, 90, 1)
+    built.commit()
+    build_all(built)
+    assert last_match(built, "p_reg", 5, 51) == (90, 3)     # 11, 21, 42
+
+
 def _features_before(conn, last_t):
-    # Both models' inputs, plus what the DC formula reads.
-    cols = ", ".join(dict.fromkeys(FEATURES + FEATURES_EX_DC + DC_INPUTS))
+    # Both models' inputs, the 003b columns, plus what the DC formula reads.
+    cols = ", ".join(dict.fromkeys(FEATURES + FEATURES_EX_DC + FEATURES_LAST + DC_INPUTS))
     return conn.execute(
         f"SELECT season, opta_code, decision_gw, fpl_fixture_id, {cols} FROM model_rows "
         "WHERE decision_gw <= %s ORDER BY 1, 2, 3, 4", (last_t,)).fetchall()
@@ -386,13 +450,16 @@ def _features_before(conn, last_t):
 @pytest.mark.parametrize("t", [2, 3, 4, 5])
 def test_no_feature_sees_the_future(built, t):
     """THE leakage test. Rewrite everything that happened from gameweek t on --
-    points, minutes, xG, price, scores -- and rebuild. Every feature on a row
+    points, minutes, starts, xG, price, scores -- and rebuild. Every feature on a row
     decided at or before t must be unchanged; only targets may move."""
     before = [tuple(r) for r in _features_before(built, t)]
     targets_before = built.execute("SELECT SUM(points) FROM model_rows").fetchone()[0]
 
-    built.execute("""UPDATE player_gw SET total_points = total_points + 7, minutes = 90,
-                     starts = 1, expected_goals = expected_goals + 0.9,
+    # minutes = 45 and flipped starts, NOT 90 and 1: most sample matches already are 90 minutes
+    # and a start, so rewriting them to that would not move minutes_last or start_streak, and a
+    # leak in them would pass.
+    built.execute("""UPDATE player_gw SET total_points = total_points + 7, minutes = 45,
+                     starts = 1 - starts, expected_goals = expected_goals + 0.9,
                      expected_goal_involvements = expected_goal_involvements + 0.9,
                      value = value + 9, bonus = 3, bps = 40, defensive_contribution = 0
                      WHERE gameweek >= %s""", (t,))

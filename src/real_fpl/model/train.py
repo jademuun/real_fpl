@@ -131,18 +131,20 @@ def predict(model: HistGradientBoostingRegressor, df: pd.DataFrame) -> pd.Series
     return pd.Series(np.clip(model.predict(df[cols]), 0, None), index=df.index)
 
 
-def usable(df: pd.DataFrame) -> list[str]:
-    """FEATURES with at least one value (see the note in `fit`)."""
-    return [c for c in FEATURES if df[c].notna().any()]
+def usable(df: pd.DataFrame, extra: tuple[str, ...] = ()) -> list[str]:
+    """FEATURES (plus `extra`) with at least one value (see the note in `fit`)."""
+    return [c for c in FEATURES + tuple(extra) if df[c].notna().any()]
 
 
-def fit_played(df: pd.DataFrame, max_iter: int) -> HistGradientBoostingClassifier:
+def fit_played(df: pd.DataFrame, max_iter: int,
+               extra: tuple[str, ...] = ()) -> HistGradientBoostingClassifier:
     """P(plays): did he get any minutes? `actual_minutes` is the target side, so
-    it only builds the label here and is never a feature."""
+    it only builds the label here and is never a feature. `extra`: more columns, for
+    experiments (task 003b); none in `train`."""
     model = HistGradientBoostingClassifier(
         loss="log_loss", learning_rate=0.05, max_iter=max_iter,
         categorical_features="from_dtype", early_stopping=False, random_state=0)
-    return model.fit(df[usable(df)], (df["actual_minutes"] > 0).astype(int))
+    return model.fit(df[usable(df, extra)], (df["actual_minutes"] > 0).astype(int))
 
 
 def predict_played(model: HistGradientBoostingClassifier, df: pd.DataFrame) -> pd.Series:
@@ -150,9 +152,10 @@ def predict_played(model: HistGradientBoostingClassifier, df: pd.DataFrame) -> p
     return pd.Series(model.predict_proba(df[cols])[:, 1], index=df.index)
 
 
-def fit_if_played(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
+def fit_if_played(df: pd.DataFrame, params: dict,
+                  extra: tuple[str, ...] = ()) -> HistGradientBoostingRegressor:
     """Points given that he played: trained on rows with minutes only."""
-    return fit(df[df["actual_minutes"] > 0], params)
+    return fit(df[df["actual_minutes"] > 0], params, features=FEATURES + tuple(extra))
 
 
 def two_part(p_played: pd.Series, s_model: HistGradientBoostingRegressor, df: pd.DataFrame) -> pd.Series:
@@ -160,9 +163,10 @@ def two_part(p_played: pd.Series, s_model: HistGradientBoostingRegressor, df: pd
     return p_played * predict(s_model, df)
 
 
-def fit_ex_dc(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
-    """Points without DC points, from inputs without DC points."""
-    return fit(df, params, target="points_ex_dc", features=FEATURES_EX_DC)
+def fit_ex_dc(df: pd.DataFrame, params: dict,
+              extra: tuple[str, ...] = ()) -> HistGradientBoostingRegressor:
+    """Points without DC points, from inputs without DC points (plus `extra`, for experiments)."""
+    return fit(df, params, target="points_ex_dc", features=FEATURES_EX_DC + tuple(extra))
 
 
 def dc_rate(df: pd.DataFrame, k: int) -> pd.Series:
@@ -188,15 +192,16 @@ def two_part_v2(s_ex_dc: pd.Series, p_played: pd.Series, rate: pd.Series) -> pd.
     return p_played * (s_ex_dc + DC_POINTS * rate)
 
 
-def choose_v2(train: pd.DataFrame, val: pd.DataFrame, p_val: pd.Series) -> tuple[dict, pd.DataFrame, dict]:
+def choose_v2(train: pd.DataFrame, val: pd.DataFrame, p_val: pd.Series,
+              extra: tuple[str, ...] = ()) -> tuple[dict, pd.DataFrame, dict]:
     """Pick GRID entry and k together, per model, by RMSE of the final sum against real points.
     Returns (choices, every combination's RMSE, the chosen validation predictions)."""
     rates = {k: dc_rate(val, k) for k in DC_KS}
     played = train[train["actual_minutes"] > 0]
     rows, preds = [], {}
     for i, params in enumerate(GRID):
-        ex_dc = predict(fit_ex_dc(train, params), val)
-        s_ex_dc = predict(fit_ex_dc(played, params), val)
+        ex_dc = predict(fit_ex_dc(train, params, extra), val)
+        s_ex_dc = predict(fit_ex_dc(played, params, extra), val)
         for k, rate in rates.items():
             for version, p in ((TREES_V2, trees_v2(ex_dc, p_val, rate)),
                                (TWO_PART_V2, two_part_v2(s_ex_dc, p_val, rate))):
@@ -213,11 +218,12 @@ def choose_v2(train: pd.DataFrame, val: pd.DataFrame, p_val: pd.Series) -> tuple
     return chosen, grid.drop(columns="grid"), best
 
 
-def predict_v2(train: pd.DataFrame, df: pd.DataFrame, p_played: pd.Series, chosen: dict) -> dict[str, pd.Series]:
+def predict_v2(train: pd.DataFrame, df: pd.DataFrame, p_played: pd.Series, chosen: dict,
+               extra: tuple[str, ...] = ()) -> dict[str, pd.Series]:
     """Fit both v2 models on `train` with the chosen settings and predict `df`."""
     t, s = chosen[TREES_V2], chosen[TWO_PART_V2]
-    ex_dc = predict(fit_ex_dc(train, t["params"]), df)
-    s_ex_dc = predict(fit_ex_dc(train[train["actual_minutes"] > 0], s["params"]), df)
+    ex_dc = predict(fit_ex_dc(train, t["params"], extra), df)
+    s_ex_dc = predict(fit_ex_dc(train[train["actual_minutes"] > 0], s["params"], extra), df)
     return {TREES_V2: trees_v2(ex_dc, p_played, dc_rate(df, t["k"])),
             TWO_PART_V2: two_part_v2(s_ex_dc, p_played, dc_rate(df, s["k"]))}
 

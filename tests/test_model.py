@@ -176,6 +176,27 @@ def test_v2_model_never_reads_dc_points():
     assert {"points_ex_dc_pm", "points_ex_dc_l4"} <= set(m.feature_names_in_)
 
 
+def test_extra_columns_reach_every_fitted_part_and_default_to_none():
+    """Task 003b: a variant's columns go into the trees, S and P; `train` passes none."""
+    rng = np.random.default_rng(0)
+    n = 300
+    cols = set(train.FEATURES) | set(train.FEATURES_EX_DC) | {"minutes_last", "start_streak"}
+    df = pd.DataFrame({c: rng.normal(size=n) for c in cols if c != "position"})
+    df["position"] = pd.Series(rng.choice(["DEF", "MID"], n)).astype("category")
+    df["points_ex_dc"] = df["points"] = rng.integers(0, 10, n)
+    df["actual_minutes"] = np.where(df["minutes_pm"] > 0, 90, 0)
+    params = {"loss": "squared_error", "max_iter": 5, "learning_rate": 0.05}
+    extra = ("minutes_last", "start_streak")
+    played = df[df["actual_minutes"] > 0]
+    for m in (train.fit_ex_dc(df, params, extra), train.fit_if_played(played, params, extra),
+              train.fit_played(df, 5, extra)):
+        assert set(extra) <= set(m.feature_names_in_)
+    assert list(train.fit_ex_dc(df, params).feature_names_in_) == [
+        c for c in train.FEATURES_EX_DC]
+    for m in (train.fit_if_played(played, params), train.fit_played(df, 5)):
+        assert not set(extra) & set(m.feature_names_in_)
+
+
 def test_log_loss_and_calibration():
     y = np.array([1, 0, 1, 0])
     assert log_loss(y, np.array([0.5] * 4)) == pytest.approx(np.log(2))
