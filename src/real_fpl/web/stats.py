@@ -320,20 +320,59 @@ def analyse(
     }
 
 
-def above_line_by_team(
-    value_points: list[dict], team_shorts: list[str], n: int = 6
+def best_buys_by_team(
+    rows: list[dict],
+    value_points: list[dict],
+    predicted: dict[str, float] | None,
+    team_shorts: list[str],
+    n: int = 6,
 ) -> dict[str, list[dict]]:
-    """For each team, its players scoring above the price baseline (z > 0),
-    best first: who to buy from a club with an easy run of fixtures.
+    """For each club, the players to buy from it: the n with the most
+    predicted points over the coming gameweeks.
 
-    z > 0 rather than "outside the band": the band picks out rare outliers,
-    and a club rarely has one. Anyone already beating the line for his price,
-    about to face easy opponents, is a sensible short-term buy.
+    Why predictions and not z: z says who has scored more than his price
+    "should" so far, which is history. The prediction already folds in form,
+    minutes, the opponent and the injury flag, so mixing any of those back in
+    would count them twice. z, minutes, xGI/90 and ownership are therefore
+    columns for the reader, never a filter or a sort key (except as the
+    tie-breaker, and as the whole order in the fallback below).
+
+    `rows` are season_totals() rows; `value_points` is analyse()["value"]
+    ["points"] (z exists only for players with enough minutes); `predicted`
+    maps opta_code to a summed prediction. Without predictions (None or
+    empty) the order falls back to z, highest first. Players ruled out
+    (OUT) are left out; doubtful ones stay, with their flag.
     """
-    out = {}
+    z_by = {p["code"]: p["z"] for p in value_points}
+    by_pred = bool(predicted)
+    out: dict[str, list[dict]] = {}
     for short in team_shorts:
-        players = [p for p in value_points if p["team"] == short and p["z"] > 0]
-        out[short] = sorted(players, key=lambda p: -p["z"])[:n]
+        picked = []
+        for r in rows:
+            if r["team"] != short or r.get("status") in OUT:
+                continue
+            code = r["opta_code"]
+            mins, avail = _recent(r)
+            played = r["minutes"] or 0
+            picked.append({
+                "code": code, "name": r["web_name"], "pos": r["position"],
+                "price": r.get("now_price"), "owned": r.get("owned"),
+                "status": r.get("status"), "chance": r.get("chance"), "news": r.get("news"),
+                "pred": (predicted or {}).get(code),
+                "z": z_by.get(code),
+                "share": 100 * mins / avail if avail else None,
+                "xgi90": (90 * r["xgi"] / played
+                          if r["position"] != "GKP" and r["xgi"] is not None and played >= 270
+                          else None),
+            })
+
+        def z_key(p):           # higher z first, no z last
+            return (p["z"] is None, -(p["z"] or 0))
+        if by_pred:
+            picked.sort(key=lambda p: (p["pred"] is None, -(p["pred"] or 0), *z_key(p), p["name"]))
+        else:
+            picked.sort(key=lambda p: (*z_key(p), p["name"]))
+        out[short] = picked[:n]
     return out
 
 

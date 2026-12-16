@@ -440,8 +440,8 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         clubs: str | None = None,
         conn: psycopg.Connection = Depends(get_conn),
     ):
-        """Clubs ranked by how easy their next gameweeks are, and the players
-        from the easiest ones already scoring above the price baseline.
+        """Clubs ranked by how easy their next gameweeks are, and from the
+        easiest ones the players with the most predicted points.
 
         Current season only, by design: the fixtures are this season's, so
         pairing them with another season's form would mix two things.
@@ -452,23 +452,40 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         upcoming = queries.upcoming_gameweek(conn, season)
         ranking, players, fixtures, fx_gws = [], {}, {}, []
         pred = queries.live_predictions(conn, season)
+        pred_gws: list[int] = []
         if upcoming is not None:
             # All 20 ranked (k=20): the table shows every club; only the top
             # n_clubs get a list of players.
             ranking = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS, k=20)
-            # The baseline comes from analyse() on the same players the Stats
-            # page uses, so "above the line" means the same thing on both pages.
-            result = stats.analyse(queries.season_totals(conn, season, pos or None),
-                                   highlight="none")
-            players = stats.above_line_by_team(
-                result["value"]["points"], [t["short_name"] for t in ranking[:n_clubs]])
+            rows = queries.season_totals(conn, season, pos or None)
+            # z comes from analyse() on the same players the Stats page uses,
+            # so it means the same thing on both pages.
+            result = stats.analyse(rows, highlight="none")
+            # Only gameweeks from the upcoming one on: if the model hasn't been
+            # rerun since the last deadline, a gameweek already played must not
+            # count towards "what he will score".
+            predicted: dict[str, float] = {}
+            if pred:
+                table = queries.predictions_table(conn, season, pred, pos or None)
+                pred_gws = [gw for gw in table["gameweeks"] if gw >= upcoming]
+                first = table["gameweeks"].index(pred_gws[0]) if pred_gws else 0
+                for r in table["rows"]:
+                    cells = [c for c in r["cells"][first:] if c] if pred_gws else []
+                    if cells:
+                        predicted[r["opta_code"]] = sum(c["pred"] for c in cells)
+            if not predicted:
+                pred_gws = []        # nothing to show: the page says it is ordered by z
+            players = stats.best_buys_by_team(
+                rows, result["value"]["points"], predicted,
+                [t["short_name"] for t in ranking[:n_clubs]])
             codes = {p["code"] for group in players.values() for p in group}
             fixtures, fx_gws = _next_fixtures(conn, codes, pred)
         return templates.TemplateResponse(
             request, "best_fixtures.html",
             {"season": season, "ranking": ranking, "n_clubs": n_clubs,
              "club_choices": CLUB_CHOICES, "players": players, "fixtures": fixtures,
-             "fx_gws": fx_gws, "pred": pred, "pos": pos, "positions": queries.POSITIONS},
+             "fx_gws": fx_gws, "pred": pred, "pred_gws": pred_gws, "pos": pos,
+             "positions": queries.POSITIONS},
         )
 
     @app.get("/risers", response_class=HTMLResponse)
