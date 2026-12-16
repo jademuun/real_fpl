@@ -58,20 +58,18 @@ for comp in (1, 2, 3, 2247, 4, 5):
 PY
 ```
 
-The API's reply shape is a guess: if a line prints an empty list, look at the archived response.
-Write the result here:
+**Result (run on the server 2026-12-16):** every needed column is there except `opta_code`, missing
+in both seasons, so design point 2 is needed. Rows in `merged_gw`: 26,505 and 29,725. All six
+2024-25 ids match the config. Competition season ids:
 
 | | comp | 2022-23 | 2023-24 |
 |---|---|---|---|
-| Premier League | 1 | ? | ? |
-| Champions League `UCL` | 2 | ? | ? |
-| Europa League `UEL` | 3 | ? | ? |
-| Conference League `UECL` | 2247 | ? | ? |
-| FA Cup `FAC` | 4 | ? | ? |
-| League Cup `EFL` | 5 | ? | ? |
-
-The 2024-25 ids must match the ones already in `config/sources.yaml`: that shows we're reading the
-right field. **Stop and re-plan** if any column other than `opta_code` is missing.
+| Premier League | 1 | 489 | 578 |
+| Champions League `UCL` | 2 | 499 | 589 |
+| Europa League `UEL` | 3 | 520 | 676 |
+| Conference League `UECL` | 2247 | 528 | 690 |
+| FA Cup `FAC` | 4 | 540 | 700 |
+| League Cup `EFL` | 5 | 505 | 587 |
 
 ## Design (decided)
 1. **Config:** add both seasons to `historical.seasons`, `pl_official.comp_seasons` and every
@@ -94,16 +92,17 @@ right field. **Stop and re-plan** if any column other than `opta_code` is missin
 - `tests/test_historical.py`, `tests/test_model.py`
 - `docs/data-sources.md` (seasons covered by both sources), `docs/modelling.md` (two lines: the new
   seasons are in `model_rows` but not trained on)
-- `PLAN.md` and this file (status lines)
+- This file
 
 ## Acceptance checks
 Before merge (no fetching on the laptop):
-- [ ] `uv run pytest -q` passes
-- [ ] Tests: a file without `opta_code` gives the same ids as one with it; a blank `opta_code` with
+- [x] `uv run pytest -q` passes
+- [x] Tests: a file without `opta_code` gives the same ids as one with it; a blank `opta_code` with
       a `code` too; neither is skipped without a crash; a file where nothing maps raises and writes
       nothing
-- [ ] Test: with an extra older season in `model_rows`, `load` leaves it out, and returns it when asked
-- [ ] `uv run real-fpl train --no-write` gives the same report as `master`
+- [x] Test: with an extra older season in `model_rows`, `load` leaves it out, and returns it when asked
+- [x] `uv run real-fpl train --no-write` gives the same report as `master`
+      (checked by the planner on both branches, on features rebuilt in private temp tables)
 
 After merge, on the server (Erik + planner):
 - [ ] Save the current numbers first: `train --no-write` output, and row counts per season

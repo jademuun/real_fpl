@@ -72,3 +72,42 @@ def test_backfill_never_overwrites_current_players(dsn, players_raw):
     current = conn.execute(
         "SELECT fpl_element_id, fpl_team_id FROM players WHERE opta_code='p223094'").fetchone()
     assert tuple(current) == (401, 9)  # this season's id and club, not 2024-25's
+
+
+# --- task 015: older files have no opta_code ---------------------------------
+
+def test_no_opta_code_column_gives_the_same_ids(players_raw, merged_gw):
+    stripped = [{k: v for k, v in p.items() if k != "opta_code"} for p in players_raw]
+    assert t.element_to_opta(stripped) == t.element_to_opta(players_raw)
+    assert t.season_players_rows(stripped, "2022-23")[0]["opta_code"] == "p223094"
+    assert {r["opta_code"] for r in t.past_players_rows(stripped)} == {"p223094", "p100001"}
+
+
+def test_blank_opta_code_falls_back_to_code_and_unusable_rows_are_skipped():
+    raw = [
+        {"id": "1", "code": "555", "opta_code": "", "element_type": "3"},
+        {"id": "2", "code": "", "opta_code": "", "element_type": "3"},
+        {"id": "3", "code": "0", "element_type": "3"},
+        {"id": "4", "code": "abc", "opta_code": "", "element_type": "3"},
+    ]
+    assert t.element_to_opta(raw) == {1: "p555"}
+    assert [r["opta_code"] for r in t.season_players_rows(raw, "2022-23")] == ["p555"]
+    assert [r["opta_code"] for r in t.past_players_rows(raw)] == ["p555"]
+
+
+def test_a_season_where_nothing_maps_raises_before_writing(dsn, monkeypatch, merged_gw):
+    from real_fpl.sources import historical as src
+    conn = db.connect(dsn)
+    db.init_db(conn)
+    files = {"players_raw": "id,code,element_type\n999,1,3\n", "teams": "id,name\n",
+             "fixtures": "id,event\n", "merged_gw": (SAMPLES / "merged_gw.csv").read_text()}
+
+    class Fake:
+        def get_text(self, url, label):
+            return files[label.split("/")[1]]
+
+    monkeypatch.setattr(src, "historical_fetcher", lambda conn=None: Fake())
+    with pytest.raises(RuntimeError):
+        src.ingest_season(conn, "2024-25")
+    assert conn.execute("SELECT count(*) FROM player_gw").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM teams").fetchone()[0] == 0

@@ -73,11 +73,19 @@ class Result:
     v2_grid: pd.DataFrame | None = None
 
 
-def load(conn: psycopg.Connection) -> pd.DataFrame:
+def load(conn: psycopg.Connection, seasons: tuple[str, ...] | None = None) -> pd.DataFrame:
+    """model_rows for `seasons`; None means the seasons in SPLIT only.
+
+    model_rows also holds older seasons (task 015) that no model is trained on yet;
+    without this filter, train would silently refit the live model on them.
+    """
+    if seasons is None:
+        seasons = tuple(s for group in SPLIT.values() for s in group)
     # Sorted by the primary key: without an ORDER BY a table scan returns rows in whatever
     # order the engine likes, and row order can change the trees.
-    df = read_df(conn, "SELECT * FROM model_rows "
-                       "ORDER BY season, opta_code, decision_gw, fpl_fixture_id")
+    df = read_df(conn, "SELECT * FROM model_rows WHERE season = ANY(%s) "
+                       "ORDER BY season, opta_code, decision_gw, fpl_fixture_id",
+                 (list(seasons),))
     # Trees treat a category as a set of labels, not a number (DEF isn't "2").
     df["position"] = df["position"].astype("category")
     # chance_next rides along for the injury rule; it's not in FEATURES, so no
