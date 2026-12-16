@@ -2,6 +2,10 @@
 
 Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-16)   ·   After: 016 (done)
 
+> **Result of step 1 (2026-12-16):** `last` passes the rule and is chosen; the streak adds too little.
+> Check b, with FPL's flag, shows no gain (+0.0025 [-0.055, +0.061]), but is too small to tell.
+> Erik's decision: do step 2 with `minutes_last` only. The app's main prediction stays `trees_v1_avail`.
+
 ## Goal
 Give the models the minutes a player got in his last match, and how many matches in a row he has
 started. **The rule for keeping this is fixed below, before any result on 2025-26 is seen.** If it
@@ -96,7 +100,12 @@ If no variant passes validation, don't load the test season.
 
 **Then stop and report to the planner**, with the tables. Erik decides on step 2.
 
-## Step 2: ship it (only if the rule is met and Erik says go)
+## Step 2: ship it (approved by Erik 2026-12-16)
+- **`minutes_last` only.** Remove `start_streak` from `model_rows`, `FEATURES_LAST` and the tests.
+  Delete `scripts/experiment_last_match.py`, which needs both columns; `docs/modelling.md` then
+  points to `git show 5343cf0:scripts/experiment_last_match.py`. Keep the write-up.
+- `minutes_last` goes into every fitted part of v3: the trees, P and S. v1 keeps its own P and S
+  without it, so `run` needs two P models.
 - The pair is written as `trees_v3` and `two_part_v3`, each with `_avail`, in place of the v2 pair.
   Stored v2 rows stay. v1 doesn't change, and `trees_v1_avail` is still written last.
 - `two_part_v3` and its `_avail` fill `pred_points_if_plays` with S without DC points + expected DC
@@ -141,7 +150,11 @@ Step 2:
 - [ ] Live `pred_points` of every v1 version and both baselines are identical before and after
 - [ ] P from `two_part_v3_avail` equals the classifier's P x the flag factor; nothing in `src/`
       still reads `two_part_v1_avail`
-- [ ] The UI still shows `trees_v1_avail`
+- [ ] The UI still shows `trees_v1_avail` as the main prediction, and "if he plays" from
+      `two_part_v3_avail`
+- [ ] `train`'s validation scores for `trees_v3` and `two_part_v3` equal step 1's scores for `last`
+- [ ] For the live deadline, report before and after: the mean "if he plays" per position, and the top
+      10 of `real-fpl transfers --free 1` with their gains
 
 ## Out of scope
 - Cup minutes, rest, age and club rotation; training on 2023-24; a bigger model search
