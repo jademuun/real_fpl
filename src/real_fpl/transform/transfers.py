@@ -12,6 +12,7 @@ legal XI for each gameweek.
 from __future__ import annotations
 
 from collections import Counter
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -413,6 +414,65 @@ def sell_drop_costs(trend_out: str, paid: int, now: int) -> bool:
     Because of the half-rise rule a drop sometimes costs nothing (e.g. paid 50, now 51).
     """
     return trend_out == "down" and selling_price(paid, now - 1) < selling_price(paid, now)
+
+
+# --- "May be rested" (012c-a): information only, never part of points, gain or order ---
+
+# From five seasons of cup matches: regulars of this age who had just played a full cup match
+# missed the next start (and were soon back) about 10 points more often than usual. The evidence
+# is thin (190 cases, none of this season's 20), so it is a tie-breaker and not a prediction.
+REST_AGE = 31
+REST_CUP_MINUTES = 60
+REST_MAX_GAP = timedelta(days=3.2)        # cup kickoff to league kickoff, strictly less
+REGULAR_SHARE = 0.6                       # of his listed league matches this season
+REGULAR_LAST = (2, 4)                     # and at least 2 starts in his last 4
+CUP_AFTER_WINDOW = timedelta(days=4.5)
+LOAD_WINDOW = timedelta(days=7)
+
+
+def age_on(birth_date: str | None, when: datetime) -> int | None:
+    """Whole years on that day; None if the birth date is missing or unreadable."""
+    try:
+        born = date.fromisoformat(birth_date or "")
+    except ValueError:
+        return None
+    return when.year - born.year - ((when.month, when.day) < (born.month, born.day))
+
+
+def is_regular(starts: list[int]) -> bool:
+    """`starts` = 0/1 per listed, finished league match this season, oldest first."""
+    need, last = REGULAR_LAST
+    return (bool(starts) and sum(starts) >= REGULAR_SHARE * len(starts)
+            and sum(starts[-last:]) >= need)
+
+
+def may_be_rested(position: str | None, age: int | None, starts: list[int],
+                  cup_minutes: int | None, cup_kickoff: datetime | None,
+                  next_kickoff: datetime | None) -> bool:
+    """The note. Anything unknown (None) means no note.
+
+    cup_minutes / cup_kickoff: his club's latest finished cup match. next_kickoff: the club's
+    first league match in the live gameweek, None in a blank.
+    """
+    if position is None or position == "GKP" or None in (age, cup_minutes, cup_kickoff, next_kickoff):
+        return False
+    return (age >= REST_AGE and cup_minutes >= REST_CUP_MINUTES and is_regular(starts)
+            and timedelta(0) < next_kickoff - cup_kickoff < REST_MAX_GAP)
+
+
+def last_finished_cup(matches: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The latest finished match (status C) among one club's cup matches."""
+    return max((m for m in matches if m["status"] == "C"),
+               key=lambda m: m["kickoff"], default=None)
+
+
+def cup_after(matches: list[dict[str, Any]], next_kickoff: datetime | None) -> dict[str, Any] | None:
+    """One club's first cup match in the 4.5 days after its next league match, if scheduled."""
+    if next_kickoff is None:
+        return None
+    return min((m for m in matches
+                if timedelta(0) < m["kickoff"] - next_kickoff <= CUP_AFTER_WINDOW),
+               key=lambda m: m["kickoff"], default=None)
 
 
 def roll(free: int) -> dict[str, Any]:
