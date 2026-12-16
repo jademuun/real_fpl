@@ -30,10 +30,14 @@ model_version): `pred_points` summed over that gameweek's matches and `n_fixture
 `pred_points_if_plays`: the sum over that gameweek's matches (a double gameweek = "if he plays
 both"), **NULL** for a blank gameweek or a version without it.
 
-`pred_points_if_plays` (added by task 010) is filled only for `two_part_v1` and
-`two_part_v1_avail`. The UI keeps showing the newest version (`trees_v1_avail`) and reads S from
-`two_part_v1_avail` at the same season and `decision_gw`; the two come from different models and
-are **not** a factor of each other (say so in the UI). Display to one decimal, "–" when NULL or
+`pred_points_if_plays` (added by task 010, moved to v3 by task 003b) is filled only for
+`two_part_v1`, `two_part_v1_avail` (S of the v1 model), and `two_part_v3`, `two_part_v3_avail`
+(S without defensive-contribution points + expected DC points if he plays). The UI keeps showing
+the newest version (`trees_v1_avail`) and reads S from `two_part_v3_avail` at the same season and
+`decision_gw`; the two come from different models and are **not** a factor of each other (say so
+in the UI). The transfer advice's P is `pred_points / pred_points_if_plays` of
+`two_part_v3_avail`, which holds because both of those rows carry the same S. v2 is no longer
+written; v2 rows already stored stay. Display to one decimal, "–" when NULL or
 when the column doesn't exist yet (a database not rebuilt since). Label it "if he plays", never
 "if fit".
 

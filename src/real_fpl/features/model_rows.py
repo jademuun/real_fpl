@@ -66,10 +66,11 @@ _EX_DC = {"points_pm": "points_ex_dc_pm", "points_l4": "points_ex_dc_l4"}
 FEATURES_EX_DC: tuple[str, ...] = tuple(
     _EX_DC.get(c, c) for c in FEATURES if c != "dc_hit_rate")
 
-# Task 003b (an experiment, not in v1 or v2): what happened in his last match, in order.
-# minutes_l4 is an average, so 90, 90, 90, 0 (just dropped) and 0, 90, 90, 90 (just back)
-# look the same to the models. Kept out of FEATURES and FEATURES_EX_DC so v1 and v2 don't change.
-FEATURES_LAST: tuple[str, ...] = ("minutes_last", "start_streak")
+# Task 003b: his minutes in the last match, which the v3 models add. minutes_l4 is an average,
+# so 90, 90, 90, 0 (just dropped) and 0, 90, 90, 90 (just back) look the same to the models.
+# Kept out of FEATURES and FEATURES_EX_DC so v1 doesn't change. (A start streak was tried too
+# and added too little: docs/modelling.md.)
+FEATURES_LAST: tuple[str, ...] = ("minutes_last",)
 
 # What the DC formula reads: his own hits and appearances so far, and the hit share of his
 # position. Not model features, but just as bound to the past, so the leakage test covers them.
@@ -130,10 +131,7 @@ STEPS: tuple[str, ...] = (
                g.minutes, g.starts, g.total_points, g.bonus, g.bps,
                g.expected_goals, g.expected_assists, g.expected_goal_involvements,
                g.value,
-               d.dc_hit, d.dc_points,
-               -- not a start (or starts unknown): what ends a streak. Matches he wasn't
-               -- listed for have no row here, so they don't break it.
-               (g.starts IS DISTINCT FROM 1)::int AS not_start
+               d.dc_hit, d.dc_points
         FROM player_gw g
         JOIN fixtures f USING (season, fpl_fixture_id)
         -- Settled matches only. The as-of join below cuts the running totals off at a
@@ -144,23 +142,9 @@ STEPS: tuple[str, ...] = (
         -- minutes_pm, points_pm, ...). Left out, it simply isn't part of the history.
         JOIN settled_fixtures sf USING (season, fpl_fixture_id)
         JOIN player_dc d USING (season, opta_code, fpl_fixture_id)
-    ),
-    -- Running count of matches he did not start, up to and including this one. It stays the
-    -- same through a run of starts, so a run is one value of `breaks` (see start_streak).
-    m2 AS (
-        SELECT m.*, SUM(not_start) OVER (PARTITION BY season, opta_code
-                                         ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id
-                                         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS breaks
-        FROM m
     )
     SELECT season, opta_code, fpl_fixture_id, value,
            minutes AS minutes_last,
-           -- starts in a row, ending here: starts since the last non-start (which shares this
-           -- row's `breaks`), 0 if this match was not a start. Ends at CURRENT ROW like the rest.
-           COUNT(*) FILTER (WHERE starts = 1) OVER (PARTITION BY season, opta_code, breaks
-                                                    ORDER BY kickoff_utc NULLS FIRST, fpl_fixture_id
-                                                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
-                                            AS start_streak,
            COUNT(*)                         OVER w  AS n_listed,
            COUNT(*) FILTER (WHERE minutes > 0) OVER w AS n_apps,
            SUM(minutes)                     OVER w  AS min_sum,
@@ -179,7 +163,7 @@ STEPS: tuple[str, ...] = (
            AVG((total_points - dc_points)::double precision) OVER w4 AS points_ex_dc_l4,
            SUM(expected_goal_involvements)  OVER w4 AS xgi_l4_sum,
            SUM(minutes)                     OVER w4 AS min_l4_sum
-    FROM m2
+    FROM m
     -- "Last 4" means his last 4 listed matches (ROWS), so a double gameweek
     -- counts as two. Every window ends at CURRENT ROW: the as-of match, never
     -- later. Widening it is exactly the leak the leakage test exists to catch.
@@ -277,7 +261,6 @@ STEPS: tuple[str, ...] = (
         p.minutes_l4, p.points_l4, p.points_ex_dc_l4,
         90.0::double precision * p.xgi_l4_sum / NULLIF(p.min_l4_sum, 0) AS xgi90_l4,
         p.minutes_last::double precision AS minutes_last,
-        p.start_streak::double precision AS start_streak,
 
         tr.n AS team_n, tr.xg_for_pm::double precision AS team_xg_for_pm,
         tr.xg_against_pm::double precision AS team_xg_against_pm,

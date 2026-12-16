@@ -403,7 +403,7 @@ own rule. The data stays in `model_rows`; 003b and 004a use it.
 Question: does giving the v2 models his minutes in the last match (`minutes_last`), and how many
 starts in a row he has (`start_streak`), make them better? The columns are in `model_rows`, in the
 tuple `FEATURES_LAST`; v1 and v2 do not read them. Step 1 only: the experiment is
-`scripts/experiment_last_match.py`. Step 2 (shipping) waits for Erik.
+`scripts/experiment_last_match.py` (deleted in step 2; `git show 5343cf0:scripts/experiment_last_match.py`). Step 2 shipped it, see the end of this section.
 
 ### Result, in short
 
@@ -458,7 +458,7 @@ plays" table shows S v1 is lower than the v2 versions (bias -0.217 against -0.01
 
 ### Every table (script output, verbatim)
 
-Validation, from `uv run python scripts/experiment_last_match.py <saved train report>`:
+Validation, from `uv run python scripts/experiment_last_match.py <saved train report>` (script at commit 5343cf0):
 
 ```
 base == train's validation report on 12 lines (n, RMSE, Poisson deviance, bias).
@@ -693,3 +693,28 @@ Test season (`--test`; run once):
   NOTE: b's difference is 0 or above: say so first in the write-up.
   dropped by a: False; dropped by b: False
 ```
+
+### Step 2: shipped as v3 (`minutes_last` only)
+
+Erik's decision 2026-12-16. `start_streak` was removed again. `train` now writes `trees_v3` and
+`two_part_v3` (each with `_avail`) instead of the v2 pair: v2 plus `minutes_last` in the trees,
+S and P, with v3's own P sized on its validation log loss. v1 keeps its own P and S, and
+`trees_v1_avail` is still written last, so the UI's main prediction is unchanged. The two-part v3
+models' `pred_points_if_plays` is S without DC points + expected DC points, which the UI and the
+transfer advice (P = `pred_points / pred_points_if_plays`) now read from `two_part_v3_avail`.
+
+Checks: `train`'s validation scores for `trees_v3` and `two_part_v3` equal step 1's `last`
+(differences of 0.001 on 3 of 12 cells are rounding of already rounded numbers); v1 and baseline
+validation lines and live `pred_points` (2,049 rows each) are identical before and after.
+
+Test season 2026-27 as `train` prints it (n=25,766; not tuned on):
+
+| Model | RMSE | Poisson dev. | bias |
+|---|---|---|---|
+| `trees_v1_avail` | 2.138 | 1.195 | -0.046 |
+| `trees_v3_avail` | 2.134 | 1.192 | -0.028 |
+| `two_part_v1_avail` | 2.145 | 1.199 | -0.041 |
+| `two_part_v3_avail` | 2.132 | 1.186 | -0.045 |
+
+Live deadline GW16, mean "if he plays" per position, before (`two_part_v1_avail`) and after
+(`two_part_v3_avail`): GKP 2.81 -> 2.62, DEF 2.42 -> 2.50, MID 2.34 -> 2.37, FWD 2.31 -> 2.28.

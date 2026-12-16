@@ -8,7 +8,7 @@ rediscover. Details live in the files linked below; read them when your task tou
 Ingest Premier League player data, then predict FPL points so we know whom to buy and sell.
 Target: **FPL points per match, for each of a player's fixtures in the next 3 gameweeks**, with a
 `horizon` column 0/1/2. Features live in `model_rows` (`src/real_fpl/features/model_rows.py`),
-each measured as of `asof_fixture_id`; a model reads only `FEATURES`. Any new feature must keep
+each measured as of `asof_fixture_id`; a model reads only `FEATURES` (v3 adds `FEATURES_LAST`). Any new feature must keep
 `test_no_feature_sees_the_future` passing. Compare models on squared error or Poisson deviance
 (not MAE, most rows are 0), on a **season-based split, never random**.
 

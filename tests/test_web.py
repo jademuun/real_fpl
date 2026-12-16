@@ -255,9 +255,9 @@ def _add_if_plays(path):
     c.execute("ALTER TABLE predictions_gw ADD COLUMN pred_points_if_plays DOUBLE PRECISION")
     _many(c,
         "INSERT INTO predictions_gw VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
-        [(SEASON, "p1", 4, 4, "two_part_v1_avail", 1.0, 1, 6.7),
-         (SEASON, "p1", 4, 5, "two_part_v1_avail", 2.0, 2, 12.3),
-         (SEASON, "p1", 4, 6, "two_part_v1_avail", 0.0, 0, None)])
+        [(SEASON, "p1", 4, 4, "two_part_v3_avail", 1.0, 1, 6.7),
+         (SEASON, "p1", 4, 5, "two_part_v3_avail", 2.0, 2, 12.3),
+         (SEASON, "p1", 4, 6, "two_part_v3_avail", 0.0, 0, None)])
     c.commit()
     c.close()
 

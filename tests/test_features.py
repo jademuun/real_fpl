@@ -376,67 +376,28 @@ def test_an_unsettled_match_stays_out_of_every_running_total(built):
     assert feature(built, "p_reg", 5, 51, "minutes_pm") == pytest.approx((90 + 90 + 30) / 3)
 
 
-def last_match(conn, opta, t, fixture):
-    return (feature(conn, opta, t, fixture, "minutes_last"),
-            feature(conn, opta, t, fixture, "start_streak"))
-
-
 def _set_match(conn, opta, fixture, minutes, starts):
     conn.execute("UPDATE player_gw SET minutes=%s, starts=%s WHERE opta_code=%s AND fpl_fixture_id=%s",
                  (minutes, starts, opta, fixture))
 
 
-def test_last_match_and_start_streak_by_hand(built):
-    # p_reg: GW1 90 min start, GW2 90 min start, then GW4's 41 (90, start) and 42 (30, sub).
-    assert last_match(built, "p_reg", 2, 21) == (90, 1)     # first match: a streak of one
-    assert last_match(built, "p_reg", 3, 41) == (90, 2)
-    assert last_match(built, "p_reg", 5, 51) == (30, 0)     # last was a substitute appearance
-    # p_new: 0 minutes in 41, then 60 minutes and a start in 42 (a streak restarts at 1)
-    assert last_match(built, "p_new", 5, 51) == (60, 1)
-    # horizons 0-2 share the values of their deadline
-    for col in FEATURES_LAST:
-        assert len({feature(built, "p_reg", 2, fx, col) for fx in (21, 41, 42)}) == 1, col
+def test_minutes_last_is_the_as_of_matchs_minutes(built):
+    # p_reg: GW1 90, GW2 90, then GW4's 41 (90) and 42 (30).
+    assert feature(built, "p_reg", 2, 21, "minutes_last") == 90     # first match
+    assert feature(built, "p_reg", 3, 41, "minutes_last") == 90
+    assert feature(built, "p_reg", 5, 51, "minutes_last") == 30     # a double gameweek: the later one
+    assert feature(built, "p_new", 5, 51, "minutes_last") == 60     # after 0 minutes in 41
+    # horizons 0-2 share the value of their deadline
+    assert len({feature(built, "p_reg", 2, fx, "minutes_last") for fx in (21, 41, 42)}) == 1
 
 
-def test_start_streak_counts_both_matches_of_a_double_gameweek(built):
-    _set_match(built, "p_reg", 42, 90, 1)       # starts 11, 21, 41, 42
+def test_minutes_last_ignores_an_unsettled_match(built):
+    # 41 loses everyone's stats (unsettled, see the test above), 42 stays: 42's minutes.
+    built.execute("UPDATE player_gw SET total_points=0, minutes=0 WHERE fpl_fixture_id=41")
+    _set_match(built, "p_reg", 42, 77, 1)
     built.commit()
     build_all(built)
-    assert last_match(built, "p_reg", 5, 51) == (90, 4)
-
-
-def test_a_substitute_appearance_breaks_the_streak(built):
-    _set_match(built, "p_reg", 41, 20, 0)       # off the bench in 41, starts again in 42
-    _set_match(built, "p_reg", 42, 90, 1)
-    built.commit()
-    build_all(built)
-    assert last_match(built, "p_reg", 5, 51) == (90, 1)
-
-
-def test_zero_minutes_break_the_streak(built):
-    _set_match(built, "p_reg", 41, 0, 0)        # listed but didn't play (others did)
-    _set_match(built, "p_reg", 42, 90, 1)
-    built.commit()
-    build_all(built)
-    assert last_match(built, "p_reg", 5, 51) == (90, 1)
-
-
-def test_a_match_he_was_not_listed_for_does_not_break_the_streak(built):
-    built.execute("DELETE FROM player_gw WHERE opta_code='p_reg' AND fpl_fixture_id=21")
-    _set_match(built, "p_reg", 41, 90, 1)
-    _set_match(built, "p_reg", 42, 90, 1)
-    built.commit()
-    build_all(built)
-    assert last_match(built, "p_reg", 5, 51) == (90, 3)     # 11, 41, 42
-
-
-def test_an_unsettled_match_does_not_break_the_streak(built):
-    # 41 loses everyone's stats (see the test above): not a match he was listed for.
-    built.execute("UPDATE player_gw SET total_points=0, minutes=0, starts=0 WHERE fpl_fixture_id=41")
-    _set_match(built, "p_reg", 42, 90, 1)
-    built.commit()
-    build_all(built)
-    assert last_match(built, "p_reg", 5, 51) == (90, 3)     # 11, 21, 42
+    assert feature(built, "p_reg", 5, 51, "minutes_last") == 77
 
 
 def _features_before(conn, last_t):
@@ -456,7 +417,7 @@ def test_no_feature_sees_the_future(built, t):
     targets_before = built.execute("SELECT SUM(points) FROM model_rows").fetchone()[0]
 
     # minutes = 45 and flipped starts, NOT 90 and 1: most sample matches already are 90 minutes
-    # and a start, so rewriting them to that would not move minutes_last or start_streak, and a
+    # and a start, so rewriting them to that would not move minutes_last, and a
     # leak in them would pass.
     built.execute("""UPDATE player_gw SET total_points = total_points + 7, minutes = 45,
                      starts = 1 - starts, expected_goals = expected_goals + 0.9,
