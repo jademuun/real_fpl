@@ -138,7 +138,7 @@ def best_xi(players: list[tuple[str, float]]) -> tuple[float, list[int]]:
 def p_plays(pred_points: float | None, if_plays: float | None) -> float:
     """P(plays) = pred_points / pred_points_if_plays, clipped to [0, 1].
 
-    Both numbers must come from the SAME model version (two_part_v3_avail): the ratio is
+    Both numbers must come from the SAME model version (two_part_v1_avail): the ratio is
     P(minutes > 0) x FPL's flag factor. No row, or if_plays <= 0 -> 1.0 (no cover; the
     caller counts these players). In a double gameweek both are sums over the fixtures,
     so this is the fixture-weighted average P: an accepted approximation.

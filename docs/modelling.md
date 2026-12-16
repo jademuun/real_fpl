@@ -694,14 +694,22 @@ Test season (`--test`; run once):
   dropped by a: False; dropped by b: False
 ```
 
-### Step 2: shipped as v3 (`minutes_last` only)
+### Step 2: v3 saved in the background (`minutes_last` only)
 
 Erik's decision 2026-12-16. `start_streak` was removed again. `train` now writes `trees_v3` and
 `two_part_v3` (each with `_avail`) instead of the v2 pair: v2 plus `minutes_last` in the trees,
 S and P, with v3's own P sized on its validation log loss. v1 keeps its own P and S, and
-`trees_v1_avail` is still written last, so the UI's main prediction is unchanged. The two-part v3
-models' `pred_points_if_plays` is S without DC points + expected DC points, which the UI and the
-transfer advice (P = `pred_points / pred_points_if_plays`) now read from `two_part_v3_avail`.
+`trees_v1_avail` is still written last. The v3 two-part rows carry `pred_points_if_plays` (S
+without DC points + expected DC points), so P = `pred_points / pred_points_if_plays` holds for
+them.
+
+**The app and the transfer advice stay on v1.** A first build moved "if he plays" and the advice's
+P to `two_part_v3_avail` while the main points stayed on v1. The two models disagree about who
+plays (Ajer after a missed match: v1 3.61 points, P 67%; v3 2.32 points, P 51%), so the advice
+paired v1's high points with v3's low P, and bench cover rewarded him for being unlikely to play
+(Davis -> Ajer rose from +2.00 to +3.17). "If he plays" also fell more than 0.25 below the main
+prediction in 23 cases instead of 9. If v3 is adopted, the main points, "if he plays" and P must
+all move together.
 
 Checks: `train`'s validation scores for `trees_v3` and `two_part_v3` equal step 1's `last`
 (differences of 0.001 on 3 of 12 cells are rounding of already rounded numbers); v1 and baseline
@@ -715,6 +723,3 @@ Test season 2026-27 as `train` prints it (n=25,766; not tuned on):
 | `trees_v3_avail` | 2.134 | 1.192 | -0.028 |
 | `two_part_v1_avail` | 2.145 | 1.199 | -0.041 |
 | `two_part_v3_avail` | 2.132 | 1.186 | -0.045 |
-
-Live deadline GW16, mean "if he plays" per position, before (`two_part_v1_avail`) and after
-(`two_part_v3_avail`): GKP 2.81 -> 2.62, DEF 2.42 -> 2.50, MID 2.34 -> 2.37, FWD 2.31 -> 2.28.
