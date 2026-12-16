@@ -12,12 +12,13 @@ not a new source of truth, just the only place FPL's per-match history survives 
 ends. Approved by Jade 2026-11-27 for the 2024-25 and 2025-26 backfill,
 and by Erik 2026-12-16 for 2022-23 and 2023-24 (task 015). Never use it for the
 current season; the live API is authoritative there. Its `teams.csv` strength and fixture
-difficulty are end-of-season values: never features (leakage).
+difficulty are end-of-season values: never features (leakage). Its 2022-23 and 2023-24 files have
+no `opta_code`; the id is then `"p" + code` (the same value, checked on all stored players).
 
 **What we use the Premier League's own API for (task 014):** European and cup matches of that
 season's Premier League clubs, and who was in each matchday squad and for how many minutes
 (`cup_fixtures`, `cup_player_match`). Five competitions: Champions League, Europa League,
-Conference League, FA Cup and League Cup, for 2024-25, 2025-26 and the current season. We also
+Conference League, FA Cup and League Cup, for 2022-23 to 2025-26 and the current season. We also
 use it to fill in missing **birth dates** (only where FPL's own is empty; FPL's value always
 wins), from the match line-ups and, when backfilling a past season, from its player list.
 Nothing else is taken from it: no goals, xG or cards, and no Premier League matches.

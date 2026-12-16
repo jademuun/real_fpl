@@ -41,11 +41,25 @@ def read_csv(text: str) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text)))
 
 
+def opta_of(p: dict[str, str]) -> str | None:
+    """A players_raw row's join id: its `opta_code`, else "p" + `code`.
+
+    The 2022-23 and 2023-24 files have no opta_code column. This is an id, not a
+    name match (invariant 1): opta_code is "p" + FPL's `code` for every stored
+    player. No usable code either means we can't identify him, so None (skipped).
+    """
+    opta = to_str(p.get("opta_code"))
+    if opta:
+        return opta
+    code = to_int(p.get("code"))
+    return f"p{code}" if code else None
+
+
 def element_to_opta(players_raw: list[dict[str, str]]) -> dict[int, str]:
     """That season's FPL element id -> opta_code. Valid for that season only."""
     out: dict[int, str] = {}
     for p in players_raw:
-        element, opta = to_int(p.get("id")), to_str(p.get("opta_code"))
+        element, opta = to_int(p.get("id")), opta_of(p)
         if element is not None and opta:
             out[element] = opta
     return out
@@ -55,7 +69,7 @@ def season_players_rows(players_raw: list[dict[str, str]], season: str) -> list[
     rows = []
     for p in players_raw:
         position = ELEMENT_TYPES.get(to_int(p.get("element_type")))
-        opta = to_str(p.get("opta_code"))
+        opta = opta_of(p)
         if position is None or not opta:
             continue
         rows.append(
@@ -80,7 +94,7 @@ def past_players_rows(players_raw: list[dict[str, str]]) -> list[dict[str, Any]]
     """
     rows = []
     for p in players_raw:
-        opta = to_str(p.get("opta_code"))
+        opta = opta_of(p)
         if not opta or ELEMENT_TYPES.get(to_int(p.get("element_type"))) is None:
             continue
         rows.append(

@@ -233,3 +233,14 @@ def test_ensure_schema_adds_the_column_to_an_old_table_and_is_idempotent(dsn):
     assert [tuple(r) for r in c.execute(
         "SELECT pred_points, pred_points_if_plays FROM predictions")] == [(2.0, None)]
     c.execute("SELECT pred_points_if_plays FROM predictions_gw").fetchall()  # view has the column
+
+
+def test_load_leaves_out_seasons_outside_split_unless_asked(dsn):
+    c = db.connect(dsn)
+    db.init_db(c)
+    c.execute("""CREATE TABLE model_rows (season TEXT, opta_code TEXT, decision_gw INTEGER,
+                 fpl_fixture_id INTEGER, position TEXT)""")
+    for season in ("2022-23", "2024-25", "2026-27"):
+        c.execute("INSERT INTO model_rows VALUES (%s, 'p1', 5, 1, 'MID')", (season,))
+    assert set(train.load(c)["season"]) == {"2024-25", "2026-27"}
+    assert set(train.load(c, seasons=("2022-23",))["season"]) == {"2022-23"}
