@@ -293,7 +293,8 @@ Result: the validation bias for defenders nearly disappears and RMSE improves sl
 seen DC points. v1 stays the version the UI shows.
 
 **Older seasons (task 015).** 2022-23 and 2023-24 are in `model_rows`, but `train.load` reads only
-the seasons in `SPLIT` unless asked, so no model trains on them. Whether to use 2023-24 is task 016's question.
+the seasons in `SPLIT` unless asked, so no model trains on them. 016
+(below) tested 2023-24 and didn't adopt it.
 
 **Never train on 2022-23 as it is stored.** For GW1-15 the source has 0 where starts, xG and xGC are
 really unknown (they only appear from GW16), so `start_rate`, `xg90` and the team xG features are
@@ -303,7 +304,7 @@ wrong all season. Its minutes, points and cup matches are fine.
 
 Question: does training on 2023-24 as well (plus1) beat training on 2024-25 alone (base), both
 scored on 2025-26? The rule was fixed in `tasks/016` before any result. Reproduce with
-`uv run python scripts/experiment_seasons.py` (read-only). Each variant picks its own sizes, loss
+`scripts/experiment_seasons.py` (read-only; not kept on `master`, see commit 3d7e97d). Each variant picks its own sizes, loss
 and `k` on validation, as `train` does; the base rows equal `real-fpl train`'s validation rows.
 Only the v2 models are judged; `trees_v1` is shown for comparison. Validation n = 84,196 rows,
 840 players. `mse` is rmse squared; `bias` is mean prediction minus mean actual.

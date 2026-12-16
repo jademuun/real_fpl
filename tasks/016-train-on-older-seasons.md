@@ -2,6 +2,10 @@
 
 Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-16)   ·   After: 015 (done)
 
+> **Result (2026-12-16): not shipped.** Better overall (MSE -1.1%), but the midfielders' bias went from
+> +0.044 to +0.078, past the limit of 0.05. 2026-27 was not looked at, so it's still unseen for a later
+> test with a new rule (016a on the board). Step 2 was not built. Details: `docs/modelling.md`.
+
 ## Goal
 Find out whether one older season makes predictions better. **The rule for keeping it is fixed
 below, before any result is seen.** If it isn't met, nothing ships and the result is written down.
