@@ -640,6 +640,56 @@ def test_best_fixtures_page(web_dsn, monkeypatch):
     assert "No fixtures left" in client.get("/best-fixtures").text
 
 
+def _salah_has_played(path):
+    """Salah needs a player_gw row to be in season_totals (and so on the page)."""
+    c = db.connect(path)
+    db.upsert(c, "player_gw", [
+        {"season": SEASON, "gameweek": 1, "opta_code": "p2", "fpl_fixture_id": 1, "minutes": 90,
+         "goals_scored": 0, "assists": 0, "bonus": 0, "total_points": 5, "value": 130}],
+        key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    c.commit()
+    c.close()
+
+
+def test_best_fixtures_ranks_by_predicted_points(pred_db, monkeypatch):
+    _salah_has_played(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5")
+    assert r.status_code == 200
+    # Saka: 4.26 + 10.04 + 0.0; Salah (doubtful) 7.0 only in GW4. Header names the gameweeks.
+    assert ">14.3<" in r.text and ">7.0<" in r.text and "GW4–6" in r.text
+    assert "doubtful 75%" in r.text and "Ordered by z" not in r.text
+    assert "Salah" in r.text and "Saka" in r.text
+
+
+def test_best_fixtures_stale_predictions_skip_played_gameweeks(pred_db, monkeypatch):
+    _salah_has_played(pred_db)
+    # Predictions were made before GW4; GW4 has been played, so only GW5-6 count.
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 5)
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5")
+    assert r.status_code == 200
+    assert ">10.0<" in r.text and ">14.3<" not in r.text and "GW5–6" in r.text
+    assert "out of date" in r.text
+    # Nothing at or after the upcoming gameweek: fall back to z and say so.
+    c = db.connect(pred_db)
+    db.upsert(c, "fixtures", [
+        {"season": SEASON, "fpl_fixture_id": 13, "gameweek": 7, "team_h": 1, "team_a": 2,
+         "team_h_difficulty": 3, "team_a_difficulty": 3, "finished": 0,
+         "kickoff_utc": "2026-10-01T15:00:00Z"}], key=["season", "fpl_fixture_id"])
+    c.commit()
+    c.close()
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 7)
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5")
+    assert r.status_code == 200 and "Ordered by z" in r.text
+
+
+def test_best_fixtures_without_predictions_table(web_dsn, monkeypatch):
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/best-fixtures?clubs=5")
+    assert r.status_code == 200 and "Ordered by z" in r.text and "Saka" in r.text
+    assert "£10.0m" in r.text and "10.0%" in r.text      # current price and ownership
+
+
 def test_risers_page_and_query(web_dsn):
     c = db.connect(web_dsn)
     # Ten finished Arsenal matches; Saka (p1) was benched for the first five.

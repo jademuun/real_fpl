@@ -859,7 +859,9 @@ def season_totals(
 
     `status` / `news` / `chance`: his state in the season's latest snapshot,
     so lists can leave out (and say so) players who are out right now. NULL
-    for past seasons, which have no snapshots.
+    for past seasons, which have no snapshots. `now_price` and `owned` come
+    from the same snapshot (current price in £m, ownership %); `price` stays
+    the price at his last match, which z and the Stats page depend on.
     """
     params: dict[str, Any] = {"season": season, "recent": RECENT_MATCHES}
     pos_filter = ""
@@ -908,7 +910,8 @@ def season_totals(
                 GROUP BY opta_code
             ),
             now_status AS (
-                SELECT opta_code, status, news, chance_of_playing_next_round AS chance
+                SELECT opta_code, status, news, chance_of_playing_next_round AS chance,
+                       now_cost / 10.0 AS now_price, selected_by_percent AS owned
                 FROM player_snapshots
                 WHERE snapshot_ts = (SELECT MAX(snapshot_ts) FROM player_snapshots
                                      WHERE season = %(season)s)
@@ -921,7 +924,7 @@ def season_totals(
             )
             SELECT agg.*, lp.price, p.web_name,
                    ra.recent_minutes, ra.recent_available, ra.recent_flagged_out,
-                   ns.status, ns.news, ns.chance,
+                   ns.status, ns.news, ns.chance, ns.now_price, ns.owned,
                    COALESCE(sp.position, p.position) AS position,
                    t.short_name AS team
             FROM agg

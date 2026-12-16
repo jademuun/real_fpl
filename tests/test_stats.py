@@ -148,12 +148,65 @@ def test_verdicts_compare_within_position():
     assert "cameo" not in v  # under 270 minutes: no verdict
 
 
-def test_above_line_by_team_keeps_positive_z_best_first():
-    pts = [{"team": "ARS", "z": 0.5, "name": "a"}, {"team": "ARS", "z": 1.5, "name": "b"},
-           {"team": "ARS", "z": -0.2, "name": "below"}, {"team": "LIV", "z": 2.0, "name": "c"}]
-    got = stats.above_line_by_team(pts, ["ARS", "CHE"])
-    assert [p["name"] for p in got["ARS"]] == ["b", "a"]
-    assert got["CHE"] == []          # a club with nobody above the line still gets its row
+def _buy_row(code, team="ARS", pos="MID", minutes=900, status="a", **kw):
+    r = _row(code, 6.0, 40, minutes=minutes, pos=pos)
+    r.update(team=team, status=status, now_price=6.0, owned=5.0, **kw)
+    return r
+
+
+def _buys(rows, predicted, teams=("ARS",), n=6):
+    # Filler players at other clubs give the price line some spread to fit.
+    filler = [_row(f"fill{i}", 4.5 + i * 0.5, 20 + i * 5) for i in range(12)]
+    for r in filler:
+        r.update(team="ZZZ", status="a")
+    z = stats.analyse(rows + filler, highlight="none")["value"]["points"]
+    return stats.best_buys_by_team(rows + filler, z, predicted, list(teams), n)
+
+
+def test_best_buys_rank_by_prediction_not_z():
+    # "low" scores far below his price (negative z) but has the top prediction.
+    rows = [_buy_row(f"a{i}") for i in range(6)] + [_row("low", 6.0, 0, pos="MID")]
+    rows[-1].update(team="ARS", status="a")
+    got = _buys(rows, {"low": 9.0, "a0": 3.0, "a1": 3.0, "a2": 5.0})
+    names = [p["code"] for p in got["ARS"]]
+    assert names[0] == "low" and got["ARS"][0]["z"] < 0
+    assert names[1] == "a2"
+    assert names[-1] in {"a3", "a4", "a5"}      # no prediction: last
+
+
+def test_best_buys_leave_out_ruled_out_keep_doubtful():
+    rows = [_buy_row("fit")] + [_buy_row(f"{s}x", status=s) for s in stats.OUT] \
+        + [_buy_row("doubt", status="d", chance=50)]
+    got = [p["code"] for p in _buys(rows, {r["opta_code"]: 1.0 for r in rows})["ARS"]]
+    assert sorted(got) == ["doubt", "fit"]
+    assert [p for p in _buys(rows, {})["ARS"] if p["code"] == "doubt"][0]["chance"] == 50
+
+
+def test_best_buys_keep_a_player_under_270_minutes_without_z():
+    rows = [_buy_row(f"a{i}") for i in range(6)] + [_buy_row("cameo", minutes=100)]
+    got = {p["code"]: p for p in _buys(rows, {"cameo": 8.0})["ARS"]}
+    assert got["cameo"]["z"] is None and got["cameo"]["xgi90"] is None
+    assert list(got)[0] == "cameo"
+
+
+def test_best_buys_at_most_n_per_club_and_ties_by_z_then_name():
+    rows = [_buy_row(f"p{i}") for i in range(10)] + [_buy_row("other", team="LIV")]
+    got = _buys(rows, {r["opta_code"]: 2.0 for r in rows}, teams=("ARS", "LIV", "CHE"))
+    assert len(got["ARS"]) == 6 and len(got["LIV"]) == 1 and got["CHE"] == []
+    # Same prediction: higher z first, then name.
+    rows = [_buy_row("a"), _buy_row("b"), _buy_row("c")]
+    rows[2]["points"] = 80
+    assert [p["code"] for p in _buys(rows, {"a": 1.0, "b": 1.0, "c": 1.0})["ARS"]] == ["c", "a", "b"]
+
+
+def test_best_buys_without_predictions_order_by_z():
+    rows = [_buy_row(f"a{i}") for i in range(6)]
+    for i, r in enumerate(rows):
+        r["points"] = 10 * i
+    rows.append(_buy_row("cameo", minutes=100))
+    got = [p["code"] for p in _buys(rows, None)["ARS"]]
+    assert got == ["a5", "a4", "a3", "a2", "a1", "a0"]      # cameo (no z) is 7th: cut
+    assert [p["code"] for p in _buys(rows, {})["ARS"]] == got
 
 
 def test_minutes_use_recent_share_and_leave_out_players_out_now():
