@@ -293,4 +293,8 @@ Result: the validation bias for defenders nearly disappears and RMSE improves sl
 seen DC points. v1 stays the version the UI shows.
 
 **Older seasons (task 015).** 2022-23 and 2023-24 are in `model_rows`, but `train.load` reads only
-the seasons in `SPLIT` unless asked, so no model trains on them. Whether to is task 016's question.
+the seasons in `SPLIT` unless asked, so no model trains on them. Whether to use 2023-24 is task 016's question.
+
+**Never train on 2022-23 as it is stored.** For GW1-15 the source has 0 where starts, xG and xGC are
+really unknown (they only appear from GW16), so `start_rate`, `xg90` and the team xG features are
+wrong all season. Its minutes, points and cup matches are fine.
