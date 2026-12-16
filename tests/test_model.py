@@ -13,7 +13,7 @@ import pytest
 from real_fpl import db
 from real_fpl.model import availability
 from real_fpl.model import train
-from real_fpl.model.evaluate import calibration, calibration_bins, groups, regular, log_loss, metrics, poisson_deviance
+from real_fpl.model.evaluate import bootstrap_mse_diff, calibration, calibration_bins, groups, regular, log_loss, metrics, poisson_deviance
 from real_fpl.model.predictions import write_predictions
 
 S = "2099-00"
@@ -244,3 +244,39 @@ def test_load_leaves_out_seasons_outside_split_unless_asked(dsn):
         c.execute("INSERT INTO model_rows VALUES (%s, 'p1', 5, 1, 'MID')", (season,))
     assert set(train.load(c)["season"]) == {"2024-25", "2026-27"}
     assert set(train.load(c, seasons=("2022-23",))["season"]) == {"2022-23"}
+
+
+def _bootstrap_case():
+    # Two players with 50 rows each. "new" is worse than "base" for A (error 1 vs 0) and
+    # better for B (0 vs 1): per-row differences are +1 and -1.
+    players = np.array(["A"] * 50 + ["B"] * 50)
+    y = np.zeros(100)
+    p_new = np.where(players == "A", 1.0, 0.0)
+    p_base = np.where(players == "A", 0.0, 1.0)
+    return players, y, p_new, p_base
+
+
+def test_bootstrap_resamples_players_not_rows():
+    players, y, p_new, p_base = _bootstrap_case()
+    diff, lo, hi = bootstrap_mse_diff(players, y, p_new, p_base)
+    assert diff == 0.0
+    # Resampling players can draw "only A" (+1) or "only B" (-1); resampling the 100 rows
+    # would give an interval of roughly +-0.4 around 0, never reaching the extremes.
+    assert lo == -1.0 and hi == 1.0
+
+
+def test_bootstrap_is_reproducible_and_seed_dependent():
+    rng = np.random.default_rng(1)
+    players = rng.integers(0, 30, 300)
+    y = rng.poisson(1.0, 300).astype(float)
+    a, b = rng.normal(1, 0.3, 300), rng.normal(1, 0.3, 300)
+    assert bootstrap_mse_diff(players, y, a, b) == bootstrap_mse_diff(players, y, a, b)
+    assert bootstrap_mse_diff(players, y, a, b, seed=1) != bootstrap_mse_diff(players, y, a, b, seed=2)
+
+
+def test_bootstrap_of_a_model_against_itself_is_exactly_zero():
+    rng = np.random.default_rng(2)
+    players = rng.integers(0, 30, 300)
+    y = rng.poisson(1.0, 300).astype(float)
+    p = rng.normal(1, 0.3, 300)
+    assert bootstrap_mse_diff(players, y, p, p) == (0.0, 0.0, 0.0)
