@@ -86,6 +86,10 @@ Step 1:
 - [ ] Tests: the bootstrap resamples players, gives the same result with the same seed, and gives an
       interval of exactly 0 when a model is compared with itself
 - [ ] No training row is from the season being scored, a later one, or 2022-23; the script asserts it
+- [ ] **DC stays separate:** the script asserts that 2023-24 and 2024-25 contain no DC points
+      (`points_ex_dc` equals `points`, `dc_hits` is 0), and that the v2 trees and S are trained on
+      `points_ex_dc` with `FEATURES_EX_DC`. Expected DC points come only from `dc_rate` of the season
+      being scored
 - [ ] The write-up has every table, n throughout, and the verdict on each line of the rule
 
 Step 2:
