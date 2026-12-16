@@ -1,6 +1,6 @@
 # 015: Load 2022-23 and 2023-24 (league, cups, birth dates)
 
-Status: todo (step 0 first)   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-16)
+Status: todo (step 0 done)   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-16)
 
 ## Goal
 Store two more closed seasons, with the same data as 2024-25: league matches, European and cup
@@ -58,20 +58,18 @@ for comp in (1, 2, 3, 2247, 4, 5):
 PY
 ```
 
-The API's reply shape is a guess: if a line prints an empty list, look at the archived response.
-Write the result here:
+**Result (run on the server 2026-12-16):** every needed column is there except `opta_code`, missing
+in both seasons, so design point 2 is needed. Rows in `merged_gw`: 26,505 and 29,725. All six
+2024-25 ids match the config. Competition season ids:
 
 | | comp | 2022-23 | 2023-24 |
 |---|---|---|---|
-| Premier League | 1 | ? | ? |
-| Champions League `UCL` | 2 | ? | ? |
-| Europa League `UEL` | 3 | ? | ? |
-| Conference League `UECL` | 2247 | ? | ? |
-| FA Cup `FAC` | 4 | ? | ? |
-| League Cup `EFL` | 5 | ? | ? |
-
-The 2024-25 ids must match the ones already in `config/sources.yaml`: that shows we're reading the
-right field. **Stop and re-plan** if any column other than `opta_code` is missing.
+| Premier League | 1 | 489 | 578 |
+| Champions League `UCL` | 2 | 499 | 589 |
+| Europa League `UEL` | 3 | 520 | 676 |
+| Conference League `UECL` | 2247 | 528 | 690 |
+| FA Cup `FAC` | 4 | 540 | 700 |
+| League Cup `EFL` | 5 | 505 | 587 |
 
 ## Design (decided)
 1. **Config:** add both seasons to `historical.seasons`, `pl_official.comp_seasons` and every
