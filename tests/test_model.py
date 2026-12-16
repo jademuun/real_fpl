@@ -160,10 +160,10 @@ def test_dc_rate_mixes_his_record_with_his_positions():
 
 def test_v2_adds_dc_points_only_for_matches_he_plays():
     base, p, rate = pd.Series([3.0, 3.0]), pd.Series([0.5, 0.0]), pd.Series([0.4, 0.4])
-    assert train.trees_v2(base, p, rate).tolist() == pytest.approx([3.4, 3.0])
-    assert train.two_part_v2(base, p, rate).tolist() == pytest.approx([1.9, 0.0])
+    assert train.trees_dc(base, p, rate).tolist() == pytest.approx([3.4, 3.0])
+    assert train.two_part_dc(base, p, rate).tolist() == pytest.approx([1.9, 0.0])
     no_dc = pd.Series([0.0, 0.0])                # a goalkeeper: nothing is added
-    assert train.trees_v2(base, p, no_dc).tolist() == base.tolist()
+    assert train.trees_dc(base, p, no_dc).tolist() == base.tolist()
 
 
 def test_v2_model_never_reads_dc_points():
@@ -174,6 +174,45 @@ def test_v2_model_never_reads_dc_points():
     m = train.fit_ex_dc(df, {"loss": "poisson", "max_iter": 5, "learning_rate": 0.05})
     assert not {"points_pm", "points_l4", "dc_hit_rate"} & set(m.feature_names_in_)
     assert {"points_ex_dc_pm", "points_ex_dc_l4"} <= set(m.feature_names_in_)
+
+
+def test_extra_columns_reach_every_fitted_part_and_default_to_none():
+    """Task 003b: a variant's columns go into the trees, S and P; `train` passes none."""
+    rng = np.random.default_rng(0)
+    n = 300
+    cols = set(train.FEATURES) | set(train.FEATURES_EX_DC) | {"minutes_last"}
+    df = pd.DataFrame({c: rng.normal(size=n) for c in cols if c != "position"})
+    df["position"] = pd.Series(rng.choice(["DEF", "MID"], n)).astype("category")
+    df["points_ex_dc"] = df["points"] = rng.integers(0, 10, n)
+    df["actual_minutes"] = np.where(df["minutes_pm"] > 0, 90, 0)
+    params = {"loss": "squared_error", "max_iter": 5, "learning_rate": 0.05}
+    extra = ("minutes_last",)
+    played = df[df["actual_minutes"] > 0]
+    for m in (train.fit_ex_dc(df, params, extra), train.fit_if_played(played, params, extra),
+              train.fit_played(df, 5, extra)):
+        assert set(extra) <= set(m.feature_names_in_)
+    assert list(train.fit_ex_dc(df, params).feature_names_in_) == [
+        c for c in train.FEATURES_EX_DC]
+    for m in (train.fit_if_played(played, params), train.fit_played(df, 5)):
+        assert not set(extra) & set(m.feature_names_in_)
+
+
+def test_v3_if_plays_is_the_s_that_makes_two_part_p_times_s():
+    """Task 003b: P = pred_points / pred_points_if_plays needs the same S in the prediction."""
+    rng = np.random.default_rng(1)
+    n = 300
+    cols = set(train.FEATURES_EX_DC) | set(train.FEATURES) | set(train.FEATURES_LAST)
+    df = pd.DataFrame({c: rng.normal(size=n) for c in cols if c != "position"})
+    df["position"] = pd.Series(rng.choice(["DEF", "MID"], n)).astype("category")
+    df["points_ex_dc"] = df["points"] = rng.integers(0, 10, n)
+    df["actual_minutes"] = np.where(df["minutes_pm"] > 0, 90, 0)
+    df["dc_hits"], df["dc_chances"], df["dc_prior"] = 1.0, 3.0, 0.3
+    params = {"loss": "squared_error", "max_iter": 5, "learning_rate": 0.05}
+    chosen = {train.TREES_V3: {"params": params, "k": 5}, train.TWO_PART_V3: {"params": params, "k": 10}}
+    p = pd.Series(rng.uniform(0, 1, n), index=df.index)
+    preds, s_if = train.predict_dc(df, df, p, chosen, train.V3_EXTRA)
+    assert set(preds) == {train.TREES_V3, train.TWO_PART_V3}
+    assert np.allclose(preds[train.TWO_PART_V3], p * s_if)
 
 
 def test_log_loss_and_calibration():

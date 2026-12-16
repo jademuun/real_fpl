@@ -23,7 +23,7 @@ from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostin
 
 from ..config import load_config
 from ..db import read_df
-from ..features.model_rows import DC_POINTS, FEATURES, FEATURES_EX_DC
+from ..features.model_rows import DC_POINTS, FEATURES, FEATURES_EX_DC, FEATURES_LAST
 from . import availability
 from .evaluate import SPLIT, calibration, log_loss, p_report, report
 from .predictions import write_predictions
@@ -41,10 +41,13 @@ TWO_PART_CAP_VERSION = "two_part_v1_cap"      # min(P, chance/100); test report 
 # v2 (task 004): predict points without defensive-contribution (DC) points, then add expected
 # DC points from a formula. DC points began in 2025-26, so 2024-25 teaches v1 a points level
 # that no longer exists, and defenders came out too low.
-TREES_V2 = "trees_v2"
-TREES_V2_AVAIL = "trees_v2_avail"
-TWO_PART_V2 = "two_part_v2"
-TWO_PART_V2_AVAIL = "two_part_v2_avail"
+# v3 (task 003b) is v2 plus `minutes_last` in every fitted part (the trees, S and P). v2 is no
+# longer written (rows already stored stay); v1 keeps its own P and S without the column.
+V3_EXTRA = FEATURES_LAST
+TREES_V3 = "trees_v3"
+TREES_V3_AVAIL = "trees_v3_avail"
+TWO_PART_V3 = "two_part_v3"
+TWO_PART_V3_AVAIL = "two_part_v3_avail"
 # How many "average matches for his position" a player's own DC record is mixed with.
 DC_KS = (5, 10, 20)
 P_ITERS = (200, 500)
@@ -67,10 +70,13 @@ class Result:
     # Classifier quality, because P is multiplied into every prediction:
     # {"validation"|"test": {"log_loss": float, "table": DataFrame}}
     calibration: dict | None = None
-    # v2's choices: {"trees_v2"|"two_part_v2": {"params": dict, "k": int}}, and the
+    # v3's choices: {"trees_v3"|"two_part_v3": {"params": dict, "k": int}}, and the
     # validation RMSE of every combination they were chosen from.
-    chosen_v2: dict | None = None
-    v2_grid: pd.DataFrame | None = None
+    chosen_v3: dict | None = None
+    v3_grid: pd.DataFrame | None = None
+    # P of v3 (with minutes_last) next to `calibration`, which is v1's P:
+    # {"validation"|"test": {"log_loss": float, "p_iter": int}}
+    p_v3: dict | None = None
 
 
 def load(conn: psycopg.Connection, seasons: tuple[str, ...] | None = None) -> pd.DataFrame:
@@ -131,18 +137,20 @@ def predict(model: HistGradientBoostingRegressor, df: pd.DataFrame) -> pd.Series
     return pd.Series(np.clip(model.predict(df[cols]), 0, None), index=df.index)
 
 
-def usable(df: pd.DataFrame) -> list[str]:
-    """FEATURES with at least one value (see the note in `fit`)."""
-    return [c for c in FEATURES if df[c].notna().any()]
+def usable(df: pd.DataFrame, extra: tuple[str, ...] = ()) -> list[str]:
+    """FEATURES (plus `extra`) with at least one value (see the note in `fit`)."""
+    return [c for c in FEATURES + tuple(extra) if df[c].notna().any()]
 
 
-def fit_played(df: pd.DataFrame, max_iter: int) -> HistGradientBoostingClassifier:
+def fit_played(df: pd.DataFrame, max_iter: int,
+               extra: tuple[str, ...] = ()) -> HistGradientBoostingClassifier:
     """P(plays): did he get any minutes? `actual_minutes` is the target side, so
-    it only builds the label here and is never a feature."""
+    it only builds the label here and is never a feature. `extra`: more columns, for
+    experiments (task 003b); none in `train`."""
     model = HistGradientBoostingClassifier(
         loss="log_loss", learning_rate=0.05, max_iter=max_iter,
         categorical_features="from_dtype", early_stopping=False, random_state=0)
-    return model.fit(df[usable(df)], (df["actual_minutes"] > 0).astype(int))
+    return model.fit(df[usable(df, extra)], (df["actual_minutes"] > 0).astype(int))
 
 
 def predict_played(model: HistGradientBoostingClassifier, df: pd.DataFrame) -> pd.Series:
@@ -150,9 +158,10 @@ def predict_played(model: HistGradientBoostingClassifier, df: pd.DataFrame) -> p
     return pd.Series(model.predict_proba(df[cols])[:, 1], index=df.index)
 
 
-def fit_if_played(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
+def fit_if_played(df: pd.DataFrame, params: dict,
+                  extra: tuple[str, ...] = ()) -> HistGradientBoostingRegressor:
     """Points given that he played: trained on rows with minutes only."""
-    return fit(df[df["actual_minutes"] > 0], params)
+    return fit(df[df["actual_minutes"] > 0], params, features=FEATURES + tuple(extra))
 
 
 def two_part(p_played: pd.Series, s_model: HistGradientBoostingRegressor, df: pd.DataFrame) -> pd.Series:
@@ -160,9 +169,10 @@ def two_part(p_played: pd.Series, s_model: HistGradientBoostingRegressor, df: pd
     return p_played * predict(s_model, df)
 
 
-def fit_ex_dc(df: pd.DataFrame, params: dict) -> HistGradientBoostingRegressor:
-    """Points without DC points, from inputs without DC points."""
-    return fit(df, params, target="points_ex_dc", features=FEATURES_EX_DC)
+def fit_ex_dc(df: pd.DataFrame, params: dict,
+              extra: tuple[str, ...] = ()) -> HistGradientBoostingRegressor:
+    """Points without DC points, from inputs without DC points (plus `extra`, for experiments)."""
+    return fit(df, params, target="points_ex_dc", features=FEATURES_EX_DC + tuple(extra))
 
 
 def dc_rate(df: pd.DataFrame, k: int) -> pd.Series:
@@ -178,28 +188,29 @@ def dc_rate(df: pd.DataFrame, k: int) -> pd.Series:
     return rate.astype(float).fillna(0.0)
 
 
-def trees_v2(ex_dc: pd.Series, p_played: pd.Series, rate: pd.Series) -> pd.Series:
+def trees_dc(ex_dc: pd.Series, p_played: pd.Series, rate: pd.Series) -> pd.Series:
     """Trees already average over "might not play", so only the DC part needs P."""
     return ex_dc + DC_POINTS * p_played * rate
 
 
-def two_part_v2(s_ex_dc: pd.Series, p_played: pd.Series, rate: pd.Series) -> pd.Series:
+def two_part_dc(s_ex_dc: pd.Series, p_played: pd.Series, rate: pd.Series) -> pd.Series:
     """Both parts are "if he plays", so P multiplies the sum."""
     return p_played * (s_ex_dc + DC_POINTS * rate)
 
 
-def choose_v2(train: pd.DataFrame, val: pd.DataFrame, p_val: pd.Series) -> tuple[dict, pd.DataFrame, dict]:
+def choose_dc(train: pd.DataFrame, val: pd.DataFrame, p_val: pd.Series,
+              extra: tuple[str, ...] = ()) -> tuple[dict, pd.DataFrame, dict]:
     """Pick GRID entry and k together, per model, by RMSE of the final sum against real points.
     Returns (choices, every combination's RMSE, the chosen validation predictions)."""
     rates = {k: dc_rate(val, k) for k in DC_KS}
     played = train[train["actual_minutes"] > 0]
     rows, preds = [], {}
     for i, params in enumerate(GRID):
-        ex_dc = predict(fit_ex_dc(train, params), val)
-        s_ex_dc = predict(fit_ex_dc(played, params), val)
+        ex_dc = predict(fit_ex_dc(train, params, extra), val)
+        s_ex_dc = predict(fit_ex_dc(played, params, extra), val)
         for k, rate in rates.items():
-            for version, p in ((TREES_V2, trees_v2(ex_dc, p_val, rate)),
-                               (TWO_PART_V2, two_part_v2(s_ex_dc, p_val, rate))):
+            for version, p in ((TREES_V3, trees_dc(ex_dc, p_val, rate)),
+                               (TWO_PART_V3, two_part_dc(s_ex_dc, p_val, rate))):
                 preds[version, i, k] = p
                 rmse = float(np.sqrt(np.mean((p - val["points"]) ** 2)))
                 rows.append({"model": version, "loss": params["loss"],
@@ -213,13 +224,20 @@ def choose_v2(train: pd.DataFrame, val: pd.DataFrame, p_val: pd.Series) -> tuple
     return chosen, grid.drop(columns="grid"), best
 
 
-def predict_v2(train: pd.DataFrame, df: pd.DataFrame, p_played: pd.Series, chosen: dict) -> dict[str, pd.Series]:
-    """Fit both v2 models on `train` with the chosen settings and predict `df`."""
-    t, s = chosen[TREES_V2], chosen[TWO_PART_V2]
-    ex_dc = predict(fit_ex_dc(train, t["params"]), df)
-    s_ex_dc = predict(fit_ex_dc(train[train["actual_minutes"] > 0], s["params"]), df)
-    return {TREES_V2: trees_v2(ex_dc, p_played, dc_rate(df, t["k"])),
-            TWO_PART_V2: two_part_v2(s_ex_dc, p_played, dc_rate(df, s["k"]))}
+def predict_dc(train: pd.DataFrame, df: pd.DataFrame, p_played: pd.Series, chosen: dict,
+               extra: tuple[str, ...] = ()) -> tuple[dict[str, pd.Series], pd.Series]:
+    """Fit both v3 models on `train` with the chosen settings and predict `df`.
+
+    Returns (predictions per version, S "if he plays"). S is the two-part model's points
+    without DC points + the expected DC points, so that P x S is exactly its prediction.
+    """
+    t, s = chosen[TREES_V3], chosen[TWO_PART_V3]
+    ex_dc = predict(fit_ex_dc(train, t["params"], extra), df)
+    s_ex_dc = predict(fit_ex_dc(train[train["actual_minutes"] > 0], s["params"], extra), df)
+    s_rate = dc_rate(df, s["k"])
+    return ({TREES_V3: trees_dc(ex_dc, p_played, dc_rate(df, t["k"])),
+             TWO_PART_V3: two_part_dc(s_ex_dc, p_played, s_rate)},
+            s_ex_dc + DC_POINTS * s_rate)
 
 
 def name(params: dict) -> str:
@@ -261,12 +279,18 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
     # Aliases so the tables show the chosen models under their release names.
     val_preds[TREES_VERSION] = val_preds[name(chosen)]
     val_preds[TWO_PART_VERSION] = val_preds[two_part_name(chosen_s)]
-    chosen_v2, v2_grid, v2_val = choose_v2(train, val, p_val[p_iter])
-    val_preds.update(v2_val)
+    # v3 has its own P, fitted with minutes_last and sized on its own log loss; v1's P above
+    # stays as it was, so nothing about v1 changes.
+    p3_models = {n: fit_played(train, n, V3_EXTRA) for n in P_ITERS}
+    p3_val = {n: predict_played(m, val) for n, m in p3_models.items()}
+    p3_iter = min(P_ITERS, key=lambda n: log_loss(val_played, p3_val[n]))
+    chosen_v3, v3_grid, v3_val = choose_dc(train, val, p3_val[p3_iter], V3_EXTRA)
+    val_preds.update(v3_val)
     val_report = report(val, val_preds)
     calib = {"validation": {"log_loss": log_loss(val_played, p_val[p_iter]),
                             "table": calibration(val_played, p_val[p_iter]),
                             "detail": p_report(val, p_val[p_iter])}}
+    p_v3 = {"validation": {"log_loss": log_loss(val_played, p3_val[p3_iter]), "p_iter": p3_iter}}
 
     # 2. test once
     # The injury rule needs no tuning, and the training seasons have no
@@ -285,7 +309,9 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
                   TWO_PART_VERSION: tp_test,
                   TWO_PART_AVAIL_VERSION: p_test * f * s_only,
                   TWO_PART_CAP_VERSION: p_cap * s_only}
-    for version, p in predict_v2(tv, test, p_test, chosen_v2).items():
+    p3_test = predict_played(fit_played(tv, p3_iter, V3_EXTRA), test)
+    v3_test, _ = predict_dc(tv, test, p3_test, chosen_v3, V3_EXTRA)
+    for version, p in v3_test.items():
         test_preds[version] = p
         test_preds[f"{version}_avail"] = with_flag(test, p)
     test_report = report(test, test_preds)
@@ -293,6 +319,7 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
     calib["test"] = {"log_loss": log_loss(test_played, p_test),
                      "table": calibration(test_played, p_test),
                      "detail": p_report(test, p_test)}
+    p_v3["test"] = {"log_loss": log_loss(test_played, p3_test), "p_iter": p3_iter}
 
     # 3. refit on every known answer, predict the live deadline
     written: dict[str, int] = {}
@@ -307,24 +334,28 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
         # S itself, shown in the UI as "if he plays". The availability flag acts
         # on P only, so both two-part versions share the same S.
         s_live = predict(s_model, live).clip(lower=0)
+        # v3: its own P (with minutes_last). Its "if he plays" is S without DC points + expected
+        # DC points, the same S in both two-part versions, so that P = pred_points / S holds.
+        p3_live = predict_played(fit_played(known, p3_iter, V3_EXTRA), live)
+        v3_live, s3_live = predict_dc(known, live, p3_live, chosen_v3, V3_EXTRA)
         # Order matters: the UI shows the newest model_version, so trees_v1_avail
-        # must be written after every other version, v2 included: switching the UI to
-        # v2 is a separate decision.
-        v2_live = predict_v2(known, live, p_live, chosen_v2)
+        # must be written after every other version, v3 included: switching the UI to
+        # v3 is a separate decision.
         outputs = {**baselines(live), TREES_VERSION: trees_live,
                    TWO_PART_VERSION: tp_live,
                    TWO_PART_AVAIL_VERSION: with_flag(live, tp_live),
-                   TREES_V2: v2_live[TREES_V2],
-                   TREES_V2_AVAIL: with_flag(live, v2_live[TREES_V2]),
-                   TWO_PART_V2: v2_live[TWO_PART_V2],
-                   TWO_PART_V2_AVAIL: with_flag(live, v2_live[TWO_PART_V2]),
+                   TREES_V3: v3_live[TREES_V3],
+                   TREES_V3_AVAIL: with_flag(live, v3_live[TREES_V3]),
+                   TWO_PART_V3: v3_live[TWO_PART_V3],
+                   TWO_PART_V3_AVAIL: with_flag(live, v3_live[TWO_PART_V3]),
                    AVAIL_VERSION: with_flag(live, trees_live)}
+        if_plays = {TWO_PART_VERSION: s_live, TWO_PART_AVAIL_VERSION: s_live,
+                    TWO_PART_V3: s3_live, TWO_PART_V3_AVAIL: s3_live}
         for version, p in outputs.items():
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-            s_col = (s_live.astype(float) if version in (TWO_PART_VERSION, TWO_PART_AVAIL_VERSION)
-                     else [None] * len(live))
+            s_col = if_plays[version].astype(float) if version in if_plays else [None] * len(live)
             rows = zip(live.season, live.opta_code, live.decision_gw, live.fpl_fixture_id,
                        live.gameweek, live.horizon, p.astype(float), s_col)
             written[version] = write_predictions(conn, version, rows, created)
 
-    return Result(val_report, test_report, chosen, written, calib, chosen_v2, v2_grid)
+    return Result(val_report, test_report, chosen, written, calib, chosen_v3, v3_grid, p_v3)

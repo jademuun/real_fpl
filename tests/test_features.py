@@ -232,7 +232,8 @@ def test_rebuild_is_idempotent(conn):
 # model_rows: features as of the deadline
 # ---------------------------------------------------------------------------
 
-from real_fpl.features.model_rows import DC_INPUTS, FEATURES, FEATURES_EX_DC, build_all  # noqa: E402
+from real_fpl.features.model_rows import (  # noqa: E402
+    DC_INPUTS, FEATURES, FEATURES_EX_DC, FEATURES_LAST, build_all)
 
 SCORES = {11: (1, 0), 12: (2, 2), 21: (0, 1), 22: (3, 0), 31: (1, 1), 41: (2, 0), 42: (1, 1)}
 POSITIONS = {"p_reg": "DEF", "p_new": "MID", "p_move": "FWD", "p_left": "GKP", "p_t4": "MID"}
@@ -375,9 +376,33 @@ def test_an_unsettled_match_stays_out_of_every_running_total(built):
     assert feature(built, "p_reg", 5, 51, "minutes_pm") == pytest.approx((90 + 90 + 30) / 3)
 
 
+def _set_match(conn, opta, fixture, minutes, starts):
+    conn.execute("UPDATE player_gw SET minutes=%s, starts=%s WHERE opta_code=%s AND fpl_fixture_id=%s",
+                 (minutes, starts, opta, fixture))
+
+
+def test_minutes_last_is_the_as_of_matchs_minutes(built):
+    # p_reg: GW1 90, GW2 90, then GW4's 41 (90) and 42 (30).
+    assert feature(built, "p_reg", 2, 21, "minutes_last") == 90     # first match
+    assert feature(built, "p_reg", 3, 41, "minutes_last") == 90
+    assert feature(built, "p_reg", 5, 51, "minutes_last") == 30     # a double gameweek: the later one
+    assert feature(built, "p_new", 5, 51, "minutes_last") == 60     # after 0 minutes in 41
+    # horizons 0-2 share the value of their deadline
+    assert len({feature(built, "p_reg", 2, fx, "minutes_last") for fx in (21, 41, 42)}) == 1
+
+
+def test_minutes_last_ignores_an_unsettled_match(built):
+    # 41 loses everyone's stats (unsettled, see the test above), 42 stays: 42's minutes.
+    built.execute("UPDATE player_gw SET total_points=0, minutes=0 WHERE fpl_fixture_id=41")
+    _set_match(built, "p_reg", 42, 77, 1)
+    built.commit()
+    build_all(built)
+    assert feature(built, "p_reg", 5, 51, "minutes_last") == 77
+
+
 def _features_before(conn, last_t):
-    # Both models' inputs, plus what the DC formula reads.
-    cols = ", ".join(dict.fromkeys(FEATURES + FEATURES_EX_DC + DC_INPUTS))
+    # Both models' inputs, the 003b columns, plus what the DC formula reads.
+    cols = ", ".join(dict.fromkeys(FEATURES + FEATURES_EX_DC + FEATURES_LAST + DC_INPUTS))
     return conn.execute(
         f"SELECT season, opta_code, decision_gw, fpl_fixture_id, {cols} FROM model_rows "
         "WHERE decision_gw <= %s ORDER BY 1, 2, 3, 4", (last_t,)).fetchall()
@@ -386,13 +411,16 @@ def _features_before(conn, last_t):
 @pytest.mark.parametrize("t", [2, 3, 4, 5])
 def test_no_feature_sees_the_future(built, t):
     """THE leakage test. Rewrite everything that happened from gameweek t on --
-    points, minutes, xG, price, scores -- and rebuild. Every feature on a row
+    points, minutes, starts, xG, price, scores -- and rebuild. Every feature on a row
     decided at or before t must be unchanged; only targets may move."""
     before = [tuple(r) for r in _features_before(built, t)]
     targets_before = built.execute("SELECT SUM(points) FROM model_rows").fetchone()[0]
 
-    built.execute("""UPDATE player_gw SET total_points = total_points + 7, minutes = 90,
-                     starts = 1, expected_goals = expected_goals + 0.9,
+    # minutes = 45 and flipped starts, NOT 90 and 1: most sample matches already are 90 minutes
+    # and a start, so rewriting them to that would not move minutes_last, and a
+    # leak in them would pass.
+    built.execute("""UPDATE player_gw SET total_points = total_points + 7, minutes = 45,
+                     starts = 1 - starts, expected_goals = expected_goals + 0.9,
                      expected_goal_involvements = expected_goal_involvements + 0.9,
                      value = value + 9, bonus = 3, bps = 40, defensive_contribution = 0
                      WHERE gameweek >= %s""", (t,))

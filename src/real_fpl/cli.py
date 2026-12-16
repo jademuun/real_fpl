@@ -180,21 +180,25 @@ def train_cmd(
     # Plain print: rich would read "trees[poisson, 200]" as markup and drop it.
     print(r.validation[cols].round(3).to_string(index=False))
     print(f"\nchosen: {r.chosen}")
-    print("\nv2 (points without DC points + expected DC points), validation RMSE per setting:")
-    print(r.v2_grid.pivot_table(index=["model", "loss", "max_iter"], columns="k", values="rmse")
+    print("\nv3 (points without DC points + expected DC points, with minutes_last), "
+          "validation RMSE per setting:")
+    print(r.v3_grid.pivot_table(index=["model", "loss", "max_iter"], columns="k", values="rmse")
           .round(4).to_string())
-    for version, c in r.chosen_v2.items():
+    for version, c in r.chosen_v3.items():
         print(f"chosen {version}: {c['params']}, k={c['k']}")
     console.print("\n[bold]Test (2026-27 so far), trained on 2024-25 + 2025-26[/bold]")
     print(r.test[cols].round(3).to_string(index=False))
     for split, c in (r.calibration or {}).items():
-        print(f"\nP(plays) calibration, {split}: log loss {c['log_loss']:.4f}")
+        print(f"\nP(plays) calibration of v1's P (no minutes_last), {split}: log loss {c['log_loss']:.4f}")
         print(c["table"].round(3).to_string(index=False))
         # Task 003a: the same check zoomed in on regulars. n counts rows, and one
         # player's match appears up to 3 times, so read gaps of a point or so as noise.
         for title, t in c["detail"].items():
             print(f"\n  P(plays), {split}: {title}")
             print(t.round(3).to_string(index=False))
+    for split, c in (r.p_v3 or {}).items():
+        print(f"\nP(plays) of v3 (with minutes_last), {split}: log loss {c['log_loss']:.4f}, "
+              f"{c['p_iter']} iterations")
     for version, n in r.written.items():
         console.print(f"[green]predictions[/green] {version}: {n:,} rows")
 

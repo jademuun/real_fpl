@@ -66,6 +66,12 @@ _EX_DC = {"points_pm": "points_ex_dc_pm", "points_l4": "points_ex_dc_l4"}
 FEATURES_EX_DC: tuple[str, ...] = tuple(
     _EX_DC.get(c, c) for c in FEATURES if c != "dc_hit_rate")
 
+# Task 003b: his minutes in the last match, which the v3 models add. minutes_l4 is an average,
+# so 90, 90, 90, 0 (just dropped) and 0, 90, 90, 90 (just back) look the same to the models.
+# Kept out of FEATURES and FEATURES_EX_DC so v1 doesn't change. (A start streak was tried too
+# and added too little: docs/modelling.md.)
+FEATURES_LAST: tuple[str, ...] = ("minutes_last",)
+
 # What the DC formula reads: his own hits and appearances so far, and the hit share of his
 # position. Not model features, but just as bound to the past, so the leakage test covers them.
 DC_INPUTS: tuple[str, ...] = ("dc_hits", "dc_chances", "dc_prior")
@@ -138,6 +144,7 @@ STEPS: tuple[str, ...] = (
         JOIN player_dc d USING (season, opta_code, fpl_fixture_id)
     )
     SELECT season, opta_code, fpl_fixture_id, value,
+           minutes AS minutes_last,
            COUNT(*)                         OVER w  AS n_listed,
            COUNT(*) FILTER (WHERE minutes > 0) OVER w AS n_apps,
            SUM(minutes)                     OVER w  AS min_sum,
@@ -253,6 +260,7 @@ STEPS: tuple[str, ...] = (
         COALESCE(p.dc_hits, 0) AS dc_hits, p.dc_chances, dp.dc_prior,
         p.minutes_l4, p.points_l4, p.points_ex_dc_l4,
         90.0::double precision * p.xgi_l4_sum / NULLIF(p.min_l4_sum, 0) AS xgi90_l4,
+        p.minutes_last::double precision AS minutes_last,
 
         tr.n AS team_n, tr.xg_for_pm::double precision AS team_xg_for_pm,
         tr.xg_against_pm::double precision AS team_xg_against_pm,
