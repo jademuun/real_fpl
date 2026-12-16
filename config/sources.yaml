@@ -48,6 +48,8 @@ pl_official:
     "2026-27": 841
     "2025-26": 777
     "2024-25": 719
+    "2023-24": 578
+    "2022-23": 489
   endpoints:
     compseasons: "/competitions/{competition_id}/compseasons"
     fixtures: "/fixtures"
@@ -61,11 +63,11 @@ pl_official:
   # differ per competition, which is why they are listed rather than computed).
   # Checked live 2026-12-15. Qualifying rounds are not in these lists.
   cups:
-    UCL:  {comp: 2,    seasons: {"2024-25": 737, "2025-26": 813, "2026-27": 846}}
-    UEL:  {comp: 3,    seasons: {"2024-25": 738, "2025-26": 814, "2026-27": 847}}
-    UECL: {comp: 2247, seasons: {"2024-25": 763, "2025-26": 827, "2026-27": 860}}
-    FAC:  {comp: 4,    seasons: {"2024-25": 773, "2025-26": 829, "2026-27": 861}}
-    EFL:  {comp: 5,    seasons: {"2024-25": 733, "2025-26": 812, "2026-27": 843}}
+    UCL:  {comp: 2,    seasons: {"2022-23": 499, "2023-24": 589, "2024-25": 737, "2025-26": 813, "2026-27": 846}}
+    UEL:  {comp: 3,    seasons: {"2022-23": 520, "2023-24": 676, "2024-25": 738, "2025-26": 814, "2026-27": 847}}
+    UECL: {comp: 2247, seasons: {"2022-23": 528, "2023-24": 690, "2024-25": 763, "2025-26": 827, "2026-27": 860}}
+    FAC:  {comp: 4,    seasons: {"2022-23": 540, "2023-24": 700, "2024-25": 773, "2025-26": 829, "2026-27": 861}}
+    EFL:  {comp: 5,    seasons: {"2022-23": 505, "2023-24": 587, "2024-25": 733, "2025-26": 812, "2026-27": 843}}
 
 historical:
   # vaastav/Fantasy-Premier-League mirrors FPL's own per-gameweek data as CSVs
@@ -75,6 +77,8 @@ historical:
   base_url: "https://raw.githubusercontent.com/vaastav/Fantasy-Premier-League/master/data"
   rate_limit_per_sec: 5.0
   seasons:
+    - "2022-23"
+    - "2023-24"
     - "2024-25"
     - "2025-26"
   files:

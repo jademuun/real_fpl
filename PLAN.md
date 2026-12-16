@@ -7,7 +7,7 @@ How the workflow runs: `docs/operations.md`.
 ## Now
 | # | Task | Area | Status |
 |---|---|---|---|
-| 015 | [Load 2022-23 and 2023-24](tasks/015-two-older-seasons.md) | ingest | todo (step 0 on the server first) |
+| 015 | [Load 2022-23 and 2023-24](tasks/015-two-older-seasons.md) | ingest | review |
 | 016 | [Does training on them help? (experiment)](tasks/016-train-on-older-seasons.md) | model | todo (after 015's backfill) |
 | 003b | [Better P(plays) from who starts (experiment)](tasks/003b-p-start-features.md) | model | paused (after 016; its spec needs revising first) |
 

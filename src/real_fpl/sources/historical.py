@@ -41,6 +41,12 @@ def ingest_season(conn: psycopg.Connection, season: str) -> dict:
     if unmapped:
         log.warning("%s: %d merged_gw rows had no opta_code and were skipped", season, unmapped)
 
+    # Fail before the first write: a file whose ids don't map (as the older seasons'
+    # didn't, before opta_of) would otherwise "succeed" with 0 match rows.
+    if not gw_rows:
+        raise RuntimeError(f"{season}: no merged_gw row could be mapped to a player "
+                           f"({unmapped} unmapped); nothing was written")
+
     return {
         "season": season,
         "teams": upsert(conn, "teams", t.teams_rows(teams, season),

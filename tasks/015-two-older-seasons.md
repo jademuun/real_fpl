@@ -1,6 +1,6 @@
 # 015: Load 2022-23 and 2023-24 (league, cups, birth dates)
 
-Status: todo (step 0 done)   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-16)
+Status: review (step 0 done)   ·   Area: ingest   ·   Model tier: sonnet (planned with the main agent 2026-12-16)
 
 ## Goal
 Store two more closed seasons, with the same data as 2024-25: league matches, European and cup
@@ -96,11 +96,11 @@ in both seasons, so design point 2 is needed. Rows in `merged_gw`: 26,505 and 29
 
 ## Acceptance checks
 Before merge (no fetching on the laptop):
-- [ ] `uv run pytest -q` passes
-- [ ] Tests: a file without `opta_code` gives the same ids as one with it; a blank `opta_code` with
+- [x] `uv run pytest -q` passes
+- [x] Tests: a file without `opta_code` gives the same ids as one with it; a blank `opta_code` with
       a `code` too; neither is skipped without a crash; a file where nothing maps raises and writes
       nothing
-- [ ] Test: with an extra older season in `model_rows`, `load` leaves it out, and returns it when asked
+- [x] Test: with an extra older season in `model_rows`, `load` leaves it out, and returns it when asked
 - [ ] `uv run real-fpl train --no-write` gives the same report as `master`
 
 After merge, on the server (Erik + planner):

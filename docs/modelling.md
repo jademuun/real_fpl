@@ -291,3 +291,6 @@ column is constant and weights change nothing, so neither could be judged there.
 Result: the validation bias for defenders nearly disappears and RMSE improves slightly. On
 2026-27 to GW15 v2 is no better than v1, because v1 is by then also trained on 2025-26 and has
 seen DC points. v1 stays the version the UI shows.
+
+**Older seasons (task 015).** 2022-23 and 2023-24 are in `model_rows`, but `train.load` reads only
+the seasons in `SPLIT` unless asked, so no model trains on them. Whether to is task 016's question.
