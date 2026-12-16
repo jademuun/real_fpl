@@ -101,7 +101,8 @@ Before merge (no fetching on the laptop):
       a `code` too; neither is skipped without a crash; a file where nothing maps raises and writes
       nothing
 - [x] Test: with an extra older season in `model_rows`, `load` leaves it out, and returns it when asked
-- [ ] `uv run real-fpl train --no-write` gives the same report as `master`
+- [x] `uv run real-fpl train --no-write` gives the same report as `master`
+      (checked by the planner on both branches, on features rebuilt in private temp tables)
 
 After merge, on the server (Erik + planner):
 - [ ] Save the current numbers first: `train --no-write` output, and row counts per season
