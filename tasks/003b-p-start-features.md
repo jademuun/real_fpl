@@ -4,7 +4,8 @@ Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-16)  
 
 > **Result of step 1 (2026-12-16):** `last` passes the rule and is chosen; the streak adds too little.
 > Check b, with FPL's flag, shows no gain (+0.0025 [-0.055, +0.061]), but is too small to tell.
-> Erik's decision: do step 2 with `minutes_last` only. The app's main prediction stays `trees_v1_avail`.
+> Erik's decision: do step 2 with `minutes_last` only, **saved in the background**: everything the
+> app and the transfer advice show stays on v1 (changed the same day, see step 2).
 
 ## Goal
 Give the models the minutes a player got in his last match, and how many matches in a row he has
@@ -110,8 +111,12 @@ If no variant passes validation, don't load the test season.
   Stored v2 rows stay. v1 doesn't change, and `trees_v1_avail` is still written last.
 - `two_part_v3` and its `_avail` fill `pred_points_if_plays` with S without DC points + expected DC
   points if he plays, so that P = `pred_points / pred_points_if_plays` holds.
-- "If he plays" and the transfer advice's P move to `two_part_v3_avail`: `IF_PLAYS_VERSION` in
-  `web/queries.py`, and every text that names `two_part_v1_avail`.
+- **"If he plays" and the transfer advice's P stay on `two_part_v1_avail`.** The first build moved
+  them to v3 while the main points stayed on v1. The two models disagree about who plays, so the
+  advice paired v1's high points with v3's low P, and bench cover then rewarded a player for being
+  unlikely to play (Davis -> Ajer went from +2.00 to +3.17). "If he plays" also fell below the main
+  prediction by more than 0.25 in 23 cases instead of 9. If v3 is adopted, the main points, "if he
+  plays" and P must all move together.
 - Report `trees_v3_avail` against `trees_v1_avail`, and `two_part_v3_avail` against
   `two_part_v1_avail`, on the test season. **The UI's main prediction
   only improves if it is switched to v3, and that is Erik's separate decision.**
@@ -148,13 +153,12 @@ Step 1:
 
 Step 2:
 - [ ] Live `pred_points` of every v1 version and both baselines are identical before and after
-- [ ] P from `two_part_v3_avail` equals the classifier's P x the flag factor; nothing in `src/`
-      still reads `two_part_v1_avail`
+- [ ] P from `two_part_v3_avail` equals the classifier's P x the flag factor
 - [ ] The UI still shows `trees_v1_avail` as the main prediction, and "if he plays" from
-      `two_part_v3_avail`
+      `two_part_v1_avail`. Nothing in the UI or the transfer advice reads a v3 version
 - [ ] `train`'s validation scores for `trees_v3` and `two_part_v3` equal step 1's scores for `last`
-- [ ] For the live deadline, report before and after: the mean "if he plays" per position, and the top
-      10 of `real-fpl transfers --free 1` with their gains
+- [ ] For the live deadline, "if he plays" and the output of `real-fpl transfers --free 1` are the
+      same as before this task (apart from the run time)
 
 ## Out of scope
 - Cup minutes, rest, age and club rotation; training on 2023-24; a bigger model search
