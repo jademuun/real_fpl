@@ -163,3 +163,31 @@ def report(df: pd.DataFrame, preds: dict[str, pd.Series]) -> pd.DataFrame:
             out.append({"group": gname, "model": model,
                         **metrics(df.loc[m, "points"], p[m])})
     return pd.DataFrame(out)
+
+
+def bootstrap_mse_diff(players, y, p_new, p_base, draws: int = 1000, seed: int = 0,
+                       level: float = 0.95) -> tuple[float, float, float]:
+    """MSE(new) - MSE(base) with a bootstrap interval that resamples PLAYERS, not rows.
+
+    One player's rows are correlated (the same matches appear at horizons 0/1/2, and a
+    player's form persists), so resampling rows would treat them as independent and make
+    the interval far too narrow. Each draw picks players with replacement and takes all
+    their rows. Both models are scored on the same resampled rows (paired), so luck that
+    hits both cancels. A negative difference means `new` is better.
+
+    Returns (difference on the full data, lower, upper). Comparing a model with itself
+    gives exactly (0, 0, 0). The seed is fixed so the same inputs give the same interval.
+    """
+    y = np.asarray(y, dtype=float)
+    d = (np.asarray(p_new, dtype=float) - y) ** 2 - (np.asarray(p_base, dtype=float) - y) ** 2
+    codes, _ = pd.factorize(np.asarray(players))
+    n_players = codes.max() + 1
+    # Per player: the summed difference and the row count; a draw is then just sums over
+    # the chosen players, with no need to rebuild the row table.
+    d_sum = np.bincount(codes, weights=d, minlength=n_players)
+    n_rows = np.bincount(codes, minlength=n_players).astype(float)
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, n_players, size=(draws, n_players))
+    diffs = d_sum[picks].sum(axis=1) / n_rows[picks].sum(axis=1)
+    lo, hi = np.quantile(diffs, [(1 - level) / 2, 1 - (1 - level) / 2])
+    return float(d.mean()), float(lo), float(hi)

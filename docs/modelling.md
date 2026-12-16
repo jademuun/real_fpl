@@ -293,4 +293,106 @@ Result: the validation bias for defenders nearly disappears and RMSE improves sl
 seen DC points. v1 stays the version the UI shows.
 
 **Older seasons (task 015).** 2022-23 and 2023-24 are in `model_rows`, but `train.load` reads only
-the seasons in `SPLIT` unless asked, so no model trains on them. Whether to is task 016's question.
+the seasons in `SPLIT` unless asked, so no model trains on them. 016
+(below) tested 2023-24 and didn't adopt it.
+
+**Never train on 2022-23 as it is stored.** For GW1-15 the source has 0 where starts, xG and xGC are
+really unknown (they only appear from GW16), so `start_rate`, `xg90` and the team xG features are
+wrong all season. Its minutes, points and cup matches are fine.
+
+## Older training seasons, 016
+
+Question: does training on 2023-24 as well (plus1) beat training on 2024-25 alone (base), both
+scored on 2025-26? The rule was fixed in `tasks/016` before any result. Reproduce with
+`scripts/experiment_seasons.py` (read-only; not kept on `master`, see commit 3d7e97d). Each variant picks its own sizes, loss
+and `k` on validation, as `train` does; the base rows equal `real-fpl train`'s validation rows.
+Only the v2 models are judged; `trees_v1` is shown for comparison. Validation n = 84,196 rows,
+840 players. `mse` is rmse squared; `bias` is mean prediction minus mean actual.
+
+### Base: trained on 2024-25 (77,142 training rows)
+
+```
+                     group       model     n   rmse    mse  poisson_dev    bias
+                       all    trees_v2 84196 1.9786 3.9147       1.6041  0.0020
+                       all two_part_v2 84196 1.9766 3.9070       1.5955  0.0304
+                       all    trees_v1 84196 1.9881 3.9525       1.6252 -0.0775
+regulars (60+ min, last 4)    trees_v2 19295 3.1243 9.7610       2.8866 -0.0050
+regulars (60+ min, last 4) two_part_v2 19295 3.1225 9.7502       2.8794  0.0348
+regulars (60+ min, last 4)    trees_v1 19295 3.1448 9.8899       2.9405 -0.2216
+     next match only (h=0)    trees_v2 28905 1.9457 3.7857       1.4982 -0.0094
+     next match only (h=0) two_part_v2 28905 1.9448 3.7822       1.4947  0.0290
+     next match only (h=0)    trees_v1 28905 1.9576 3.8323       1.5188 -0.0893
+                       GKP    trees_v2  9699 1.4362 2.0626       1.0055 -0.0452
+                       GKP two_part_v2  9699 1.4331 2.0539       0.9814  0.0007
+                       GKP    trees_v1  9699 1.4362 2.0626       1.0055 -0.0452
+                       DEF    trees_v2 27579 2.1548 4.6432       1.9555 -0.0492
+                       DEF two_part_v2 27579 2.1525 4.6333       1.9506 -0.0139
+                       DEF    trees_v1 27579 2.1733 4.7232       2.0054 -0.1970
+                       MID    trees_v2 37650 1.9311 3.7292       1.5009  0.0444
+                       MID two_part_v2 37650 1.9282 3.7180       1.4912  0.0669
+                       MID    trees_v1 37650 1.9377 3.7548       1.5115 -0.0246
+                       FWD    trees_v2  9268 2.1068 4.4385       1.6041  0.0319
+                       FWD two_part_v2  9268 2.1101 4.4526       1.6048  0.0449
+                       FWD    trees_v1  9268 2.1072 4.4402       1.6043  0.0292
+```
+
+### plus1: trained on 2023-24 + 2024-25 (161,260 training rows)
+
+```
+                     group       model     n   rmse    mse  poisson_dev    bias
+                       all    trees_v2 84196 1.9681 3.8733       1.5833  0.0315
+                       all two_part_v2 84196 1.9688 3.8761       1.5846  0.0376
+                       all    trees_v1 84196 1.9737 3.8954       1.5954 -0.0458
+regulars (60+ min, last 4)    trees_v2 19295 3.1005 9.6134       2.8399  0.0807
+regulars (60+ min, last 4) two_part_v2 19295 3.1019 9.6215       2.8405  0.0664
+regulars (60+ min, last 4)    trees_v1 19295 3.1111 9.6792       2.8676 -0.1331
+     next match only (h=0)    trees_v2 28905 1.9375 3.7538       1.4825  0.0197
+     next match only (h=0) two_part_v2 28905 1.9360 3.7479       1.4817  0.0367
+     next match only (h=0)    trees_v1 28905 1.9441 3.7794       1.4937 -0.0581
+                       GKP    trees_v2  9699 1.4193 2.0143       0.9743  0.0022
+                       GKP two_part_v2  9699 1.4105 1.9896       0.9655  0.0116
+                       GKP    trees_v1  9699 1.4193 2.0143       0.9743  0.0022
+                       DEF    trees_v2 27579 2.1403 4.5810       1.9287 -0.0209
+                       DEF two_part_v2 27579 2.1398 4.5787       1.9309 -0.0085
+                       DEF    trees_v1 27579 2.1527 4.6342       1.9611 -0.1640
+                       MID    trees_v2 37650 1.9233 3.6990       1.4842  0.0783
+                       MID two_part_v2 37650 1.9284 3.7187       1.4898  0.0823
+                       MID    trees_v1 37650 1.9257 3.7083       1.4873  0.0107
+                       FWD    trees_v2  9268 2.1026 4.4211       1.5955  0.0284
+                       FWD two_part_v2  9268 2.0974 4.3990       1.5869  0.0203
+                       FWD    trees_v1  9268 2.1036 4.4251       1.5964  0.0258
+```
+
+Log loss of P on validation: base 0.3329, plus1 0.3298. Both variants chose the same settings:
+Poisson trees, 200 iterations, `k` = 5, P with 200 iterations.
+
+### The rule, line by line (script output)
+
+``` (fixed in tasks/016 before any result)
+1. trees_v2 MSE: base 3.9147, plus1 3.8733; plus1 - base -0.0414, 95% interval [-0.0604, -0.0238] (1000 draws, resampling players, seed 0): PASS
+2. two_part_v2 MSE: base 3.9070, plus1 3.8761 (compared to 3 decimals): PASS
+3. trees_v2 bias per position (base, plus1), limit +-0.05:
+     GKP: base -0.0452, plus1 +0.0022  ok
+     DEF: base -0.0492, plus1 -0.0209  ok
+     MID: base +0.0444, plus1 +0.0783  OUTSIDE
+     FWD: base +0.0319, plus1 +0.0284  ok
+   FAIL
+
+plus1 FAILS validation.
+The test season was not loaded or scored.
+```
+
+- **Line 1 passes.** `trees_v2` MSE falls by 0.0414 (about 1.1%), 95% interval (players
+  resampled, 1,000 draws, seed 0) [-0.0604, -0.0238], wholly below 0.
+- **Line 2 passes.** `two_part_v2` MSE 3.9070 -> 3.8761.
+- **Line 3 fails.** MID `trees_v2` bias goes from +0.044 (inside the limit) to +0.078 (outside
+  +-0.05). Base's is not outside, so the exception does not apply.
+
+**Verdict: plus1 fails the rule, so nothing ships.** The rule was not changed because the result
+is close on one line, and the gain on lines 1 and 2 is real by the interval. The veto on 2026-27
+was not run, the script did not load or score the test season, and no step 2 was started.
+
+What the table suggests, for whoever picks this up (not a tested claim): the extra season lowers
+error everywhere (every position's MSE falls) but pushes MID predictions up by 0.03; a
+position-level level shift might be a cheap fix, but trying it would be a new experiment with its
+own rule. The data stays in `model_rows`; 003b and 004a use it.

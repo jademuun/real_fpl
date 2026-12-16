@@ -13,7 +13,8 @@ ends. Approved by Jade 2026-11-27 for the 2024-25 and 2025-26 backfill,
 and by Erik 2026-12-16 for 2022-23 and 2023-24 (task 015). Never use it for the
 current season; the live API is authoritative there. Its `teams.csv` strength and fixture
 difficulty are end-of-season values: never features (leakage). Its 2022-23 and 2023-24 files have
-no `opta_code`; the id is then `"p" + code` (the same value, checked on all stored players).
+no `opta_code`; the id is then `"p" + code` (the same value, checked on all stored players). In 2022-23,
+starts, xG and xGC are 0 for GW1-15 but really unknown (found 2026-12-16, see `docs/modelling.md`).
 
 **What we use the Premier League's own API for (task 014):** European and cup matches of that
 season's Premier League clubs, and who was in each matchday squad and for how many minutes

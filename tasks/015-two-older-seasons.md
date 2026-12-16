@@ -105,25 +105,33 @@ Before merge (no fetching on the laptop):
       (checked by the planner on both branches, on features rebuilt in private temp tables)
 
 After merge, on the server (Erik + planner):
-- [ ] Save the current numbers first: `train --no-write` output, and row counts per season
-- [ ] `uv run real-fpl fetch-historical --season 2022-23 --season 2023-24`. Always name the seasons:
+- [x] Save the current numbers first: `train --no-write` output, and row counts per season
+- [x] `uv run real-fpl fetch-historical --season 2022-23 --season 2023-24`. Always name the seasons:
       without `--season` it reloads the other two as well
-- [ ] `uv run real-fpl fetch-cups --season 2022-23 --season 2023-24` (second: it needs the clubs and
+- [x] `uv run real-fpl fetch-cups --season 2022-23 --season 2023-24` (second: it needs the clubs and
       players from the first). Roughly 5-6 minutes; safe to re-run
 
 Then `scripts/pull-db.sh` and `build-features` on the laptop, and check:
-- [ ] 380 fixtures and 20 clubs per season; 0 unmapped rows; 38 gameweeks, or a named reason
-- [ ] Every settled match has 11 starters per side
+- [x] 380 fixtures and 20 clubs per season; 0 unmapped rows; 38 gameweeks, or a named reason
+- [ ] Every settled match has 11 starters per side (2023-24 yes, 2022-23 no: see below)
 - [ ] **Totals agree with FPL's own:** minutes, points, starts and xG summed per player from
       `player_gw` against `player_season` (246 and 295 players). 2024-25 and 2025-26 agree for over
       99.7%; look into anything below 99%
-- [ ] Cups: 11 starters per stored side (10 where the API forgot one, 014a: list those), and
+- [x] Cups: 11 starters per stored side (10 where the API forgot one, 014a: list those), and
       minutes summing to 990 (1,320 with extra time), except for those sides, sendings-off and
       injuries with no substitute left. For comparison: 24 of 523 sides fell short in the first
       load. List finished matches still without a line-up
-- [ ] Players with minutes but no birth date, per season (9 in each of the last two)
-- [ ] `model_rows` for 2024-25 and later is identical to before, column by column
-- [ ] `train --no-write` gives the saved report again
+- [x] Players with minutes but no birth date, per season (9 in each of the last two)
+- [x] `model_rows` for 2024-25 and later is identical to before, column by column
+- [x] `train --no-write` gives the saved report again
+
+**Results (2026-12-16).** 380 fixtures and 20 clubs per season; 2022-23 has 37 gameweeks (GW7 was
+postponed). Minutes and points agree 100% in both seasons; starts and xG agree 100% in 2023-24 only.
+**2022-23 has 0 for starts, xG and xGC in GW1-15, where they are really unknown**, so those two checks
+fail for it. Left as it is and not used for training (`docs/modelling.md`); repairing it would be 015a.
+Cups: 309 of 309 line-ups, all with 11 starters; 15 of 375 sides fell short on minutes (14 sendings-off,
+1 without a substitute left). No birth date: 2 and 1 players who played. `model_rows` from 2024-25 on
+and the train report are identical with and without the new seasons.
 
 ## Out of scope
 - Training on the new seasons (016), last-season features (004a), midweek features (003b)

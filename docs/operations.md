@@ -9,7 +9,7 @@ worktree**. The goal is fewer tokens per task and no two agents editing the same
 |---|---|---|---|---|
 | Planner (main session) | `~/repos/real_fpl` on `master` | the session's default (Opus) | talks with the human, writes specs, creates worktrees, merges PRs | write feature code |
 | `researcher` | any worktree, read-only | Haiku | finds where things live, answers factual questions | edit, commit, write the DB |
-| `spec-critic` | the planning worktree, read-only | Opus | looks for mistakes in a spec before it is built | edit, praise, reopen decisions without evidence |
+| `spec-critic` | the task worktree, read-only | Opus | looks for mistakes in a spec before it is built | edit, praise, reopen decisions without evidence |
 | `implementer` | one task worktree | Sonnet | implements one spec, runs its checks, commits | push, merge, touch files outside the spec |
 | `reviewer` | the same task worktree | Sonnet | runs tests + acceptance checks, reads the diff | edit |
 
@@ -93,18 +93,17 @@ git worktree remove ../real_fpl-wt/001-risers   # refuses if anything is uncommi
 git branch -d task/001-risers                    # -d refuses if the branch isn't merged
 ```
 
-New specs reach `master` first, through a small **planning PR** on branch `plan/NNN-name`
-that holds only the spec. The human merges it, then the task branch starts from that `master`
-and holds only code. Why (changed 2026-12-12): the main checkout stays on `master`, so a spec
-that lived only on its task branch was invisible there until the code was merged. The task's
-own PR still links its spec, and later clarifications to the spec go on the task branch.
-Reordering tasks or adding an idea needs no PR, only the board.
+**Specs need no PR of their own** (changed 2026-12-16). The planner and the human agree on the spec,
+then it's the first commit on the task's branch and reaches `master` in the same PR as the code. The
+planner pushes the branch straight away and links the spec on the board from there; after the merge
+the link changes to `master`. There used to be a planning PR first, because a spec on a task branch
+was invisible from the main checkout. The board now shows every task, so that reason is gone.
 
-Before opening the planning PR, ask the `spec-critic` to check the spec. Give it only the spec path
-and the worktree; explaining the background would hide the gaps it should find. The planner fixes
-the clear mistakes and brings the human only the points that need a decision. One round is enough.
-Skip it for small tasks (014a, for example): Opus costs more. It's on trial with 016 and 003b; if it
-finds nothing useful there, remove it.
+Before the human agrees to a spec, ask the `spec-critic` to check it. Give it only the spec path and
+the worktree; explaining the background would hide the gaps it should find. The planner fixes the
+clear mistakes and brings the human only the points that need a decision. One round is enough. Skip
+it for small tasks (014a, for example): Opus costs more. It's on trial with 016 and 003b; if it finds
+nothing useful there, remove it.
 
 ## Running tasks in parallel
 
