@@ -7,6 +7,7 @@ session (db.connect(readonly=True)), as `llm.top_predictions` does: this task mu
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import psycopg
@@ -32,18 +33,18 @@ def _connect(dsn=None) -> psycopg.Connection:
         raise NoData(f"cannot open the database: {exc}") from None
 
 
-def load_and_search(free: int = 1, dsn=None) -> dict[str, Any]:
+def load_and_search(free: int = 1, dsn=None, now: datetime | None = None) -> dict[str, Any]:
     conn = _connect(dsn)
     try:
         try:
-            return _run(conn, free)
+            return _run(conn, free, now or datetime.now(timezone.utc))
         except REFRESHING as exc:
             raise NoData(f"data refreshing or table missing: {exc}") from None
     finally:
         conn.close()
 
 
-def _run(conn: psycopg.Connection, free: int) -> dict[str, Any]:
+def _run(conn: psycopg.Connection, free: int, now: datetime) -> dict[str, Any]:
     t0 = time.perf_counter()
     season = load_config()["current_season"]
     pred = queries.live_predictions(conn, season)
@@ -151,6 +152,8 @@ def _run(conn: psycopg.Connection, free: int) -> dict[str, Any]:
     xi_weeks = {p: sum(p in x["xi_ids"] for x in detail) for p in squad}
 
     factors = _factors(conn, season, d, info, p_play)
+    for code, rest in rest_factors(conn, season, d, info, now).items():
+        factors[code].update(rest)
     rows = []
     for p in squad:
         i = info[p]
@@ -237,5 +240,114 @@ def _factors(conn, season: str, d: int, info: dict, p_play: dict) -> dict[str, d
             "riser": riser.get(code),
             "xgi90": q.get("xgi90"), "minutes_share": q.get("minutes_share"),
             "points_per_m": q.get("points_per_m"),
+        }
+    return out
+
+
+def _utc(ts: str) -> datetime:
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def rest_factors(conn, season: str, d: int, info: dict, now: datetime) -> dict[str, dict[str, Any]]:
+    """The "may be rested" note and the plain facts behind it, per player in `info`.
+
+    may_be_rested: see t.may_be_rested. Information only; nothing here feeds the search.
+    age: at the club's next league match (today in a blank gameweek), None if unknown.
+    minutes_7d: league + cup minutes in finished matches of the 7 days before `now`. None when a
+      match in that week has no usable line-up for him, because a sum without it is too low.
+    cup_after: the club's cup match within 4.5 days after that league match, or None:
+      {competition, opponent, kickoff_utc}.
+    """
+    # Two lookups, not a try/except: a failed query would abort the whole transaction.
+    has_cups = all(db.has_table(conn, name) for name in ("cup_fixtures", "cup_player_match"))
+    since = now - t.LOAD_WINDOW
+    births = {r["opta_code"]: r["birth_date"] for r in conn.execute(
+        "SELECT opta_code, birth_date FROM players")}
+
+    next_kickoff: dict[int, datetime] = {}
+    for r in conn.execute(
+            "SELECT team_h, team_a, kickoff_utc FROM fixtures WHERE season = %s AND gameweek = %s "
+            "AND kickoff_utc IS NOT NULL ORDER BY kickoff_utc", (season, d)):
+        for club in (r["team_h"], r["team_a"]):
+            next_kickoff.setdefault(club, _utc(r["kickoff_utc"]))
+
+    # A finished league match counts once its stats are in. Until then everyone has a
+    # 0-minute row (see queries.risers_input), which would look like a match he missed.
+    starts: dict[str, list[int]] = {}
+    minutes: dict[str, int] = {}
+    unknown_clubs: set[int] = set()      # a match this week whose minutes we don't have
+    league = conn.execute(
+        """
+        SELECT f.fpl_fixture_id, f.team_h, f.team_a, f.kickoff_utc,
+               COALESCE((SELECT SUM(g.minutes) FROM player_gw g WHERE g.season = f.season
+                         AND g.fpl_fixture_id = f.fpl_fixture_id), 0) > 0 AS settled
+        FROM fixtures f WHERE f.season = %s AND f.finished = 1 AND f.kickoff_utc IS NOT NULL
+        """, (season,)).fetchall()
+    settled = {}
+    for r in league:
+        if r["settled"]:
+            settled[r["fpl_fixture_id"]] = _utc(r["kickoff_utc"])
+        elif since < _utc(r["kickoff_utc"]) <= now:
+            unknown_clubs |= {r["team_h"], r["team_a"]}
+    for r in conn.execute(
+            "SELECT opta_code, fpl_fixture_id, minutes, starts FROM player_gw WHERE season = %s "
+            "ORDER BY kickoff_utc, fpl_fixture_id", (season,)):
+        kickoff = settled.get(r["fpl_fixture_id"])
+        if kickoff is None:
+            continue
+        starts.setdefault(r["opta_code"], []).append(r["starts"] or 0)
+        if since < kickoff <= now:
+            minutes[r["opta_code"]] = minutes.get(r["opta_code"], 0) + (r["minutes"] or 0)
+
+    cups: dict[int, list[dict[str, Any]]] = {}        # fpl_team_id -> its cup matches
+    lineups: dict[int, dict[str, int]] = {}           # pl_fixture_id -> {opta_code: minutes}
+    n_started: dict[tuple[int, int], int] = {}        # (pl_fixture_id, fpl_team_id) -> starters
+    if has_cups:
+        # cup tables use the Premier League's club ids, FPL's tables their own per-season ones.
+        fpl_id = {r["pl_team_id"]: r["fpl_team_id"] for r in conn.execute(
+            "SELECT pl_team_id, fpl_team_id FROM teams WHERE season = %s AND pl_team_id IS NOT NULL",
+            (season,))}
+        for r in conn.execute(
+                "SELECT * FROM cup_fixtures WHERE season = %s AND kickoff_utc IS NOT NULL", (season,)):
+            for side, other in (("home", "away"), ("away", "home")):
+                club = fpl_id.get(r[f"{side}_pl_team_id"])
+                if club is not None:
+                    cups.setdefault(club, []).append({
+                        "id": r["pl_fixture_id"], "status": r["status"],
+                        "kickoff": _utc(r["kickoff_utc"]), "kickoff_utc": r["kickoff_utc"],
+                        "competition": r["competition"], "opponent": r[f"{other}_name"]})
+        for r in conn.execute(
+                "SELECT m.* FROM cup_player_match m JOIN cup_fixtures f USING (pl_fixture_id) "
+                "WHERE f.season = %s AND f.status = 'C' AND f.kickoff_utc IS NOT NULL", (season,)):
+            lineups.setdefault(r["pl_fixture_id"], {})[r["opta_code"]] = r["minutes"]
+            key = (r["pl_fixture_id"], fpl_id.get(r["pl_team_id"]))
+            n_started[key] = n_started.get(key, 0) + r["started"]
+    recent_cups = {m["id"] for ms in cups.values() for m in ms
+                   if m["status"] == "C" and since < m["kickoff"] <= now}
+    for match in recent_cups:
+        for code, mins in lineups.get(match, {}).items():
+            minutes[code] = minutes.get(code, 0) + mins
+
+    out = {}
+    for code, i in info.items():
+        club = i["club_id"]
+        matches = cups.get(club, [])
+        kickoff = next_kickoff.get(club)
+        last = t.last_finished_cup(matches)
+        # No line-up at all, or the API forgot a starter (10 listed) and he isn't in it: that
+        # could be him, so "didn't play" would be a guess (docs/contracts.md, cup matches).
+        unknown = club in unknown_clubs or any(
+            m["id"] in recent_cups and code not in lineups.get(m["id"], {})
+            and n_started.get((m["id"], club), 0) < 11 for m in matches)
+        age = t.age_on(births.get(code), kickoff or now)
+        after = t.cup_after(matches, kickoff)
+        out[code] = {
+            "age": age,
+            "minutes_7d": None if unknown else minutes.get(code, 0),
+            "cup_after": after and {k: after[k] for k in ("competition", "opponent", "kickoff_utc")},
+            "may_be_rested": t.may_be_rested(
+                i["position"], age, starts.get(code, []),
+                lineups.get(last["id"], {}).get(code) if last else None,
+                last["kickoff"] if last else None, kickoff),
         }
     return out

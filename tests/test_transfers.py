@@ -1,5 +1,11 @@
-"""Pure transfer logic on small made-up squads (no DB)."""
+"""Transfer logic on small made-up squads; only the rest note's loader uses the test DB."""
 
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from real_fpl import db
+from real_fpl.transfers import rest_factors
 from real_fpl.transform import transfers as t
 
 
@@ -288,3 +294,167 @@ def test_cover_matches_naive_reference_random_squads():
         want, prob_sum = naive_cover(squad)
         assert abs(prob_sum - 1.0) < 1e-9
         assert abs(t.gw_value(squad)["cover"] - want) < 1e-9
+
+
+# --- "May be rested" (012c-a) ---------------------------------------------------
+
+SAT = datetime(2026, 12, 19, 15, tzinfo=timezone.utc)      # the next league match
+TUE = datetime(2026, 12, 16, 20, tzinfo=timezone.utc)      # a cup match 2.8 days earlier
+REGULAR = [1, 1, 1, 1]
+
+
+def rested(**change):
+    args = {"position": "MID", "age": 31, "starts": REGULAR, "cup_minutes": 60,
+            "cup_kickoff": TUE, "next_kickoff": SAT, **change}
+    return t.may_be_rested(**args)
+
+
+def test_rest_note_each_condition_at_its_limit():
+    assert rested()                                        # 31 and 60 are just inside
+    assert not rested(age=30)
+    assert not rested(cup_minutes=59)
+    assert not rested(position="GKP")
+    gap = timedelta(days=3.2)
+    assert rested(cup_kickoff=SAT - gap + timedelta(minutes=1))
+    assert not rested(cup_kickoff=SAT - gap)               # "less than", so exactly 3.2 is out
+    assert not rested(cup_kickoff=SAT + timedelta(days=1))  # stale predictions: cup came after
+
+
+@pytest.mark.parametrize("missing", ["position", "age", "cup_minutes", "cup_kickoff", "next_kickoff"])
+def test_rest_note_unknown_means_no_note(missing):
+    assert not rested(**{missing: None})
+
+
+def test_regular_share_and_last_four():
+    assert t.is_regular([1, 0, 0, 1, 1])                   # 3 of 5 = 60 %, 2 of the last 4
+    assert not t.is_regular([1, 1, 1, 0, 0, 0, 1, 1, 0, 0])  # 5 of 10
+    assert t.is_regular([1] * 6 + [0, 0, 1, 1])
+    assert not t.is_regular([1] * 6 + [0, 0, 0, 1])        # 70 %, but 1 of the last 4
+    assert not t.is_regular([])
+    # Exactly 60 % must count at every season length, whatever 0.6 * n rounds to.
+    assert all(t.is_regular([0] * (2 * k) + [1] * (3 * k)) for k in range(1, 8))
+
+
+def test_age_turns_on_the_birthday():
+    assert t.age_on("1995-12-19", SAT) == 31
+    assert t.age_on("1995-12-20", SAT) == 30
+    assert t.age_on(None, SAT) is None and t.age_on("", SAT) is None
+
+
+def test_cup_after_window():
+    def m(delta):
+        return {"status": "U", "kickoff": SAT + delta}
+    edge, late = m(timedelta(days=4.5)), m(timedelta(days=4.5, minutes=1))
+    assert t.cup_after([late, edge], SAT) is edge
+    assert t.cup_after([late, m(timedelta(days=-1))], SAT) is None
+    assert t.cup_after([edge], None) is None
+
+
+NOW = datetime(2026, 12, 17, 9, tzinfo=timezone.utc)
+S = "2026-27"
+INFO = {"p1": {"club_id": 1, "position": "MID"}}
+
+
+@pytest.fixture
+def conn(dsn):
+    """Club 1 (PL id 101) has played 4 league matches, then a cup match on 16 Dec; GW16 is next."""
+    c = db.connect(dsn)
+    db.init_db(c)
+    db.upsert(c, "teams", [{"season": S, "fpl_team_id": i, "pl_team_id": 100 + i, "name": f"T{i}"}
+                           for i in (1, 2)], key=("season", "fpl_team_id"))
+    db.upsert(c, "players", [{"opta_code": "p1", "birth_date": "1990-01-01"}], key=("opta_code",))
+    days = ["2026-11-21", "2026-11-28", "2026-12-05", "2026-12-12"]
+    db.upsert(c, "fixtures", [
+        {"season": S, "fpl_fixture_id": n, "gameweek": 12 + n, "kickoff_utc": f"{day}T15:00:00Z",
+         "team_h": 1, "team_a": 2, "finished": 1} for n, day in enumerate(days)]
+        + [{"season": S, "fpl_fixture_id": 9, "gameweek": 16, "kickoff_utc": "2026-12-19T15:00:00Z",
+            "team_h": 2, "team_a": 1, "finished": 0}], key=("season", "fpl_fixture_id"))
+    db.upsert(c, "player_gw", [
+        {"season": S, "gameweek": 12 + n, "opta_code": "p1", "fpl_fixture_id": n,
+         "kickoff_utc": f"{day}T15:00:00Z", "minutes": 80, "starts": 1} for n, day in enumerate(days)],
+        key=("season", "gameweek", "opta_code", "fpl_fixture_id"))
+    cup(c, 50, "2026-12-16T20:00:00Z", "C")
+    cup(c, 51, "2026-12-22T20:00:00Z", "U")
+    lineup(c, 50, {"p1": 90})
+    c.commit()
+    yield c
+    c.close()
+
+
+def cup(c, match, kickoff, status):
+    db.upsert(c, "cup_fixtures", [{
+        "pl_fixture_id": match, "season": S, "competition": "UCL", "kickoff_utc": kickoff,
+        "home_pl_team_id": 999, "away_pl_team_id": 101, "home_name": "PSG", "away_name": "T1",
+        "status": status, "extra_time": 0}], key=("pl_fixture_id",))
+
+
+def lineup(c, match, minutes, n_started=11):
+    """p1 etc. with these minutes, plus unnamed team-mates up to n_started starters."""
+    squad = {**minutes, **{f"x{k}": 90 for k in range(n_started - len(minutes))}}
+    db.upsert(c, "cup_player_match", [
+        {"pl_fixture_id": match, "opta_code": p, "pl_team_id": 101, "started": 1, "came_on": 0,
+         "minutes": m} for p, m in squad.items()], key=("pl_fixture_id", "opta_code"))
+
+
+def facts(c, gw=16):
+    return rest_factors(c, S, gw, INFO, NOW)["p1"]
+
+
+def test_loader_note_and_facts(conn):
+    assert facts(conn) == {
+        "age": 36, "minutes_7d": 170, "may_be_rested": True,
+        "cup_after": {"competition": "UCL", "opponent": "PSG", "kickoff_utc": "2026-12-22T20:00:00Z"}}
+
+
+def test_loader_unfinished_cup_match_is_ignored(conn):
+    conn.execute("UPDATE cup_fixtures SET status = 'L' WHERE pl_fixture_id = 50")
+    f = facts(conn)
+    assert not f["may_be_rested"] and f["minutes_7d"] == 80
+
+
+def test_loader_only_the_latest_cup_match_counts(conn):
+    cup(conn, 49, "2026-12-16T12:00:00Z", "C")
+    lineup(conn, 49, {"p1": 90})
+    lineup(conn, 50, {"p1": 10})
+    assert not facts(conn)["may_be_rested"]
+
+
+def test_loader_no_lineup_or_forgotten_starter_is_unknown(conn):
+    conn.execute("DELETE FROM cup_player_match")
+    assert (facts(conn)["may_be_rested"], facts(conn)["minutes_7d"]) == (False, None)
+    lineup(conn, 50, {}, n_started=10)
+    assert facts(conn)["minutes_7d"] is None
+    lineup(conn, 50, {}, n_started=11)                     # complete without him: not in the squad
+    assert (facts(conn)["may_be_rested"], facts(conn)["minutes_7d"]) == (False, 80)
+
+
+def test_loader_no_birth_date(conn):
+    conn.execute("UPDATE players SET birth_date = NULL")
+    assert facts(conn)["age"] is None and not facts(conn)["may_be_rested"]
+
+
+def test_loader_blank_gameweek(conn):
+    f = facts(conn, gw=17)
+    assert (f["age"], f["cup_after"], f["may_be_rested"]) == (36, None, False)
+
+
+def test_loader_double_gameweek_uses_the_first_match(conn):
+    db.upsert(conn, "fixtures", [{
+        "season": S, "fpl_fixture_id": 10, "gameweek": 16, "kickoff_utc": "2026-12-23T20:00:00Z",
+        "team_h": 1, "team_a": 2, "finished": 0}], key=("season", "fpl_fixture_id"))
+    assert facts(conn)["may_be_rested"]
+
+
+def test_loader_finished_match_without_stats_is_not_a_missed_match(conn):
+    conn.execute("UPDATE player_gw SET minutes = 0, starts = 0 WHERE fpl_fixture_id = 3")
+    f = facts(conn)
+    assert f["may_be_rested"] and f["minutes_7d"] is None
+
+
+def test_loader_without_cup_tables_or_matches(conn):
+    conn.execute("DELETE FROM cup_player_match")
+    conn.execute("DELETE FROM cup_fixtures")
+    none = {"age": 36, "minutes_7d": 80, "cup_after": None, "may_be_rested": False}
+    assert facts(conn) == none
+    conn.execute("DROP TABLE cup_player_match, cup_fixtures")
+    assert facts(conn) == none
