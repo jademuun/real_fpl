@@ -262,11 +262,21 @@ def _fmt(v, spec: str) -> str:
     return "-" if v is None else spec.format(v)
 
 
+def _rest_note(f: dict) -> str:
+    return " [may be rested]" if f["may_be_rested"] else ""
+
+
+def _rest_facts(f: dict) -> str:
+    cup = f["cup_after"]
+    return (f"age {_fmt(f['age'], '{}')}, {_fmt(f['minutes_7d'], '{}')} mins in 7 days, cup after: "
+            + (f"{cup['competition']} {cup['opponent']} {cup['kickoff_utc'][:10]}" if cup else "none"))
+
+
 @app.command("transfers")
 def transfers_cmd(
     free: int = typer.Option(1, "--free", min=0, max=5, help="Free transfers you have this week (0-5)."),
     top: int = typer.Option(20, "--top", min=1, help="How many candidates to print."),
-    wide: bool = typer.Option(False, "--wide", help="Also show riser score and season quality."),
+    wide: bool = typer.Option(False, "--wide", help="Also show season quality, age, recent minutes and cup matches."),
 ) -> None:
     """List the best single transfers for the tracked team, plus the roll row (read-only)."""
     from . import transfers as tr
@@ -289,10 +299,11 @@ def transfers_cmd(
     for p in r["squad"]:
         f = p["factors"]
         console.print(
-            f"{p['position']} {p['name']} ({p['club'] or '?'}) now {m(p['now'])} paid {m(p['paid'])} "
+            f"{p['position']} {p['name']} ({p['club'] or '?'}){_rest_note(f)} now {m(p['now'])} paid {m(p['paid'])} "
             f"sell {m(p['sell'])} | {pts(p['points'])} | XI {p['xi_weeks']}/3 | "
             f"P {'/'.join(f'{x:.2f}' for x in f['p'])} | outlook {f['outlook']:.2f} | "
-            f"{f['trend']} | own {_fmt(f['owned'], '{:.1f}')}%" + ("  drop costs 0.1" if p["sell_drop_costs"] else ""),
+            f"{f['trend']} | own {_fmt(f['owned'], '{:.1f}')}%" + ("  drop costs 0.1" if p["sell_drop_costs"] else "")
+            + (f" | {_rest_facts(f)}" if wide else ""),
             markup=False, soft_wrap=True)
     console.print(f"bank {m(r['bank'])}  ({r['bank']} tenths)", markup=False)
     console.print(f"V(current) = {r['value']:.2f} (best XI + bench cover)  per GW: {pts(r['value_per_gw'])}",
@@ -313,7 +324,8 @@ def transfers_cmd(
         fi, fo = c["in_factors"], c["out_factors"]
         flags = ("  rise blocks move" if c["buy_rise_blocks"] else "") + ("  drop costs 0.1" if c["sell_drop_costs"] else "")
         line = (
-            f"{o['name']} ({o['club']}) sell {m(c['sell_out'])} -> {i['name']} ({i['club']}) "
+            f"{o['name']} ({o['club']}){_rest_note(fo)} sell {m(c['sell_out'])} -> "
+            f"{i['name']} ({i['club']}){_rest_note(fi)} "
             f"{m(c['price_in'])}  bank after {m(c['bank_after'])}  "
             f"gain {c['gain_gw'][0]:+.2f} {c['gain_gw'][1]:+.2f} {c['gain_gw'][2]:+.2f} = {c['gain']:+.2f} "
             f"(cover {c['gain'] - c['gain_xi']:+.2f})  hit {c['hit']}  net {c['net']:+.2f}  "
@@ -322,11 +334,18 @@ def transfers_cmd(
         if wide:
             line += (f" | xGI/90 {_fmt(fi['xgi90'], '{:.2f}')} mins {_fmt(fi['minutes_share'], '{:.0%}')} "
                      f"pts/m {_fmt(fi['points_per_m'], '{:.1f}')} (OUT: trend {fo['trend']} "
-                     f"own {_fmt(fo['owned'], '{:.1f}')}%)")
+                     f"own {_fmt(fo['owned'], '{:.1f}')}%)"
+                     f" | IN {_rest_facts(fi)} | OUT {_rest_facts(fo)}")
         console.print(line, markup=False, soft_wrap=True)
     ro = r["roll"]
     console.print(
         f"ROLL: gain 0, hit 0, net 0, free transfers next week: {ro['free_next_week']}", markup=False)
+    shown = [p["factors"] for p in r["squad"]]
+    for c in r["candidates"][:top]:
+        shown += [c["in_factors"], c["out_factors"]]
+    if any(f["may_be_rested"] for f in shown):
+        console.print("May be rested: weak evidence, worth about 0.3 points at most. "
+                      "Use it only between moves that close.", markup=False, soft_wrap=True)
 
 
 @app.command("export")
