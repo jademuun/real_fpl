@@ -61,6 +61,11 @@ as the newest season, at full weight (so decay becomes 1, 0.5, 0.25, 0.125). It'
 stands. If no variant passes validation, don't look at the test season at all. If the chosen variant is
 vetoed, nothing ships: no second variant is tried, because the test season may be used only once.
 
+**The veto is weak, and the write-up must say so** (decided with Erik 2026-12-16). 2026-27 has under
+a third of 2025-26's rows, so a real but small harm would usually pass. "Not vetoed" is therefore not
+evidence that the extra seasons help; the evidence is the validation result. We keep the rule because
+"drop it if it's worse at all" would let luck reject a real gain of about 1%.
+
 **Weights in the live refit** (fixed now, before any result). `train.run` refits on every known row,
 including the season in progress. That season gets weight 1, and so does the newest *finished* one;
 each older season halves. So today decay means 2026-27: 1, 2025-26: 1, 2024-25: 0.5, 2023-24: 0.25,
