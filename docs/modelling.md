@@ -401,9 +401,12 @@ own rule. The data stays in `model_rows`; 003b and 004a use it.
 ## The last match, 003b
 
 Question: does giving the v2 models his minutes in the last match (`minutes_last`), and how many
-starts in a row he has (`start_streak`), make them better? The columns are in `model_rows`, in the
-tuple `FEATURES_LAST`; v1 and v2 do not read them. Step 1 only: the experiment is
-`scripts/experiment_last_match.py` (deleted in step 2; `git show 5343cf0:scripts/experiment_last_match.py`). Step 2 shipped it, see the end of this section.
+starts in a row he has (`start_streak`), make them better? `minutes_last` does and is now in v3,
+which is stored in the background (see "Step 2" at the end of this section). `start_streak` didn't
+add enough and was removed.
+
+Everything up to "Step 2" describes the experiment as it was run, with both columns and on the v2
+models. Its script was deleted afterwards: `git show 5343cf0:scripts/experiment_last_match.py`.
 
 ### Result, in short
 
