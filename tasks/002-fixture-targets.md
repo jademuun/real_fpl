@@ -1,6 +1,6 @@
 # 002: Target players for the best-fixture clubs
 
-Status: todo   ·   Area: ui   ·   Model tier: sonnet
+Area: ui   ·   Model tier: sonnet
 
 ## Goal
 On `/best-fixtures`, recommend which players to buy from the 3 clubs with the best upcoming

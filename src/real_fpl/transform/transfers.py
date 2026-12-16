@@ -349,7 +349,7 @@ def ease(fdr: int) -> float:
     """ease = (5 - FDR) / 3: FDR 2 -> 1.0, FDR 5 -> 0.0.
 
     TEMPORARY: FPL's FDR is crude. Replace with our own schedule-adjusted strength
-    after task 005 (see PLAN.md).
+    after task 005.
     """
     return (5 - fdr) / 3
 

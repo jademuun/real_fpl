@@ -1,6 +1,6 @@
 # 011: Risers v2: 3-match window, ranked by expected output per club match
 
-Status: todo   ·   Area: ui   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
+Area: ui   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
 
 ## Goal
 The Risers page reacted too late, and its ranking (Δ points per club match) rewarded lucky

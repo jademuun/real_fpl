@@ -56,10 +56,11 @@ Always `uv run`: the system Python is PEP 668 externally-managed, so `python`/`p
 
 - The main checkout `~/repos/real_fpl` stays on `master` and is the planner's home. **Never commit
   to `master`**; it only receives PRs.
-- Work is planned in `PLAN.md`; each task is one spec in `tasks/NNN-name.md` and is built on
-  branch `task/NNN-name` in worktree `~/repos/real_fpl-wt/NNN-name`.
-- Subagents: `researcher` (read-only), `implementer` (one spec, one worktree), `reviewer`
-  (tests + spec check). Only run tasks in parallel when their "Files to touch" don't overlap.
+- Task state, order and ideas live on the Notion board (page `real_fpl`), never in the repo.
+  Subagents don't touch it. Each task is one spec in `tasks/NNN-name.md` and is built on branch
+  `task/NNN-name` in worktree `~/repos/real_fpl-wt/NNN-name`.
+- Subagents: `researcher` (read-only), `spec-critic` (checks a spec before it's built),
+  `implementer` (one spec, one worktree), `reviewer` (tests + spec check). Only run tasks in parallel when their "Files to touch" don't overlap.
 - Never resolve a `uv.lock` conflict by hand: take either side, then `uv lock`.
 
 ## Conventions
