@@ -37,7 +37,8 @@ functions and `load(conn, seasons=...)` from 015.
 - Weights are `sample_weight` in `fit`, `fit_played` and their wrappers; default None, which must
   give exactly today's models.
 - **Report per variant:** n, RMSE, MSE, Poisson deviance and bias for `trees_v2` and `two_part_v2`,
-  over all rows, per position, for regulars and for horizon 0; log loss of P; and the same table for
+  over all rows, per position, for regulars (the `minutes_l4 >= 60` group that `report()` already
+  prints, not `evaluate.regular()`) and for horizon 0; log loss of P; and the same table for
   `trees_v1`.
 - **Difference from base in MSE, with a 95% bootstrap interval that resamples players**, not rows
   (1,000 draws, fixed seed, the same draws for every variant): one player's rows are correlated, and
@@ -57,13 +58,24 @@ then the one without weights.
 **The veto.** Score only the chosen variant and base, **once**, on 2026-27, both with 2025-26 added
 as the newest season, at full weight (so decay becomes 1, 0.5, 0.25, 0.125). It's dropped if its
 `trees_v2` MSE is higher with the whole 95% interval above 0. Otherwise the validation result
-stands. If no variant passes validation, don't look at the test season at all.
+stands. If no variant passes validation, don't look at the test season at all. If the chosen variant is
+vetoed, nothing ships: no second variant is tried, because the test season may be used only once.
+
+**Weights in the live refit** (fixed now, before any result). `train.run` refits on every known row,
+including the season in progress. That season gets weight 1, and so does the newest *finished* one;
+each older season halves. So today decay means 2026-27: 1, 2025-26: 1, 2024-25: 0.5, 2023-24: 0.25,
+2022-23: 0.125. Why: the finished seasons then weigh exactly what the veto tested, and a season with
+only a few matches doesn't push down the last full one.
 
 **Then stop and report to the planner**, with the tables. Erik decides on step 2.
 
 ## Step 2: ship it (only if the rule is met and Erik says go)
-- `SPLIT["train"]` gets the chosen seasons, with the weights beside it in `evaluate.py`. v1 models
-  keep 2024-25 as their oldest season and **must not change**.
+- `SPLIT["train"]` gets the chosen seasons, with the weight rule beside it in `evaluate.py` (by age,
+  as above, not a fixed number per season). v1 models keep 2024-25 as their oldest season and **must
+  not change**: their seasons go in their own constant. `run` shares one `known` frame and one P
+  between v1 and v2 today, so v1 and v3 each need their own.
+- `scripts/diagnose_p.py` diagnoses v1's P, so it must use v1's constant too, also for its live
+  refit. With the new `SPLIT` it would measure a different P without any error.
 - The retrained pair gets new names, `trees_v3` and `two_part_v3` (each with `_avail`), written in
   place of the v2 pair: the same name must not mean two different models. Stored v2 rows stay.
 - `trees_v1_avail` is still written last, so the UI doesn't change. Report v3 against
@@ -78,6 +90,7 @@ weights. The data stays: 003b and 004a use it.
   section "Older training seasons, 016")
 - Step 2: `src/real_fpl/model/train.py`, `src/real_fpl/model/evaluate.py`,
   `src/real_fpl/model/__init__.py`, `src/real_fpl/cli.py` (season names in the printed headings),
+  `scripts/diagnose_p.py`,
   `docs/contracts.md` (if it names versions), their tests
 
 ## Acceptance checks
@@ -85,8 +98,11 @@ Step 1:
 - [ ] `uv run pytest -q` passes
 - [ ] `uv run real-fpl train --no-write` gives the same report as before
 - [ ] The script's base row equals `train`'s validation scores for `trees_v2` and `two_part_v2`
-- [ ] Tests: weight 0 for a season equals leaving it out (up to rounding); the bootstrap resamples
-      players, gives the same result with the same seed, and gives an interval of exactly 0 when a
+- [ ] Tests: the season weights reach every fit (trees, P and S), and None gives exactly today's
+      models. With `min_samples_leaf=1`, weight 0 for a season equals leaving it out (up to
+      rounding). Not at the default of 20: scikit-learn counts rows there, not weights, so weight-0
+      rows still change the trees
+- [ ] Tests: the bootstrap resamples players, gives the same result with the same seed, and gives an interval of exactly 0 when a
       model is compared with itself
 - [ ] No training row is from the season being scored or a later one; the script asserts it
 - [ ] The write-up has every table, n throughout, and the verdict on each line of the rule
