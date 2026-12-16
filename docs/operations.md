@@ -9,6 +9,7 @@ worktree**. The goal is fewer tokens per task and no two agents editing the same
 |---|---|---|---|---|
 | Planner (main session) | `~/repos/real_fpl` on `master` | the session's default (Opus) | talks with the human, writes specs, creates worktrees, merges PRs | write feature code |
 | `researcher` | any worktree, read-only | Haiku | finds where things live, answers factual questions | edit, commit, write the DB |
+| `spec-critic` | the planning worktree, read-only | Opus | looks for mistakes in a spec before it is built | edit, praise, reopen decisions without evidence |
 | `implementer` | one task worktree | Sonnet | implements one spec, runs its checks, commits | push, merge, touch files outside the spec |
 | `reviewer` | the same task worktree | Sonnet | runs tests + acceptance checks, reads the diff | edit |
 
@@ -24,6 +25,11 @@ the planner's conversation stays short, and every later turn is cheaper to send.
 the cost. Writing code to a clear spec is Sonnet's sweet spot. Judgement (what to build, how to
 split it) stays with the planner. A spec that is precise enough is what makes the cheaper model
 good enough.
+
+**Why a critic for specs** (added 2026-12-16). The `reviewer` checks code against the spec, so a
+mistake in the spec itself gets built faithfully. The planner reads past gaps in its own spec,
+because it knows what was meant. The critic starts without the conversation, as the implementer
+will, and so trips over them. It gets Opus because finding what's missing is judgement, not reading.
 
 ## The task board
 
@@ -93,6 +99,12 @@ and holds only code. Why (changed 2026-12-12): the main checkout stays on `maste
 that lived only on its task branch was invisible there until the code was merged. The task's
 own PR still links its spec, and later clarifications to the spec go on the task branch.
 Reordering tasks or adding an idea needs no PR, only the board.
+
+Before opening the planning PR, ask the `spec-critic` to check the spec. Give it only the spec path
+and the worktree; explaining the background would hide the gaps it should find. The planner fixes
+the clear mistakes and brings the human only the points that need a decision. One round is enough.
+Skip it for small tasks (014a, for example): Opus costs more. It's on trial with 016 and 003b; if it
+finds nothing useful there, remove it.
 
 ## Running tasks in parallel
 
