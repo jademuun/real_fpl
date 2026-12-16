@@ -1,6 +1,6 @@
 # 004a: Last-season features
 
-Status: later (finish before August 2027)   ·   Area: model + ingest   ·   Model tier: sonnet   ·   After: 004
+Area: model + ingest   ·   Model tier: sonnet   ·   After: 004
 
 ## Goal
 Every look-back restarts in August, so before GW2 the model describes a player by one match.
@@ -34,7 +34,6 @@ Agreed with Erik 2026-12-15; split out of 004.
 - `src/real_fpl/features/target.py` and/or `model_rows.py`
 - `docs/modelling.md`
 - `tests/test_features.py`
-- `PLAN.md` (only this task's line)
 
 ## Acceptance checks
 - [ ] `uv run pytest -q` passes, incl. `test_no_feature_sees_the_future`

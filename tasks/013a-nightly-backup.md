@@ -1,6 +1,6 @@
 # 013a: Nightly backup on the server
 
-Status: todo (after 013)   ·   Area: ingest   ·   Model tier: sonnet
+Area: ingest   ·   Model tier: sonnet
 
 ## Goal
 Every night the server saves every Postgres database and the raw archive to its second disk, so a failed main

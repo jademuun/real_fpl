@@ -1,6 +1,6 @@
 # 010: "Points if he plays" next to each prediction
 
-Status: todo   ·   Area: model + ui   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
+Area: model + ui   ·   Model tier: sonnet (planned with the main agent 2026-12-12)
 
 **Start only after 001 (Risers) and 003 (two-part model) are merged into `master`**; rebase
 this branch onto `master` first. It builds on 003's code and touches the same web files as 001.

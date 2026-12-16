@@ -25,9 +25,34 @@ the cost. Writing code to a clear spec is Sonnet's sweet spot. Judgement (what t
 split it) stays with the planner. A spec that is precise enough is what makes the cheaper model
 good enough.
 
+## The task board
+
+The private Notion page `real_fpl` has one card per task and idea: its state, its order, what it
+waits for, a description in plain words, and links to the spec and the PR. The spec in `tasks/`
+holds the technical detail and has no status line.
+
+**Why the state isn't in git** (changed 2026-12-16): it used to live in `PLAN.md` and in each spec's
+status line. Git keeps one version of a file per branch. That's right for code, but a task has only
+one state, so every branch showed a different plan. A spec does belong to a version of the code, so
+it stays in git, where the subagents read it.
+
+The planner keeps the board current, because nothing updates it automatically:
+
+| When | Card |
+|---|---|
+| a new idea, or a spec is written | create it in Idea, or move it to Todo and add the spec link |
+| the task's worktree is created | In progress |
+| the code goes to the `reviewer` | Review |
+| the PR is opened | add the PR link |
+| the PR is merged and nothing is left to do (a backfill, for example) | Done |
+
+- Each planning session starts by comparing the board with `gh pr list --state all` and fixing any
+  card that is behind.
+- Why we chose an order goes on the card; lasting modelling decisions go in `docs/modelling.md`.
+- The repo is public and the board isn't, so don't put links to the board in the repo.
+
 ## Files
 
-- `PLAN.md`: the short index: Now / Next / Later, one line per task.
 - `tasks/NNN-name.md`: one self-contained spec (goal, context, files to touch, acceptance checks,
   out of scope). Copy `tasks/_TEMPLATE.md`. An implementer should need nothing else.
 - `CLAUDE.md`: rules only, kept short because it loads into every session and subagent.
@@ -63,16 +88,16 @@ git branch -d task/001-risers                    # -d refuses if the branch isn'
 ```
 
 New specs reach `master` first, through a small **planning PR** on branch `plan/NNN-name`
-that holds only the spec and its `PLAN.md` line. The human merges it, then the task branch
-starts from that `master` and holds only code. Why (changed 2026-12-12): the main checkout
-stays on `master`, so a spec that lived only on its task branch was invisible there until
-the code was merged, and `PLAN.md` on `master` didn't show what was planned. The task's
-own PR still links its spec, and the spec's later edits (status line, clarifications) go
-on the task branch.
+that holds only the spec. The human merges it, then the task branch starts from that `master`
+and holds only code. Why (changed 2026-12-12): the main checkout stays on `master`, so a spec
+that lived only on its task branch was invisible there until the code was merged. The task's
+own PR still links its spec, and later clarifications to the spec go on the task branch.
+Reordering tasks or adding an idea needs no PR, only the board.
 
 ## Running tasks in parallel
 
-Only when the specs' "Files to touch" lists don't overlap. `PLAN.md` names the serial chains.
+Only when the specs' "Files to touch" lists don't overlap. Chains of tasks that
+share files are linked on the board with "Waits for".
 Overlapping tasks in parallel cost more than they save: the second branch must be rebased and its
 conflicts resolved, often by re-doing the work.
 

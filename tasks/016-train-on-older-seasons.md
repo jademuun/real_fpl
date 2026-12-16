@@ -1,6 +1,6 @@
 # 016: Does training on 2022-23 and 2023-24 help? (an experiment)
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-16)   ·   After: 015 (backfill done)
+Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-16)   ·   After: 015 (backfill done)
 
 ## Goal
 Find out whether two older seasons make predictions better, and whether they should count for less.
@@ -79,7 +79,6 @@ weights. The data stays: 003b and 004a use it.
 - Step 2: `src/real_fpl/model/train.py`, `src/real_fpl/model/evaluate.py`,
   `src/real_fpl/model/__init__.py`, `src/real_fpl/cli.py` (season names in the printed headings),
   `docs/contracts.md` (if it names versions), their tests
-- `PLAN.md` and this file: status lines only
 
 ## Acceptance checks
 Step 1:

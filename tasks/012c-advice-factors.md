@@ -1,6 +1,6 @@
 # 012c: Advice factors in code (bench cover, fixtures, price urgency, ...)
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-14)
+Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-14)
 
 ## Goal
 Compute, per squad player and per transfer candidate, the factors the LLM will weigh in 012d,

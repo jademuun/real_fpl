@@ -1,6 +1,6 @@
 # 009: Use the return date in injury news
 
-Status: todo   ·   Area: model   ·   Model tier: sonnet
+Area: model   ·   Model tier: sonnet
 
 ## Goal
 Parse dates from `news` ("Suspended until 5 Dec", "Expected back 2 Dec") so the availability

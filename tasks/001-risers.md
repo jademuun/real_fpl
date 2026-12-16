@@ -1,6 +1,6 @@
 # 001: "Risers" page: players whose output just changed
 
-Status: todo   ·   Area: ui   ·   Model tier: sonnet
+Area: ui   ·   Model tier: sonnet
 
 ## Goal
 Spot a player whose output jumped (bench to 90 minutes, pts/90 or xGI/90 up) before his price
