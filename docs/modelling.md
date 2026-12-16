@@ -409,10 +409,10 @@ tuple `FEATURES_LAST`; v1 and v2 do not read them. Step 1 only: the experiment i
 
 - **Test season, check b, first: the difference is above 0.** On `trees_v2_avail`, horizon 0,
   deadlines 4, 12, 13, 14, 15 (n=3,359, 679 players), `last` minus base is **+0.0025**, 95% interval
-  [-0.0553, +0.0611]. The same rows without the flag: -0.0537 [-0.1187, +0.0113]. So FPL's flag
-  already covers the gain on these rows: base's MSE falls 4.5465 -> 4.3719 with the flag, `last`'s
-  only 4.4928 -> 4.3745. This check can rule out clear harm but cannot prove a gain (3,359 rows),
-  and the variant is not dropped by it (interval not wholly above 0).
+  [-0.0553, +0.0611]. The same rows without the flag: -0.0537 [-0.1187, +0.0113]. The estimate
+  goes from a gain to nothing once the flag is applied, which is what we'd see if the flag already
+  covered it, but both intervals include 0 and are too wide to tell. Five deadlines can't show
+  whether the gain survives the flag. The variant is not dropped (interval not wholly above 0).
 - **Validation (2025-26): `last` passes all three lines.** `last+streak` passes too, but does not
   add enough on top of `last` for the choice rule. Chosen: **`last`**.
 - **Test, check a:** all rows, deciding GW <= 15 (n=25,766, 679 players): `last` minus base
@@ -454,7 +454,7 @@ whole interval below 0, so the streak does not add, and `last` is chosen.
 Reported, not judged: the bias change from base for `last` is GKP +0.015 [+0.003, +0.027], DEF
 +0.010 [-0.000, +0.019], MID -0.003 [-0.010, +0.004], FWD +0.011 [-0.011, +0.033]. MID's jump
 after decision_gw 19 stays (base +0.013 -> +0.073, `last` +0.009 -> +0.071). The "points if he
-plays" table shows S v1 is lower than the v2 versions (bias -0.217 against about -0.01 to -0.02).
+plays" table shows S v1 is lower than the v2 versions (bias -0.217 against -0.010 for base and -0.025 for `last`).
 
 ### Every table (script output, verbatim)
 
