@@ -34,8 +34,8 @@ import pandas as pd
 # means inside H). Fixed by the spec, not tuned.
 K_LEAGUE = 100
 
-# Chosen on 2024-25 team xG only (scripts/experiment_ratings.py --grid; the table is in
-# docs/modelling.md). K: the prior's weight, in matches. RHO: how much of last season's
+# Chosen on 2024-25 team xG only (`git show 1112bdd:scripts/experiment_ratings.py`, --grid; the
+# table is in docs/modelling.md). K: the prior's weight, in matches. RHO: how much of last season's
 # deviation from average carries over (1 = all of it, 0.5 = half).
 K = 25
 RHO = 1.0
