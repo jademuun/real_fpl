@@ -1074,3 +1074,444 @@ NOTE: C equals or beats B on trees_v3: write down 'plain xG matchups' as a follo
 B passes validation: False
 B fails: the test season was not loaded or scored.
 ```
+
+
+## Walk-forward, 017
+
+Experiment, nothing ships: no prediction, table or `train` output changed. Code:
+`src/real_fpl/model/walk_forward.py`, `scripts/walk_forward.py`, tests in `tests/test_walk_forward.py`.
+The code, the tests and the verdict rules were committed (470a94e) before any walk-forward result
+was seen; no rule, limit or setting was changed afterwards, and no bug was found after the results.
+
+Method as in the spec: a fit at deadline t uses the earlier seasons (2024-25; 2024-25 + 2025-26) and
+this season's rows with `gameweek < t`; frozen = the GW2 fit, every 4 = GW2, 6, 10, ..., weekly = every
+deadline (51 fits of 3 models, 37 on 2025-26 and 14 on 2026-27, all with one set of settings:
+`trees_v1` poisson/200 trees; `trees_v3` poisson/200 trees, k=5, P of 200 iterations). 2026-27 only
+through GW15 (decision_gw and gameweek), n = 25,766. Run on the laptop with 7 processes x 2 threads;
+about 3 minutes for the 51 fits (the one timed fit: 9 s; estimate printed first: about 2 min), plus
+about 2 minutes for the frozen check and `train.run`.
+
+**Frozen equals `train`**: `trees_v1` and `trees_v3` frozen have the same n, RMSE, Poisson deviance and
+bias as `train`'s validation report (n = 84,196) and test report (n = 25,766); they agree to 6
+decimals (printed in the run log), so the check was passed before the full run.
+
+### Verdicts
+
+Question 1, weekly minus frozen, MSE, both 95% intervals (player / match), by the rule from the spec:
+
+| model | season | difference | by player | by match | verdict |
+|---|---|---|---|---|---|
+| trees_v1 | 2025-26 | -0.0364 | [-0.0627, -0.0136] | [-0.0614, -0.0104] | refitting helps |
+| trees_v1 | 2026-27 | -0.0129 | [-0.0383, +0.0081] | [-0.0386, +0.0153] | can't tell |
+| trees_v3 | 2025-26 | -0.0159 | [-0.0338, +0.0015] | [-0.0371, +0.0070] | can't tell |
+| trees_v3 | 2026-27 | -0.0379 | [-0.0604, -0.0165] | [-0.0803, -0.0047] | refitting helps |
+| trees_v3_without | 2025-26 | -0.0169 | [-0.0337, +0.0000] | [-0.0370, +0.0055] | can't tell |
+| trees_v3_without | 2026-27 | -0.0331 | [-0.0553, -0.0102] | [-0.0643, -0.0034] | refitting helps |
+
+Every 4 minus frozen and weekly minus every 4 are in the report below. "Every 4 is enough" (weekly
+minus every 4 = "no real difference") holds for every model on both seasons, but the rule is lenient
+here: every interval for weekly minus every 4 lies within +-0.03, even where it excludes 0
+(`trees_v1` 2025-26: -0.0124, both intervals wholly below 0).
+
+**What decides: `trees_v1` on 2026-27 is "can't tell"**. By the table in the spec the proposal is: the
+current test stays; look again after the season, once 016a has used GW16 on. Erik takes the final
+decision. The others do **not** agree with it: `trees_v1` on 2025-26 says "refitting helps"
+(but 2025-26 leans towards frozen: see the caveat in the spec, so a gain there is believable), and
+`trees_v3` and `trees_v3_without` on 2026-27 say "refitting helps". All six point estimates are
+negative (weekly better), between -0.013 and -0.038. 2026-27 has only 14 gameweeks to resample, so
+its by-match interval is rough.
+
+Question 2 (`minutes_last`, `trees_v3` minus `trees_v3_without`): 2025-26: frozen -0.0668 ("better"),
+weekly -0.0658 ("better"), change +0.0010; 2026-27: frozen -0.0561 ("better"), weekly -0.0609
+("better"), change -0.0048. The verdicts agree on both seasons. `minutes_last` was a clear gain,
+so agreement shows only that walk-forward sees a clear effect, not that it judges close calls the
+same way. The interval widths are 0.033-0.058 under both schedules, so the schedule does not change
+how well a gain of this size is measured.
+
+### Did our expectations hold?
+
+- "Little gain for v3": held on 2025-26 (-0.016, can't tell), not on 2026-27 (-0.038, helps).
+- "A gain grows through the season on 2025-26": no. By phase (weekly minus frozen) `trees_v1` is
+  -0.060, -0.006, -0.048 and `trees_v3` -0.013, -0.005, -0.031 (GW2-13, 14-26, 27-38): not growing, and
+  the deadline-by-deadline curve is noisy (weekly better at 27 of 37 deadlines for v1, 26 for v3).
+  On 2026-27 v3's phases are -0.034 and -0.042; v1's -0.022 and -0.003.
+- "A larger gain for `trees_v1` than v3 on 2025-26": yes (-0.036 against -0.016), and the reason is the
+  one written down: `trees_v1`'s bias for DEF is -0.197 frozen (about -0.2 in every part of the
+  season) and -0.059 weekly (-0.118, -0.044, -0.019 by part), because only rows of the new season
+  teach it DC points.
+
+Full report (`scripts/walk_forward.py`, the table of scores per schedule, question 1 with intervals,
+the curves, DC and question 2, for each season; the per-deadline rows of `trees_v3_without` are
+left out):
+
+```
+====================================================================================================
+SEASON 2025-26
+====================================================================================================
+
+-- 1. scores per schedule (n, rmse, mse, poisson_dev, bias)
+
+trees_v1
+schedule                     group     n   rmse    mse  poisson_dev    bias
+  frozen                       all 84196 1.9881 3.9525       1.6252 -0.0775
+  frozen                       GKP  9699 1.4362 2.0626       1.0055 -0.0452
+  frozen                       DEF 27579 2.1733 4.7232       2.0054 -0.1970
+  frozen                       MID 37650 1.9377 3.7548       1.5115 -0.0246
+  frozen                       FWD  9268 2.1072 4.4402       1.6043  0.0292
+  frozen regulars (minutes_l4>=60) 19295 3.1448 9.8899       2.9405 -0.2216
+  frozen                       h=0 28905 1.9576 3.8323       1.5188 -0.0893
+  frozen                       h=1 28065 1.9923 3.9691       1.6434 -0.0768
+  frozen                       h=2 27226 2.0157 4.0631       1.7195 -0.0658
+ every 4                       all 84196 1.9820 3.9285       1.6070 -0.0143
+ every 4                       GKP  9699 1.4270 2.0363       0.9818 -0.0132
+ every 4                       DEF 27579 2.1616 4.6727       1.9734 -0.0740
+ every 4                       MID 37650 1.9356 3.7464       1.4986  0.0258
+ every 4                       FWD  9268 2.1057 4.4339       1.6114 -0.0001
+ every 4 regulars (minutes_l4>=60) 19295 3.1323 9.8114       2.9049 -0.0330
+ every 4                       h=0 28905 1.9495 3.8007       1.5002 -0.0251
+ every 4                       h=1 28065 1.9855 3.9423       1.6231 -0.0139
+ every 4                       h=2 27226 2.0124 4.0499       1.7039 -0.0031
+  weekly                       all 84196 1.9789 3.9161       1.5991 -0.0088
+  weekly                       GKP  9699 1.4220 2.0222       0.9769 -0.0100
+  weekly                       DEF 27579 2.1583 4.6582       1.9650 -0.0594
+  weekly                       MID 37650 1.9331 3.7370       1.4916  0.0275
+  weekly                       FWD  9268 2.1018 4.4176       1.5981 -0.0043
+  weekly regulars (minutes_l4>=60) 19295 3.1298 9.7959       2.8970 -0.0028
+  weekly                       h=0 28905 1.9455 3.7851       1.4903 -0.0199
+  weekly                       h=1 28065 1.9843 3.9373       1.6171 -0.0083
+  weekly                       h=2 27226 2.0083 4.0334       1.6961  0.0024
+
+trees_v3
+schedule                     group     n   rmse    mse  poisson_dev    bias
+  frozen                       all 84196 1.9616 3.8479       1.5612  0.0068
+  frozen                       GKP  9699 1.4140 1.9993       0.9524 -0.0304
+  frozen                       DEF 27579 2.1375 4.5690       1.9110 -0.0396
+  frozen                       MID 37650 1.9127 3.6586       1.4605  0.0416
+  frozen                       FWD  9268 2.0990 4.4058       1.5662  0.0424
+  frozen regulars (minutes_l4>=60) 19295 3.1161 9.7099       2.8597  0.0335
+  frozen                       h=0 28905 1.9201 3.6868       1.4371 -0.0081
+  frozen                       h=1 28065 1.9706 3.8834       1.5867  0.0087
+  frozen                       h=2 27226 1.9956 3.9823       1.6666  0.0206
+ every 4                       all 84196 1.9576 3.8322       1.5525  0.0039
+ every 4                       GKP  9699 1.4073 1.9805       0.9447 -0.0134
+ every 4                       DEF 27579 2.1313 4.5424       1.8988 -0.0290
+ every 4                       MID 37650 1.9095 3.6461       1.4499  0.0321
+ every 4                       FWD  9268 2.1006 4.4127       1.5746  0.0056
+ every 4 regulars (minutes_l4>=60) 19295 3.1108 9.6772       2.8467  0.0340
+ every 4                       h=0 28905 1.9153 3.6685       1.4270 -0.0059
+ every 4                       h=1 28065 1.9653 3.8625       1.5760  0.0028
+ every 4                       h=2 27226 1.9937 3.9747       1.6614  0.0155
+  weekly                       all 84196 1.9576 3.8321       1.5519  0.0056
+  weekly                       GKP  9699 1.4090 1.9851       0.9456 -0.0133
+  weekly                       DEF 27579 2.1327 4.5485       1.9017 -0.0215
+  weekly                       MID 37650 1.9091 3.6447       1.4470  0.0310
+  weekly                       FWD  9268 2.0962 4.3941       1.5717  0.0025
+  weekly regulars (minutes_l4>=60) 19295 3.1087 9.6637       2.8449  0.0432
+  weekly                       h=0 28905 1.9156 3.6696       1.4265 -0.0036
+  weekly                       h=1 28065 1.9643 3.8587       1.5738  0.0040
+  weekly                       h=2 27226 1.9943 3.9770       1.6625  0.0168
+
+trees_v3_without
+schedule                     group     n   rmse    mse  poisson_dev    bias
+  frozen                       all 84196 1.9786 3.9147       1.6041  0.0020
+  frozen                       GKP  9699 1.4362 2.0626       1.0055 -0.0452
+  frozen                       DEF 27579 2.1548 4.6432       1.9555 -0.0492
+  frozen                       MID 37650 1.9311 3.7292       1.5009  0.0444
+  frozen                       FWD  9268 2.1068 4.4385       1.6041  0.0319
+  frozen regulars (minutes_l4>=60) 19295 3.1243 9.7610       2.8866 -0.0050
+  frozen                       h=0 28905 1.9457 3.7857       1.4982 -0.0094
+  frozen                       h=1 28065 1.9830 3.9322       1.6217  0.0025
+  frozen                       h=2 27226 2.0084 4.0335       1.6983  0.0135
+ every 4                       all 84196 1.9788 3.9155       1.5982  0.0087
+ every 4                       GKP  9699 1.4272 2.0370       0.9821 -0.0123
+ every 4                       DEF 27579 2.1559 4.6480       1.9549 -0.0248
+ every 4                       MID 37650 1.9301 3.7254       1.4918  0.0383
+ every 4                       FWD  9268 2.1152 4.4743       1.6137  0.0102
+ every 4 regulars (minutes_l4>=60) 19295 3.1279 9.7835       2.8873  0.0368
+ every 4                       h=0 28905 1.9473 3.7918       1.4957 -0.0018
+ every 4                       h=1 28065 1.9823 3.9294       1.6137  0.0082
+ every 4                       h=2 27226 2.0081 4.0324       1.6911  0.0203
+  weekly                       all 84196 1.9743 3.8978       1.5897  0.0090
+  weekly                       GKP  9699 1.4230 2.0250       0.9795 -0.0100
+  weekly                       DEF 27579 2.1509 4.6263       1.9453 -0.0207
+  weekly                       MID 37650 1.9262 3.7103       1.4826  0.0364
+  weekly                       FWD  9268 2.1099 4.4515       1.6055  0.0059
+  weekly regulars (minutes_l4>=60) 19295 3.1196 9.7318       2.8726  0.0480
+  weekly                       h=0 28905 1.9417 3.7703       1.4863 -0.0014
+  weekly                       h=1 28065 1.9787 3.9151       1.6051  0.0089
+  weekly                       h=2 27226 2.0038 4.0153       1.6836  0.0201
+
+-- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by match
+trees_v1          weekly - frozen    -0.0364  by player [-0.0627, -0.0136]  by match [-0.0614, -0.0104]  -> refitting helps
+trees_v1          every 4 - frozen   -0.0240  by player [-0.0473, -0.0030]  by match [-0.0462, -0.0004]  -> refitting helps
+trees_v1          weekly - every 4   -0.0124  by player [-0.0240, -0.0012]  by match [-0.0238, -0.0010]  -> no real difference
+trees_v3          weekly - frozen    -0.0159  by player [-0.0338, +0.0015]  by match [-0.0371, +0.0070]  -> can't tell
+trees_v3          every 4 - frozen   -0.0157  by player [-0.0321, +0.0013]  by match [-0.0343, +0.0042]  -> can't tell
+trees_v3          weekly - every 4   -0.0002  by player [-0.0089, +0.0083]  by match [-0.0084, +0.0086]  -> no real difference
+trees_v3_without  weekly - frozen    -0.0169  by player [-0.0337, +0.0000]  by match [-0.0370, +0.0055]  -> can't tell
+trees_v3_without  every 4 - frozen   +0.0008  by player [-0.0169, +0.0178]  by match [-0.0197, +0.0225]  -> no real difference
+trees_v3_without  weekly - every 4   -0.0177  by player [-0.0262, -0.0092]  by match [-0.0257, -0.0095]  -> no real difference
+
+-- 3. curve trees_v1: per deadline (weekly better in 27 of 37)
+ deadline    n  frozen  weekly    diff
+        2 2070  4.6914  4.6914  0.0000
+        3 2115  4.0609  4.0252 -0.0357
+        4 2136  4.0518  3.9625 -0.0893
+        5 2220  3.7485  3.6595 -0.0890
+        6 2223  4.1170  3.9843 -0.1327
+        7 2226  4.2351  4.1971 -0.0379
+        8 2229  4.1894  4.0915 -0.0980
+        9 2235  4.1983  4.1445 -0.0538
+       10 2238  4.3184  4.2756 -0.0428
+       11 2241  4.3745  4.3279 -0.0466
+       12 2256  4.4762  4.5082  0.0320
+       13 2265  4.3724  4.2562 -0.1162
+       14 2265  4.5267  4.4811 -0.0456
+       15 2274  4.3036  4.2536 -0.0500
+       16 2277  4.3840  4.4277  0.0437
+       17 2280  4.4373  4.5046  0.0673
+       18 2310  4.3462  4.3232 -0.0230
+       19 2325  4.0540  4.0351 -0.0189
+       20 2340  3.7483  3.7252 -0.0231
+       21 2370  3.7152  3.6771 -0.0382
+       22 2385  3.8280  3.8683  0.0403
+       23 2397  3.8520  3.7965 -0.0555
+       24 2486  3.6653  3.6717  0.0064
+       25 2511  3.5885  3.6058  0.0173
+       26 2530  3.6209  3.6156 -0.0053
+       27 2451  3.6071  3.5901 -0.0169
+       28 2454  3.6190  3.5220 -0.0971
+       29 2296  3.7018  3.5436 -0.1582
+       30 2299  3.8582  3.7679 -0.0903
+       31 2552  3.8576  3.8974  0.0398
+       32 2475  3.7374  3.7553  0.0180
+       33 2478  3.4937  3.4826 -0.0111
+       34 2321  3.5941  3.5066 -0.0875
+       35 2572  3.5741  3.4505 -0.1236
+       36 2578  3.5427  3.4906 -0.0520
+       37 1676  3.3250  3.3824  0.0574
+       38  840  3.3685  3.3640 -0.0045
+deadlines     n  frozen  weekly  weekly - frozen
+   GW2-13 26454  4.2355  4.1761          -0.0595
+  GW14-26 30750  3.9944  3.9880          -0.0064
+  GW27-38 26992  3.6275  3.5795          -0.0480
+
+-- 3. curve trees_v3: per deadline (weekly better in 26 of 37)
+ deadline    n  frozen  weekly    diff
+        2 2070  4.7274  4.7274  0.0000
+        3 2115  3.9976  4.0465  0.0489
+        4 2136  3.9851  3.9817 -0.0034
+        5 2220  3.7572  3.6252 -0.1320
+        6 2223  4.0203  3.9538 -0.0665
+        7 2226  4.0986  4.0696 -0.0291
+        8 2229  4.0599  4.0266 -0.0333
+        9 2235  3.9955  3.9838 -0.0117
+       10 2238  4.1286  4.1136 -0.0150
+       11 2241  4.1935  4.2573  0.0638
+       12 2256  4.3985  4.4673  0.0688
+       13 2265  4.2703  4.2219 -0.0484
+       14 2265  4.3359  4.3434  0.0075
+       15 2274  4.2655  4.2533 -0.0121
+       16 2277  4.2800  4.3546  0.0746
+       17 2280  4.5002  4.4274 -0.0729
+       18 2310  4.1462  4.1361 -0.0102
+       19 2325  3.8096  3.8028 -0.0067
+       20 2340  3.6111  3.6604  0.0494
+       21 2370  3.5830  3.5999  0.0168
+       22 2385  3.7485  3.7091 -0.0394
+       23 2397  3.6341  3.6264 -0.0077
+       24 2486  3.5830  3.5040 -0.0790
+       25 2511  3.4545  3.4886  0.0340
+       26 2530  3.5563  3.5392 -0.0171
+       27 2451  3.5272  3.5079 -0.0193
+       28 2454  3.4506  3.4412 -0.0094
+       29 2296  3.5111  3.4698 -0.0413
+       30 2299  3.8207  3.7883 -0.0324
+       31 2552  3.8297  3.7688 -0.0608
+       32 2475  3.6901  3.6598 -0.0303
+       33 2478  3.3362  3.3155 -0.0207
+       34 2321  3.4420  3.3886 -0.0535
+       35 2572  3.5062  3.4951 -0.0111
+       36 2578  3.5091  3.4326 -0.0765
+       37 1676  3.2823  3.3056  0.0233
+       38  840  3.3234  3.3351  0.0117
+deadlines     n  frozen  weekly  weekly - frozen
+   GW2-13 26454  4.1342  4.1208          -0.0134
+  GW14-26 30750  3.8743  3.8691          -0.0051
+  GW27-38 26992  3.5373  3.5068          -0.0305
+
+-- 3. curve trees_v3_without: per deadline (weekly better in 22 of 37)  (per-deadline rows left out here; the phase rows follow)
+deadlines     n  frozen  weekly  weekly - frozen
+   GW2-13 26454  4.1946  4.1618          -0.0328
+  GW14-26 30750  3.9740  3.9800           0.0060
+  GW27-38 26992  3.5728  3.5455          -0.0274
+
+-- 4. DC: trees_v1 bias for DEF on 2025-26, frozen vs weekly
+all DEF: {'frozen': -0.197, 'every 4': -0.074, 'weekly': -0.0594}
+deadlines     n  frozen  weekly  weekly - frozen
+   GW2-13  8742 -0.2172 -0.1177           0.0996
+  GW14-26 10104 -0.1907 -0.0442           0.1466
+  GW27-38  8733 -0.1840 -0.0187           0.1653
+
+-- 5. QUESTION 2: trees_v3 - trees_v3_without (MSE)
+frozen  -0.0668  by player [-0.0861, -0.0493] (width 0.0368)  by match [-0.0853, -0.0473] (width 0.0380)  -> better
+weekly  -0.0658  by player [-0.0827, -0.0494] (width 0.0333)  by match [-0.0840, -0.0468] (width 0.0372)  -> better
+change (weekly's difference minus frozen's): +0.0010; verdicts agree: True
+
+====================================================================================================
+SEASON 2026-27
+====================================================================================================
+
+-- 1. scores per schedule (n, rmse, mse, poisson_dev, bias)
+
+trees_v1
+schedule                     group     n   rmse     mse  poisson_dev    bias
+  frozen                       all 25766 2.1437  4.5955       1.8748 -0.0298
+  frozen                       GKP  2850 1.6218  2.6304       0.9746 -0.0883
+  frozen                       DEF  8404 2.2464  5.0463       2.1817 -0.0352
+  frozen                       MID 11473 2.1253  4.5170       1.8450 -0.0087
+  frozen                       FWD  3039 2.3427  5.4882       1.9828 -0.0392
+  frozen regulars (minutes_l4>=60)  7030 3.1773 10.0951       2.9287 -0.1437
+  frozen                       h=0  9267 2.1067  4.4381       1.7340 -0.0379
+  frozen                       h=1  8588 2.1435  4.5945       1.8841 -0.0261
+  frozen                       h=2  7911 2.1866  4.7811       2.0296 -0.0242
+ every 4                       all 25766 2.1431  4.5928       1.8721 -0.0300
+ every 4                       GKP  2850 1.6186  2.6197       0.9631 -0.0782
+ every 4                       DEF  8404 2.2485  5.0559       2.1903 -0.0325
+ every 4                       MID 11473 2.1238  4.5106       1.8383 -0.0135
+ every 4                       FWD  3039 2.3394  5.4728       1.9721 -0.0401
+ every 4 regulars (minutes_l4>=60)  7030 3.1790 10.1058       2.9297 -0.1266
+ every 4                       h=0  9267 2.1035  4.4249       1.7265 -0.0381
+ every 4                       h=1  8588 2.1437  4.5953       1.8853 -0.0266
+ every 4                       h=2  7911 2.1879  4.7868       2.0283 -0.0243
+  weekly                       all 25766 2.1407  4.5826       1.8710 -0.0245
+  weekly                       GKP  2850 1.6163  2.6124       0.9600 -0.0733
+  weekly                       DEF  8404 2.2476  5.0517       2.1918 -0.0332
+  weekly                       MID 11473 2.1196  4.4925       1.8327 -0.0049
+  weekly                       FWD  3039 2.3394  5.4730       1.9827 -0.0288
+  weekly regulars (minutes_l4>=60)  7030 3.1728 10.0667       2.9202 -0.1111
+  weekly                       h=0  9267 2.1021  4.4186       1.7271 -0.0351
+  weekly                       h=1  8588 2.1398  4.5787       1.8837 -0.0199
+  weekly                       h=2  7911 2.1861  4.7788       2.0257 -0.0172
+
+trees_v3
+schedule                     group     n   rmse     mse  poisson_dev    bias
+  frozen                       all 25766 2.1376  4.5695       1.8392 -0.0135
+  frozen                       GKP  2850 1.6215  2.6293       0.9430 -0.0972
+  frozen                       DEF  8404 2.2396  5.0156       2.1466 -0.0077
+  frozen                       MID 11473 2.1179  4.4856       1.8098  0.0061
+  frozen                       FWD  3039 2.3391  5.4715       1.9412 -0.0253
+  frozen regulars (minutes_l4>=60)  7030 3.1868 10.1560       2.9347 -0.1136
+  frozen                       h=0  9267 2.0815  4.3327       1.6586 -0.0155
+  frozen                       h=1  8588 2.1439  4.5962       1.8645 -0.0151
+  frozen                       h=2  7911 2.1949  4.8177       2.0234 -0.0094
+ every 4                       all 25766 2.1307  4.5397       1.8297 -0.0138
+ every 4                       GKP  2850 1.6060  2.5794       0.9250 -0.0830
+ every 4                       DEF  8404 2.2335  4.9883       2.1435 -0.0049
+ every 4                       MID 11473 2.1120  4.4604       1.7997  0.0025
+ every 4                       FWD  3039 2.3317  5.4368       1.9236 -0.0353
+ every 4 regulars (minutes_l4>=60)  7030 3.1731 10.0688       2.9072 -0.0934
+ every 4                       h=0  9267 2.0760  4.3097       1.6503 -0.0142
+ every 4                       h=1  8588 2.1345  4.5563       1.8533 -0.0171
+ every 4                       h=2  7911 2.1889  4.7911       2.0142 -0.0100
+  weekly                       all 25766 2.1288  4.5316       1.8278 -0.0139
+  weekly                       GKP  2850 1.6048  2.5755       0.9173 -0.0783
+  weekly                       DEF  8404 2.2301  4.9734       2.1388 -0.0096
+  weekly                       MID 11473 2.1108  4.4556       1.7966  0.0039
+  weekly                       FWD  3039 2.3305  5.4313       1.9393 -0.0322
+  weekly regulars (minutes_l4>=60)  7030 3.1704 10.0514       2.9053 -0.0864
+  weekly                       h=0  9267 2.0796  4.3247       1.6547 -0.0151
+  weekly                       h=1  8588 2.1282  4.5293       1.8464 -0.0138
+  weekly                       h=2  7911 2.1855  4.7764       2.0103 -0.0125
+
+trees_v3_without
+schedule                     group     n   rmse     mse  poisson_dev    bias
+  frozen                       all 25766 2.1507  4.6256       1.8805 -0.0099
+  frozen                       GKP  2850 1.6338  2.6693       0.9775 -0.0977
+  frozen                       DEF  8404 2.2593  5.1045       2.1958  0.0040
+  frozen                       MID 11473 2.1231  4.5076       1.8353  0.0023
+  frozen                       FWD  3039 2.3624  5.5810       2.0258 -0.0121
+  frozen regulars (minutes_l4>=60)  7030 3.1937 10.1997       2.9558 -0.1262
+  frozen                       h=0  9267 2.1101  4.4524       1.7354 -0.0149
+  frozen                       h=1  8588 2.1517  4.6300       1.8931 -0.0087
+  frozen                       h=2  7911 2.1963  4.8237       2.0366 -0.0053
+ every 4                       all 25766 2.1461  4.6057       1.8723 -0.0127
+ every 4                       GKP  2850 1.6259  2.6436       0.9692 -0.0812
+ every 4                       DEF  8404 2.2520  5.0715       2.1876  0.0027
+ every 4                       MID 11473 2.1225  4.5049       1.8332 -0.0032
+ every 4                       FWD  3039 2.3533  5.5381       1.9949 -0.0268
+ every 4 regulars (minutes_l4>=60)  7030 3.1866 10.1547       2.9416 -0.1038
+ every 4                       h=0  9267 2.1033  4.4241       1.7246 -0.0168
+ every 4                       h=1  8588 2.1470  4.6097       1.8864 -0.0125
+ every 4                       h=2  7911 2.1941  4.8140       2.0301 -0.0081
+  weekly                       all 25766 2.1430  4.5925       1.8687 -0.0077
+  weekly                       GKP  2850 1.6217  2.6300       0.9645 -0.0761
+  weekly                       DEF  8404 2.2474  5.0509       2.1835  0.0038
+  weekly                       MID 11473 2.1208  4.4976       1.8289  0.0043
+  weekly                       FWD  3039 2.3502  5.5234       1.9970 -0.0210
+  weekly regulars (minutes_l4>=60)  7030 3.1793 10.1079       2.9264 -0.0891
+  weekly                       h=0  9267 2.1040  4.4268       1.7252 -0.0141
+  weekly                       h=1  8588 2.1454  4.6027       1.8872 -0.0086
+  weekly                       h=2  7911 2.1853  4.7754       2.0169  0.0007
+
+-- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by match
+trees_v1          weekly - frozen    -0.0129  by player [-0.0383, +0.0081]  by match [-0.0386, +0.0153]  -> can't tell
+trees_v1          every 4 - frozen   -0.0027  by player [-0.0249, +0.0166]  by match [-0.0282, +0.0262]  -> no real difference
+trees_v1          weekly - every 4   -0.0102  by player [-0.0245, +0.0045]  by match [-0.0226, +0.0006]  -> no real difference
+trees_v3          weekly - frozen    -0.0379  by player [-0.0604, -0.0165]  by match [-0.0803, -0.0047]  -> refitting helps
+trees_v3          every 4 - frozen   -0.0298  by player [-0.0483, -0.0100]  by match [-0.0541, -0.0087]  -> refitting helps
+trees_v3          weekly - every 4   -0.0081  by player [-0.0236, +0.0050]  by match [-0.0284, +0.0101]  -> no real difference
+trees_v3_without  weekly - frozen    -0.0331  by player [-0.0553, -0.0102]  by match [-0.0643, -0.0034]  -> refitting helps
+trees_v3_without  every 4 - frozen   -0.0199  by player [-0.0374, -0.0029]  by match [-0.0422, +0.0013]  -> can't tell
+trees_v3_without  weekly - every 4   -0.0132  by player [-0.0269, +0.0006]  by match [-0.0247, -0.0022]  -> no real difference
+
+-- 3. curve trees_v1: per deadline (weekly better in 10 of 14)
+ deadline    n  frozen  weekly    diff
+        2 1830  4.6834  4.6834  0.0000
+        3 1878  4.8678  4.7931 -0.0747
+        4 1962  5.0359  5.0322 -0.0036
+        5 1977  4.7743  4.7653 -0.0090
+        6 2001  4.5056  4.4810 -0.0246
+        7 2001  4.2731  4.2900  0.0169
+        8 2004  4.2262  4.1690 -0.0572
+        9 2007  4.3374  4.3521  0.0148
+       10 2010  4.7277  4.7373  0.0096
+       11 2016  4.5616  4.5379 -0.0237
+       12 2022  4.3794  4.3785 -0.0009
+       13 2025  4.5158  4.5089 -0.0069
+       14 1354  4.8269  4.8218 -0.0051
+       15  679  5.0102  4.9859 -0.0243
+deadlines     n  frozen  weekly  weekly - frozen
+    GW2-8 13653  4.6193  4.5977          -0.0216
+   GW9-15 12113  4.5688  4.5656          -0.0032
+
+-- 3. curve trees_v3: per deadline (weekly better in 12 of 14)
+ deadline    n  frozen  weekly    diff
+        2 1830  4.6878  4.6878  0.0000
+        3 1878  4.8515  4.8344 -0.0171
+        4 1962  4.9848  4.9564 -0.0284
+        5 1977  4.6555  4.6126 -0.0429
+        6 2001  4.4762  4.3957 -0.0806
+        7 2001  4.3253  4.2584 -0.0668
+        8 2004  4.1013  4.1038  0.0025
+        9 2007  4.2881  4.2599 -0.0282
+       10 2010  4.7213  4.6711 -0.0503
+       11 2016  4.5455  4.5194 -0.0260
+       12 2022  4.4058  4.3130 -0.0929
+       13 2025  4.4927  4.4538 -0.0389
+       14 1354  4.8740  4.8569 -0.0172
+       15  679  4.9576  4.9381 -0.0195
+deadlines     n  frozen  weekly  weekly - frozen
+    GW2-8 13653  4.5781  4.5442          -0.0339
+   GW9-15 12113  4.5597  4.5174          -0.0424
+
+-- 3. curve trees_v3_without: per deadline (weekly better in 13 of 14)  (per-deadline rows left out here; the phase rows follow)
+deadlines     n  frozen  weekly  weekly - frozen
+    GW2-8 13653  4.6583  4.6195          -0.0388
+   GW9-15 12113  4.5887  4.5620          -0.0267
+
+-- 5. QUESTION 2: trees_v3 - trees_v3_without (MSE)
+frozen  -0.0561  by player [-0.0828, -0.0275] (width 0.0553)  by match [-0.0846, -0.0265] (width 0.0581)  -> better
+weekly  -0.0609  by player [-0.0865, -0.0353] (width 0.0512)  by match [-0.0829, -0.0381] (width 0.0449)  -> better
+change (weekly's difference minus frozen's): -0.0048; verdicts agree: True
+```
