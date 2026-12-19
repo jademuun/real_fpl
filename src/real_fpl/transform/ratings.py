@@ -228,9 +228,3 @@ def rate_seasons(sides: pd.DataFrame, teams: pd.DataFrame, ts: pd.DataFrame,
     cols = ["season", "t", "team", "pl_team_id", "att", "def", "mu", "home", "n_matches"]
     return pd.concat(out, ignore_index=True)[cols] if out else pd.DataFrame(columns=cols)
 
-
-def expected_xg(att_team, def_opp, mu, home, is_home) -> np.ndarray:
-    """mu x att x def x (H at home, else 1/H): the model's xG for a side."""
-    h = np.asarray(home, float)
-    return (np.asarray(mu, float) * np.asarray(att_team, float) * np.asarray(def_opp, float)
-            * np.where(np.asarray(is_home, bool), h, 1.0 / h))

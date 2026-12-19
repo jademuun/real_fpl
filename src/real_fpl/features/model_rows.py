@@ -12,9 +12,10 @@ What is deliberately NOT here, and why:
     season (196 of 380 fixtures changed between September and November), and
     the stored values are the latest ones -- the future leaking in.
   * Set-piece duties: only current values exist for past seasons. Todo.
-  * Schedule-adjusted ratings are NOT in FEATURES: task 005 builds them (transform/ratings.py,
-    the `team_ratings` table, the FEATURES_RATINGS / FEATURES_MATCH_XG / FEATURES_MATCH_XG_PLAIN
-    columns) as an experiment against these plain averages, and no model reads them yet.
+  * Schedule-adjusted club ratings: tried in task 005 (as columns: the ratings, and the xG they
+    expect in the coming match) and not adopted; they did not beat the plain averages above on
+    2025-26 (docs/modelling.md, "Schedule-adjusted ratings, 005"). The maths lives in
+    transform/ratings.py and the result in the `team_ratings` table, which is still built here.
 
 Feature groups:
   player   season-to-date rates (per match listed, per 90 played) and the last
@@ -76,17 +77,6 @@ FEATURES_EX_DC: tuple[str, ...] = tuple(
 # Kept out of FEATURES and FEATURES_EX_DC so v1 doesn't change. (A start streak was tried too
 # and added too little: docs/modelling.md.)
 FEATURES_LAST: tuple[str, ...] = ("minutes_last",)
-
-# Task 005 (an experiment, kept out of FEATURES, FEATURES_EX_DC and FEATURES_LAST so v1-v3 don't
-# change). All are measured at the row's decision_gw, `team` = the player's club, `opp` = this
-# row's opponent. Ratings: transform/ratings.py, the table `team_ratings`.
-#   A  the schedule-adjusted ratings themselves
-#   B  the xG the ratings expect in the coming match: mu x att x def x (H at home, else 1/H)
-#   C  the same formula with plain season averages in place of the ratings (no schedule
-#      adjustment, no carry-over): B against C isolates what the adjustment adds
-FEATURES_RATINGS: tuple[str, ...] = ("team_att", "team_def", "opp_att", "opp_def")
-FEATURES_MATCH_XG: tuple[str, ...] = ("match_xg_for", "match_xg_against")
-FEATURES_MATCH_XG_PLAIN: tuple[str, ...] = ("match_xg_for_plain", "match_xg_against_plain")
 
 # What the DC formula reads: his own hits and appearances so far, and the hit share of his
 # position. Not model features, but just as bound to the past, so the leakage test covers them.
@@ -291,22 +281,7 @@ FINAL_STEPS: tuple[str, ...] = (
         orr.xg_against_pm::double precision AS opp_xg_against_pm,
         orr.gf_pm::double precision AS opp_gf_pm, orr.ga_pm::double precision AS opp_ga_pm,
         orr.xg_for_l6::double precision AS opp_xg_for_l6,
-        orr.xg_against_l6::double precision AS opp_xg_against_l6,
-
-        -- task 005 (experiment columns, see FEATURES_RATINGS and below). The ratings are those
-        -- fitted on matches before r.decision_gw; mu and H are the league level at that deadline.
-        tra.att AS team_att, tra.def AS team_def, ora.att AS opp_att, ora.def AS opp_def,
-        tra.mu * tra.att * ora.def
-            * CASE WHEN r.was_home = 1 THEN tra.home ELSE 1.0 / tra.home END   AS match_xg_for,
-        tra.mu * ora.att * tra.def
-            * CASE WHEN r.was_home = 1 THEN 1.0 / tra.home ELSE tra.home END   AS match_xg_against,
-        -- C: the same formula with att = pm / mu (plain averages as of the same deadline)
-        tra.mu * (tr.xg_for_pm::double precision / NULLIF(tra.mu, 0))
-            * (orr.xg_against_pm::double precision / NULLIF(tra.mu, 0))
-            * CASE WHEN r.was_home = 1 THEN tra.home ELSE 1.0 / tra.home END   AS match_xg_for_plain,
-        tra.mu * (orr.xg_for_pm::double precision / NULLIF(tra.mu, 0))
-            * (tr.xg_against_pm::double precision / NULLIF(tra.mu, 0))
-            * CASE WHEN r.was_home = 1 THEN 1.0 / tra.home ELSE tra.home END   AS match_xg_against_plain
+        orr.xg_against_l6::double precision AS opp_xg_against_l6
     FROM target_rows r
     -- his totals up to and including the as-of match (eligibility guarantees a row)
     JOIN player_running p
@@ -328,11 +303,6 @@ FINAL_STEPS: tuple[str, ...] = (
       ON td.season = r.season AND td.opta_code = r.opta_code AND td.fpl_fixture_id = r.fpl_fixture_id
     LEFT JOIN dc_position dp
       ON dp.season = r.season AND dp.t = r.decision_gw AND dp.position = sp.position
-    -- the club's and the opponent's ratings at this deadline (NULL where there are none)
-    LEFT JOIN team_ratings tra
-      ON tra.season = r.season AND tra.t = r.decision_gw AND tra.team = r.team
-    LEFT JOIN team_ratings ora
-      ON ora.season = r.season AND ora.t = r.decision_gw AND ora.team = r.opponent
     """,
     # Same key as target_rows: a join that fans out would fail loudly here.
     f"CREATE UNIQUE INDEX ix_{TABLE}_key ON {TABLE} (season, opta_code, decision_gw, fpl_fixture_id)",

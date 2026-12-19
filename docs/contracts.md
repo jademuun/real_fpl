@@ -144,6 +144,5 @@ CREATE TABLE team_ratings (
 - Seasons from 2023-24 on (2022-23's xG is wrong and is never used). A (season, t, team) with no
   matches yet has no row; readers must treat a missing row as "no rating".
 - Readers join on `(season, t = decision_gw, team)`; never use a rating of a later `t`.
-- `model_rows` gains experiment columns from the same ratings (`team_att`, `team_def`, `opp_att`,
-  `opp_def`, `match_xg_for`, `match_xg_against`, `match_xg_for_plain`, `match_xg_against_plain`),
-  in none of `FEATURES`, `FEATURES_EX_DC`, `FEATURES_LAST`.
+- Task 005 also tried the ratings as `model_rows` columns and removed them again (they did not
+  help; docs/modelling.md). `model_rows` has no rating columns.
