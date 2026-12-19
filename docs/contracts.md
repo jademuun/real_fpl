@@ -117,3 +117,33 @@ current season). Facts about the schedule and who played; no goals, xG or cards.
   before the moment you predict from, and never "this club is still in the cup" as a fact.
 - Until the tables have rows (or exist): "no cup data".
 
+
+## Contract: `team_ratings` (model writes, nobody reads yet)
+
+Added with task 005. **Derived, not yet read by the UI.** Rebuilt from scratch, in the same
+transaction as `model_rows`, by `build-features`; kept whatever the result of the task's
+experiment, because the idea "own fixture difficulty in the advice" (follow-up of 012c) will read
+it. The maths is in `src/real_fpl/transform/ratings.py`.
+
+```sql
+CREATE TABLE team_ratings (
+    season      TEXT    NOT NULL,
+    t           INTEGER NOT NULL,   -- ratings as of the deadline of gameweek t: matches with gameweek < t
+    team        INTEGER NOT NULL,   -- fpl_team_id of that season (like model_rows.team)
+    pl_team_id  INTEGER,            -- the club across seasons (teams.pl_team_id)
+    att         DOUBLE PRECISION NOT NULL,  -- > 1: creates more xG than average against the same defences
+    def         DOUBLE PRECISION NOT NULL,  -- > 1: concedes more xG than average against the same attacks
+    mu          DOUBLE PRECISION NOT NULL,  -- league mean xG per side at t
+    home        DOUBLE PRECISION NOT NULL,  -- H: a home side expects H x, an away side 1/H x
+    n_matches   INTEGER NOT NULL,           -- this club's matches before t in the fit
+    PRIMARY KEY (season, t, team)
+);
+```
+
+- Expected xG of a side: `mu x att(side) x def(opponent) x (H at home, else 1/H)`.
+- Seasons from 2023-24 on (2022-23's xG is wrong and is never used). A (season, t, team) with no
+  matches yet has no row; readers must treat a missing row as "no rating".
+- Readers join on `(season, t = decision_gw, team)`; never use a rating of a later `t`.
+- `model_rows` gains experiment columns from the same ratings (`team_att`, `team_def`, `opp_att`,
+  `opp_def`, `match_xg_for`, `match_xg_against`, `match_xg_for_plain`, `match_xg_against_plain`),
+  in none of `FEATURES`, `FEATURES_EX_DC`, `FEATURES_LAST`.

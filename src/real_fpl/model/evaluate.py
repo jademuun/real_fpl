@@ -165,9 +165,14 @@ def report(df: pd.DataFrame, preds: dict[str, pd.Series]) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-def bootstrap_mse_diff(players, y, p_new, p_base, draws: int = 1000, seed: int = 0,
+def bootstrap_mse_diff(clusters, y, p_new, p_base, draws: int = 1000, seed: int = 0,
                        level: float = 0.95) -> tuple[float, float, float]:
-    """MSE(new) - MSE(base) with a bootstrap interval that resamples PLAYERS, not rows.
+    """MSE(new) - MSE(base) with a bootstrap interval that resamples CLUSTERS, not rows.
+
+    `clusters` is one label per row: the player (the usual choice), or the match (task 005, for
+    columns that are the same for every player of a club in a match). A cluster is anything whose
+    rows are correlated and must be drawn together. One label per row, so a key of several parts
+    (season, fixture) must be joined into one value first.
 
     One player's rows are correlated (the same matches appear at horizons 0/1/2, and a
     player's form persists), so resampling rows would treat them as independent and make
@@ -180,7 +185,7 @@ def bootstrap_mse_diff(players, y, p_new, p_base, draws: int = 1000, seed: int =
     """
     y = np.asarray(y, dtype=float)
     d = (np.asarray(p_new, dtype=float) - y) ** 2 - (np.asarray(p_base, dtype=float) - y) ** 2
-    codes, _ = pd.factorize(np.asarray(players))
+    codes, _ = pd.factorize(np.asarray(clusters))
     n_players = codes.max() + 1
     # Per player: the summed difference and the row count; a draw is then just sums over
     # the chosen players, with no need to rebuild the row table.

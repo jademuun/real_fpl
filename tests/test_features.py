@@ -233,7 +233,8 @@ def test_rebuild_is_idempotent(conn):
 # ---------------------------------------------------------------------------
 
 from real_fpl.features.model_rows import (  # noqa: E402
-    DC_INPUTS, FEATURES, FEATURES_EX_DC, FEATURES_LAST, build_all)
+    DC_INPUTS, FEATURES, FEATURES_EX_DC, FEATURES_LAST, FEATURES_MATCH_XG, FEATURES_MATCH_XG_PLAIN,
+    FEATURES_RATINGS, build_all)
 
 SCORES = {11: (1, 0), 12: (2, 2), 21: (0, 1), 22: (3, 0), 31: (1, 1), 41: (2, 0), 42: (1, 1)}
 POSITIONS = {"p_reg": "DEF", "p_new": "MID", "p_move": "FWD", "p_left": "GKP", "p_t4": "MID"}
@@ -400,9 +401,12 @@ def test_minutes_last_ignores_an_unsettled_match(built):
     assert feature(built, "p_reg", 5, 51, "minutes_last") == 77
 
 
+NEW_005 = FEATURES_RATINGS + FEATURES_MATCH_XG + FEATURES_MATCH_XG_PLAIN
+
+
 def _features_before(conn, last_t):
-    # Both models' inputs, the 003b columns, plus what the DC formula reads.
-    cols = ", ".join(dict.fromkeys(FEATURES + FEATURES_EX_DC + FEATURES_LAST + DC_INPUTS))
+    # Both models' inputs, the 003b columns, what the DC formula reads, and task 005's columns.
+    cols = ", ".join(dict.fromkeys(FEATURES + FEATURES_EX_DC + FEATURES_LAST + DC_INPUTS + NEW_005))
     return conn.execute(
         f"SELECT season, opta_code, decision_gw, fpl_fixture_id, {cols} FROM model_rows "
         "WHERE decision_gw <= %s ORDER BY 1, 2, 3, 4", (last_t,)).fetchall()
@@ -430,5 +434,82 @@ def test_no_feature_sees_the_future(built, t):
 
     after = [tuple(r) for r in _features_before(built, t)]
     assert after == before
+    # NULL = NULL would pass trivially: every 005 column must have values on these rows
+    # (the first four columns of a row are the key; the rest follow `cols`)
+    cols = list(dict.fromkeys(FEATURES + FEATURES_EX_DC + FEATURES_LAST + DC_INPUTS + NEW_005))
+    for c in NEW_005:
+        i = 4 + cols.index(c)
+        assert any(r[i] is not None for r in before), f"{c} is NULL on every row up to t={t}"
     if t <= 4:  # there were finished matches from t on, so the change must reach the targets
         assert built.execute("SELECT SUM(points) FROM model_rows").fetchone()[0] != targets_before
+
+
+def test_the_005_columns_stay_out_of_every_model_tuple():
+    new = set(NEW_005)
+    assert not new & (set(FEATURES) | set(FEATURES_EX_DC) | set(FEATURES_LAST))
+    assert len(new) == 8
+
+
+# A 4-club season worked out by hand. K is made huge so every rating is exactly 1 (the prior wins),
+# which leaves B = mu x H^(+-1), and C (plain averages) different for each club. One player per
+# club, so a club's xG is his expected_goals.
+HAND_XG = {  # fixture: (home club, home xG, away club, away xG)
+    1: (1, 2.0, 2, 0.5), 2: (3, 1.0, 4, 1.5), 3: (2, 1.0, 3, 0.5), 4: (4, 0.5, 1, 1.5)}
+HAND_GW = {1: 1, 2: 1, 3: 2, 4: 2}
+
+
+@pytest.fixture
+def hand(conn, monkeypatch):
+    from real_fpl.transform import ratings
+    monkeypatch.setattr(ratings, "K", 1e12)
+    cn = conn
+    cn.execute("DELETE FROM player_gw")
+    cn.execute("DELETE FROM fixtures")
+    db.upsert(cn, "fixtures", [
+        {"season": S, "fpl_fixture_id": i, "gameweek": HAND_GW.get(i, 3), "kickoff_utc": f"2099-09-0{i}T15:00Z",
+         "team_h": h, "team_a": a, "finished": int(i <= 4)}
+        for i, h, a in [(1, 1, 2), (2, 3, 4), (3, 2, 3), (4, 4, 1), (5, 1, 3), (6, 2, 4)]
+    ], key=("season", "fpl_fixture_id"))
+    rows = []
+    for fx, (h, xh, a, xa) in HAND_XG.items():
+        for club, xg, was_home in ((h, xh, 1), (a, xa, 0)):
+            rows.append({"season": S, "gameweek": HAND_GW[fx], "opta_code": f"c{club}", "fpl_fixture_id": fx,
+                         "was_home": was_home, "total_points": 0, "minutes": 90, "expected_goals": xg})
+    db.upsert(cn, "player_gw", rows, key=("season", "gameweek", "opta_code", "fpl_fixture_id"))
+    cn.commit()
+    build_all(cn)
+    return cn
+
+
+def test_match_xg_columns_by_hand_on_a_four_club_season(hand):
+    # Deadline GW3: all four matches are before it. Home sides' xG 2.0, 1.0, 1.0, 0.5 (mean 1.125),
+    # away sides' 0.5, 1.5, 0.5, 1.5 (mean 1.0): mu = 8.5 / 8, H = sqrt(1.125 / 1.0).
+    mu, H = 8.5 / 8, (1.125 / 1.0) ** 0.5
+    cols = ", ".join(NEW_005)
+
+    def row(opta, fixture):
+        return dict(zip(NEW_005, hand.execute(
+            f"SELECT {cols} FROM model_rows WHERE opta_code=%s AND decision_gw=3 AND fpl_fixture_id=%s",
+            (opta, fixture)).fetchone()))
+    # Club 1 at home to club 3 (fixture 5). Plain averages as of GW3:
+    #   club 1: xG for (2.0 + 1.5) / 2 = 1.75, against (0.5 + 0.5) / 2 = 0.5
+    #   club 3: xG for (1.0 + 0.5) / 2 = 0.75, against (1.5 + 1.0) / 2 = 1.25
+    r = row("c1", 5)
+    assert r["team_att"] == pytest.approx(1.0) and r["opp_def"] == pytest.approx(1.0)
+    assert r["match_xg_for"] == pytest.approx(mu * H)
+    assert r["match_xg_against"] == pytest.approx(mu / H)
+    assert r["match_xg_for_plain"] == pytest.approx(mu * (1.75 / mu) * (1.25 / mu) * H)
+    assert r["match_xg_against_plain"] == pytest.approx(mu * (0.75 / mu) * (0.5 / mu) / H)
+    # The same match from the away side (club 3's player): mirror image.
+    r3 = row("c3", 5)
+    assert r3["match_xg_for"] == pytest.approx(mu / H)
+    assert r3["match_xg_against"] == pytest.approx(mu * H)
+    assert r3["match_xg_for_plain"] == pytest.approx(r["match_xg_against_plain"])
+    assert r3["match_xg_against_plain"] == pytest.approx(r["match_xg_for_plain"])
+    # B and C really differ here, so the test can tell a mix-up of them apart
+    assert abs(r["match_xg_for"] - r["match_xg_for_plain"]) > 0.3
+    # the table keeps the league level and one row per club
+    tr = hand.execute("SELECT mu, home, n_matches FROM team_ratings WHERE season=%s AND t=3 "
+                      "AND team=1", (S,)).fetchone()
+    assert tuple(tr) == (pytest.approx(mu), pytest.approx(H), 2)
+    assert hand.execute("SELECT COUNT(*) FROM team_ratings WHERE t=3").fetchone()[0] == 4
