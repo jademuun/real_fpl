@@ -12,7 +12,10 @@ What is deliberately NOT here, and why:
     season (196 of 380 fixtures changed between September and November), and
     the stored values are the latest ones -- the future leaking in.
   * Set-piece duties: only current values exist for past seasons. Todo.
-  * Schedule-adjusted ratings: Step 3b, compared against these plain averages.
+  * Schedule-adjusted club ratings: tried in task 005 (as columns: the ratings, and the xG they
+    expect in the coming match) and not adopted; they did not beat the plain averages above on
+    2025-26 (docs/modelling.md, "Schedule-adjusted ratings, 005"). The maths lives in
+    transform/ratings.py and the result in the `team_ratings` table, which is still built here.
 
 Feature groups:
   player   season-to-date rates (per match listed, per 90 played) and the last
@@ -33,8 +36,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import pandas as pd
 import psycopg
 
+from ..db import read_df
+from ..transform import ratings
 from . import target
 
 TABLE = "model_rows"
@@ -187,15 +193,15 @@ STEPS: tuple[str, ...] = (
         GROUP BY 1, 2, 3
     ),
     sides AS (
-        SELECT season, fpl_fixture_id, kickoff_utc, team_h AS team, team_a AS opp,
-               team_h_score AS gf, team_a_score AS ga
+        SELECT season, fpl_fixture_id, gameweek, kickoff_utc, team_h AS team, team_a AS opp,
+               1 AS is_home, team_h_score AS gf, team_a_score AS ga
         FROM fixtures JOIN settled_fixtures USING (season, fpl_fixture_id)
         UNION ALL
-        SELECT season, fpl_fixture_id, kickoff_utc, team_a, team_h,
-               team_a_score, team_h_score
+        SELECT season, fpl_fixture_id, gameweek, kickoff_utc, team_a, team_h,
+               0, team_a_score, team_h_score
         FROM fixtures JOIN settled_fixtures USING (season, fpl_fixture_id)
     )
-    SELECT s.season, s.fpl_fixture_id, s.kickoff_utc, s.team, s.gf, s.ga,
+    SELECT s.season, s.fpl_fixture_id, s.gameweek, s.is_home, s.kickoff_utc, s.team, s.gf, s.ga,
            f.xg AS xg_for, a.xg AS xg_against
     FROM sides s
     LEFT JOIN txg f ON f.season = s.season AND f.fpl_fixture_id = s.fpl_fixture_id AND f.team = s.team
@@ -222,7 +228,10 @@ STEPS: tuple[str, ...] = (
     "ANALYZE team_running",
     "CREATE INDEX ix_tl ON team_latest (season, t, team)",
     "ANALYZE team_latest",
+)
 
+# Run after the ratings are in `team_ratings` (build_ratings), in the same transaction.
+FINAL_STEPS: tuple[str, ...] = (
     f"DROP TABLE IF EXISTS {TABLE}",
     f"""
     CREATE TABLE {TABLE} AS
@@ -299,6 +308,45 @@ STEPS: tuple[str, ...] = (
     f"CREATE UNIQUE INDEX ix_{TABLE}_key ON {TABLE} (season, opta_code, decision_gw, fpl_fixture_id)",
 )
 
+RATINGS_TABLE = "team_ratings"
+RATINGS_SCHEMA = f"""
+DROP TABLE IF EXISTS {RATINGS_TABLE};
+CREATE TABLE {RATINGS_TABLE} (
+    season      TEXT    NOT NULL,
+    t           INTEGER NOT NULL,   -- fitted on matches with gameweek < t
+    team        INTEGER NOT NULL,   -- fpl_team_id of that season
+    pl_team_id  INTEGER,            -- the club across seasons; NULL if the club has none
+    att         DOUBLE PRECISION NOT NULL,
+    def         DOUBLE PRECISION NOT NULL,
+    mu          DOUBLE PRECISION NOT NULL,  -- league mean xG per side at t
+    home        DOUBLE PRECISION NOT NULL,  -- H: a home side creates H x, an away side 1/H x
+    n_matches   INTEGER NOT NULL,           -- the club's matches before t that went into the fit
+    PRIMARY KEY (season, t, team)
+);
+"""
+
+
+def build_ratings(conn: psycopg.Connection) -> int:
+    """Fit the ratings for every season in the data (2023-24 on) and write `team_ratings`.
+
+    Reads the temp tables team_match and decisions, so it runs between STEPS and FINAL_STEPS and
+    in the same transaction as model_rows. Pure maths lives in transform/ratings.py.
+    """
+    tm = read_df(conn, "SELECT season, fpl_fixture_id, gameweek, team, is_home, xg_for FROM team_match")
+    sides = ratings.attach_opponent(tm)
+    teams = read_df(conn, "SELECT season, fpl_team_id AS team, pl_team_id FROM teams")
+    ts = read_df(conn, "SELECT season, t FROM decisions")
+    # K and RHO are read here, at call time, so a test can set them
+    r = ratings.rate_seasons(sides, teams, ts, k=ratings.K, rho=ratings.RHO)
+    conn.execute(RATINGS_SCHEMA)
+    rows = [(a.season, int(a.t), int(a.team), None if pd.isna(a.pl_team_id) else int(a.pl_team_id),
+             float(a.att), float(a.def_), float(a.mu), float(a.home), int(a.n_matches))
+            for a in r.rename(columns={"def": "def_"}).itertuples(index=False)]
+    with conn.cursor() as cur:
+        cur.executemany(f"INSERT INTO {RATINGS_TABLE} VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
+    return len(rows)
+
+
 TEMP_TABLES = ("player_dc", "dc_position", "player_running", "team_match", "team_running")
 
 
@@ -309,6 +357,9 @@ def build_all(conn: psycopg.Connection, now: datetime | None = None) -> dict[str
         for t in TEMP_TABLES:
             conn.execute(f"DROP TABLE IF EXISTS pg_temp.{t}")
         for step in STEPS:
+            conn.execute(step)
+        build_ratings(conn)
+        for step in FINAL_STEPS:
             conn.execute(step)
         for t in TEMP_TABLES:
             conn.execute(f"DROP TABLE IF EXISTS pg_temp.{t}")

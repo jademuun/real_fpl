@@ -319,3 +319,31 @@ def test_bootstrap_of_a_model_against_itself_is_exactly_zero():
     y = rng.poisson(1.0, 300).astype(float)
     p = rng.normal(1, 0.3, 300)
     assert bootstrap_mse_diff(players, y, p, p) == (0.0, 0.0, 0.0)
+
+
+def test_bootstrap_by_player_gives_the_numbers_it_gave_before_clusters_were_generalised():
+    """Task 005 renamed the first argument to `clusters`. These numbers come from the version
+    before the rename (same seed, same data): the player bootstrap must not have moved."""
+    rng = np.random.default_rng(7)
+    players = rng.integers(0, 40, 500)
+    y = rng.poisson(1.2, 500).astype(float)
+    a, b = rng.normal(1, 0.4, 500), rng.normal(1, 0.4, 500)
+    got = bootstrap_mse_diff(players, y, a, b)
+    assert got == pytest.approx((0.03933690304999111, -0.08209958313152575, 0.15494919554420636),
+                                abs=1e-12)
+    assert bootstrap_mse_diff(clusters=players, y=y, p_new=a, p_base=b) == got
+
+
+def test_bootstrap_by_match_is_wider_when_rows_of_one_match_move_together():
+    """Rows in one match share their error (as the ratings columns do): clustering by match must
+    see that, a by-player or per-row view would not."""
+    rng = np.random.default_rng(3)
+    n_matches, per = 60, 20
+    match = np.repeat(np.arange(n_matches), per)
+    player = rng.integers(0, 400, n_matches * per)        # unrelated to the match
+    shift = np.repeat(rng.normal(0, 1, n_matches), per)    # the whole match is off together
+    y = np.zeros(n_matches * per)
+    p_new, p_base = shift, np.zeros(n_matches * per)
+    _, lo_p, hi_p = bootstrap_mse_diff(player, y, p_new, p_base)
+    _, lo_m, hi_m = bootstrap_mse_diff(match, y, p_new, p_base)
+    assert (hi_m - lo_m) > 1.5 * (hi_p - lo_p)
