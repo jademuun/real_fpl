@@ -1,6 +1,6 @@
 # 017: Walk-forward evaluation (an experiment)
 
-Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-19)   ·   Runs beside: 005
+Area: model   ·   Model tier: sonnet (planned with the main agent 2026-12-19)   ·   After: 005 (done)
 
 ## Goal
 Score the models the way they are used: to predict from a deadline, fit on everything known before
@@ -71,7 +71,8 @@ Per season and model, over the rows above:
    (`minutes_l4 >= 60`), and per horizon.
 2. **Question 1:** MSE of weekly minus frozen, every 4 minus frozen, and weekly minus every 4, with
    **two** 95% intervals from `bootstrap_mse_diff`: by player, and by the match's `(season,
-   gameweek)`. The function takes any label as its first argument, so it needs no change.
+   gameweek)`. The function takes one label per row: join season and
+   gameweek into one value.
 3. **The curve:** per deadline, n, the MSE of frozen and weekly and their difference, plus the number
    of deadlines where weekly is better. Also the difference for GW2-13, 14-26 and 27-38 (2026-27:
    GW2-8 and 9-15). It shows whether a gain grows as rows come in.
@@ -121,9 +122,7 @@ that it judges close calls the same way. The write-up must say so.
 - `docs/modelling.md`: new section "Walk-forward, 017" at the end
 - `.gitignore`: add `data/walk_forward/` (`data/` isn't ignored as a whole)
 
-**Not `train.py`** (nothing in it needs to change) **or `evaluate.py`** (005, in progress, changes the
-bootstrap there). `docs/modelling.md` is shared with 005: if 005 merges first, add this section after
-its own.
+**Not `train.py` or `evaluate.py`**: nothing in them needs to change.
 
 ## Running it
 - Save every prediction to `data/walk_forward/`, one file per season and deadline, with
@@ -132,7 +131,7 @@ its own.
   and values) and the source of `walk_forward.py` and `train.py`. `--force` refits everything.
 - Fit deadlines in parallel processes, with the threads per process limited (`OMP_NUM_THREADS`) so
   that processes x threads stays at or below the number of cores. Check first that nothing else heavy
-  is running: 005's scripts use the same laptop.
+  is running: other sessions use the same laptop.
 - One fit of 100 trees on 2024-25 took 1.9 s on 4 threads. Time one deadline and print the expected
   total before starting the rest.
 
@@ -159,4 +158,4 @@ its own.
 - Changing `train`'s test score, the live predictions or the app
 - Choosing settings again at each step, sliding windows, season weights
 - Training on 2022-23 or 2023-24
-- Judging 005 with it (a good next use, once this works)
+- Testing 005's plain-average matchups (variant C): that is 005a, with its own rule
