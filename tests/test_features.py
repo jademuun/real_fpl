@@ -432,3 +432,71 @@ def test_no_feature_sees_the_future(built, t):
     assert after == before
     if t <= 4:  # there were finished matches from t on, so the change must reach the targets
         assert built.execute("SELECT SUM(points) FROM model_rows").fetchone()[0] != targets_before
+
+
+def _ratings(conn, upto=None, after=None):
+    where = "WHERE t <= %s" if upto is not None else "WHERE t > %s"
+    return [tuple(r) for r in conn.execute(
+        f"SELECT season, t, team, att, def, mu, home, n_matches FROM team_ratings {where} "
+        "ORDER BY 1, 2, 3", (upto if upto is not None else after,)).fetchall()]
+
+
+@pytest.mark.parametrize("t", [2, 3, 4])
+def test_team_ratings_see_nothing_from_the_deadline_on(built, t):
+    """Task 005's leakage test. The ratings no longer sit in model_rows, so this reads
+    team_ratings directly: rewrite everything from gameweek t on (xG and scores included),
+    rebuild, and the ratings, league level and match counts at deadlines <= t must not move."""
+    before = _ratings(built, upto=t)
+    later_before = _ratings(built, after=t)
+    # not vacuous: rows exist at every deadline up to t, for all four clubs, with no NULLs
+    assert {r[1] for r in before} == set(range(2, t + 1))
+    assert len(before) == 4 * (t - 1)
+    assert all(v is not None for r in before for v in r)
+
+    built.execute("""UPDATE player_gw SET total_points = total_points + 7, minutes = 45,
+                     expected_goals = expected_goals + 0.9,
+                     expected_goal_involvements = expected_goal_involvements + 0.9
+                     WHERE gameweek >= %s""", (t,))
+    built.execute("UPDATE fixtures SET team_h_score = team_h_score + 3 WHERE gameweek >= %s", (t,))
+    built.commit()
+    build_all(built)
+
+    assert _ratings(built, upto=t) == before
+    # ...and the rewrite does reach later deadlines, so the equality above is not comparing nothing
+    assert _ratings(built, after=t) != later_before
+
+
+def test_team_ratings_by_hand_on_a_four_club_season(conn, monkeypatch):
+    """K made huge so that every rating is exactly 1 (the prior wins), which leaves the league
+    level to check by hand: home sides' xG 2.0, 1.0, 1.0, 0.5 (mean 1.125), away sides' 0.5, 1.5,
+    0.5, 1.5 (mean 1.0), so mu = 8.5 / 8 and H = sqrt(1.125 / 1.0) at the deadline of GW3."""
+    from real_fpl.transform import ratings
+    monkeypatch.setattr(ratings, "K", 1e12)
+    xg = {1: (1, 2.0, 2, 0.5), 2: (3, 1.0, 4, 1.5), 3: (2, 1.0, 3, 0.5), 4: (4, 0.5, 1, 1.5)}
+    gw = {1: 1, 2: 1, 3: 2, 4: 2}
+    conn.execute("DELETE FROM player_gw")
+    conn.execute("DELETE FROM fixtures")
+    db.upsert(conn, "fixtures", [
+        {"season": S, "fpl_fixture_id": i, "gameweek": g, "kickoff_utc": f"2099-09-0{i}T15:00Z",
+         "team_h": h, "team_a": a, "finished": 1}
+        for i, g, h, a in [(1, 1, 1, 2), (2, 1, 3, 4), (3, 2, 2, 3), (4, 2, 4, 1)]
+    ] + [{"season": S, "fpl_fixture_id": 5, "gameweek": 3, "kickoff_utc": "2099-09-09T15:00Z",
+          "team_h": 1, "team_a": 3, "finished": 0}], key=("season", "fpl_fixture_id"))
+    db.upsert(conn, "player_gw", [
+        {"season": S, "gameweek": gw[fx], "opta_code": f"c{club}", "fpl_fixture_id": fx,
+         "was_home": home, "total_points": 0, "minutes": 90, "expected_goals": x}
+        for fx, (h, xh, a, xa) in xg.items() for club, x, home in ((h, xh, 1), (a, xa, 0))
+    ], key=("season", "gameweek", "opta_code", "fpl_fixture_id"))
+    conn.commit()
+    build_all(conn)
+    rows = conn.execute("SELECT team, att, def, mu, home, n_matches FROM team_ratings "
+                        "WHERE season=%s AND t=3 ORDER BY team", (S,)).fetchall()
+    assert [r[0] for r in rows] == [1, 2, 3, 4]
+    for _team, att, dfn, mu, home, n in rows:
+        assert att == pytest.approx(1.0) and dfn == pytest.approx(1.0)
+        assert mu == pytest.approx(8.5 / 8) and home == pytest.approx((1.125 / 1.0) ** 0.5)
+        assert n == 2
+    # model_rows has no rating columns any more
+    cols = {r[0] for r in conn.execute("SELECT column_name FROM information_schema.columns "
+                                       "WHERE table_name='model_rows' AND table_schema=current_schema()")}
+    assert not cols & {"team_att", "opp_def", "match_xg_for", "match_xg_for_plain"}
