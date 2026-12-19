@@ -255,3 +255,83 @@ def test_a_season_missing_xg_is_skipped_not_fitted_on_zeros():
     out = R.rate_seasons(s1, teams_of(S1), deadlines(S1, 5))
     assert out[out.t == 2].empty                       # nothing known before GW2
     assert not out[out.t == 4].empty
+
+
+# --- ratings at t = 1 (005a): the season's starting ratings, before any match -------------------
+
+def _with_t1(last=9):
+    ts = pd.concat([deadlines(S0, last), deadlines(S1, last)], ignore_index=True)
+    return pd.concat([ts, pd.DataFrame({"season": [S0, S1], "t": [1, 1]})], ignore_index=True)
+
+
+def test_t1_returning_club_starts_at_its_final_rating_and_promoted_at_the_relegated_mean():
+    k, rho = 6, 1.0
+    s0 = season_sides(S0, seed=1)
+    # S1: clubs 101-104 stay, 105 and 106 are relegated, 201 and 202 are promoted
+    teams1 = pd.DataFrame({"season": S1, "team": range(1, 7), "pl_team_id": [101, 102, 103, 104, 201, 202]})
+    s1 = season_sides(S1, seed=2)
+    sides = pd.concat([s0, s1], ignore_index=True)
+    teams = pd.concat([teams_of(S0), teams1], ignore_index=True)
+    out = R.rate_seasons(sides, teams, _with_t1(), k=k, rho=rho)
+    a0, d0 = flat_prior(s0)
+    league0 = R.league_level(s0, None)
+    end = R.fit_deadline(s0, 99, a0, d0, league0, k=k).set_index("team")
+    t1 = out[(out.season == S1) & (out.t == 1)].set_index("team")
+    assert len(t1) == 6 and (t1["n_matches"] == 0).all()
+    # the values before normalising: returning = final rating; promoted = mean of the relegated
+    want_a = pd.Series({1: end.att[1], 2: end.att[2], 3: end.att[3], 4: end.att[4],
+                        5: (end.att[5] + end.att[6]) / 2, 6: (end.att[5] + end.att[6]) / 2})
+    want_d = pd.Series({1: end["def"][1], 2: end["def"][2], 3: end["def"][3], 4: end["def"][4],
+                        5: (end["def"][5] + end["def"][6]) / 2, 6: (end["def"][5] + end["def"][6]) / 2})
+    assert t1["att"].to_numpy() == pytest.approx((want_a / geo(want_a)).to_numpy())
+    assert t1["def"].to_numpy() == pytest.approx((want_d / geo(want_d)).to_numpy())
+    assert geo(t1["att"]) == pytest.approx(1.0) and geo(t1["def"]) == pytest.approx(1.0)
+    # mu and home are last season's final values, nothing from this season
+    assert t1["mu"].iloc[0] == pytest.approx(league0.mu)
+    assert t1["home"].iloc[0] == pytest.approx(league0.home)
+
+
+def test_t1_does_not_change_when_every_match_of_its_own_season_changes():
+    s0, s1 = season_sides(S0, seed=1), season_sides(S1, seed=2)
+    changed = s1.copy()
+    changed["xg_for"] = changed["xg_for"] * 5 + 1.0
+    def t1(s):
+        sides = pd.concat([s0, s], ignore_index=True)
+        teams = pd.concat([teams_of(S0), teams_of(S1)], ignore_index=True)
+        out = R.rate_seasons(sides, teams, _with_t1(), k=6, rho=0.75)
+        return out[(out.season == S1) & (out.t == 1)].reset_index(drop=True)
+    pd.testing.assert_frame_equal(t1(s1), t1(changed))
+    assert len(t1(s1)) == 6
+
+
+def test_a_season_with_fixtures_but_no_match_gets_exactly_its_t1_rows():
+    s0 = season_sides(S0, seed=1)
+    teams = pd.concat([teams_of(S0), teams_of(S1)], ignore_index=True)
+    ts = pd.concat([deadlines(S0, 9), pd.DataFrame({"season": [S0, S1], "t": [1, 1]})], ignore_index=True)
+    out = R.rate_seasons(s0, teams, ts, k=6, rho=0.75)     # S1 has no sides at all
+    s1_rows = out[out.season == S1]
+    assert set(s1_rows["t"]) == {1} and len(s1_rows) == 6
+
+
+def test_a_cold_start_season_gets_no_t1_rows_until_it_has_a_match():
+    s = season_sides("2023-24", seed=6)
+    ts = pd.concat([deadlines("2023-24", 5), pd.DataFrame({"season": ["2023-24"], "t": [1]})])
+    out = R.rate_seasons(s, teams_of("2023-24"), ts, k=6, rho=0.75)
+    assert 1 not in set(out["t"]) and 2 in set(out["t"])
+    # and with no match at all, nothing
+    none = R.rate_seasons(s.iloc[0:0], teams_of("2023-24"), ts, k=6, rho=0.75)
+    assert none.empty
+
+
+def test_a_club_whose_first_match_is_postponed_has_a_row_at_t2_with_zero_matches():
+    s0, s1 = season_sides(S0, seed=1), season_sides(S1, seed=2)
+    # club 3 and its GW1 opponent play nothing in gameweek 1 (the rest of their matches stay)
+    gone = s1[(s1.gameweek == 1) & ((s1.team == 3) | (s1.opp == 3))]
+    fids = set(gone["fpl_fixture_id"])
+    s1p = s1[~s1["fpl_fixture_id"].isin(fids)]
+    sides = pd.concat([s0, s1p], ignore_index=True)
+    teams = pd.concat([teams_of(S0), teams_of(S1)], ignore_index=True)
+    out = R.rate_seasons(sides, teams, _with_t1(), k=6, rho=0.75)
+    t2 = out[(out.season == S1) & (out.t == 2)].set_index("team")
+    assert len(t2) == 6 and t2.loc[3, "n_matches"] == 0
+    assert geo(t2["att"]) == pytest.approx(1.0)

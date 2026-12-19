@@ -103,7 +103,7 @@ def league_level(sides: pd.DataFrame, prev: League | None, k_league: float = K_L
 
 
 def fit_deadline(sides: pd.DataFrame, t: int, a0: pd.Series, d0: pd.Series, league: League,
-                 k: float = K) -> pd.DataFrame:
+                 k: float = K, all_teams=None) -> pd.DataFrame:
     """Ratings at deadline t: a Poisson fit with a prior, on matches with gameweek < t.
 
     att_i <- (xG for_i + k a0_i)     / (sum over i's matches of mu x def_opp x H_side + k)
@@ -113,12 +113,17 @@ def fit_deadline(sides: pd.DataFrame, t: int, a0: pd.Series, d0: pd.Series, leag
     each set is divided by its geometric mean so both average 1. `league` is the league level AT
     this deadline (see league_level), so it must have been built from the same matches. `a0`/`d0`
     are indexed by team; a club missing from them starts at 1. Returns team, att, def, n_matches
-    (empty if there are no matches before t).
+    (empty if there are no matches before t and no `all_teams`).
+
+    `all_teams` (task 005a): every club of the season. A club with no settled match before t (a
+    postponed GW1, or t = 1 itself) still gets a row: with no matches its update gives exactly its
+    prior, so it takes part in the normalisation and adds nothing else. At t = 1 nobody has a
+    match, and the result is the season's starting ratings.
     """
     s = sides[sides["gameweek"] < t]
-    if s.empty:
+    teams = pd.Index(sorted(set(s["team"]) | set(s["opp"]) | set(all_teams if all_teams is not None else ())))
+    if len(teams) == 0:
         return pd.DataFrame({"team": [], "att": [], "def": [], "n_matches": []})
-    teams = pd.Index(sorted(set(s["team"]) | set(s["opp"])))
     ti = teams.get_indexer(s["team"])
     oi = teams.get_indexer(s["opp"])
     xg = s["xg_for"].to_numpy(float)
@@ -185,12 +190,15 @@ def rate_season(sides: pd.DataFrame, teams: pd.DataFrame, ts, prev: SeasonEnd | 
     pl = teams.drop_duplicates("team").set_index("team")["pl_team_id"]
     out = []
     t_end = int(sides["gameweek"].max()) + 1 if len(sides) else 1
+    clubs = list(a0.index)
     for t in sorted(set(ts) | {t_end}):
         before = sides[sides["gameweek"] < t]
-        if before.empty:
+        # A cold-start season has nothing to rate until it has a match. One with a previous
+        # season is rated from its first deadline on, with its starting ratings (n_matches 0).
+        if before.empty and prev is None:
             continue
         league = league_level(before, prev.league if prev else None)
-        r = fit_deadline(sides, t, a0, d0, league, k)
+        r = fit_deadline(sides, t, a0, d0, league, k, all_teams=clubs)
         r.insert(0, "t", t)
         r["pl_team_id"] = r["team"].map(pl).astype("Int64")
         r["mu"], r["home"] = league.mu, league.home
@@ -212,11 +220,13 @@ def rate_seasons(sides: pd.DataFrame, teams: pd.DataFrame, ts: pd.DataFrame,
     """Every season in `sides` after 2022-23, in order, each starting from the one before.
 
     `ts`: season, t (the deadlines to rate). A season whose previous season isn't among those
-    rated (not in the data, or 2022-23) starts cold. Never a hard-coded list of seasons.
+    rated (not in the data, or 2022-23) starts cold. Never a hard-coded list of seasons. A season
+    counts as soon as `ts` has a deadline for it (even with no match settled yet), so a season with
+    fixtures gets its t = 1 rows before its first match.
     Returns season, t, team, pl_team_id, att, def, mu, home, n_matches.
     """
     sides = sides.dropna(subset=["xg_for", "gameweek"])
-    seasons = sorted(s for s in sides["season"].unique() if s not in NEVER_RATED)
+    seasons = sorted(s for s in set(sides["season"]) | set(ts["season"]) if s not in NEVER_RATED)
     ends: dict[str, SeasonEnd] = {}
     out = []
     for s in seasons:

@@ -327,7 +327,7 @@ CREATE TABLE {RATINGS_TABLE} (
 
 
 def build_ratings(conn: psycopg.Connection) -> int:
-    """Fit the ratings for every season in the data (2023-24 on) and write `team_ratings`.
+    """Fit the ratings for every season in the data (2023-24 on), t = 1 included, and write `team_ratings`.
 
     Reads the temp tables team_match and decisions, so it runs between STEPS and FINAL_STEPS and
     in the same transaction as model_rows. Pure maths lives in transform/ratings.py.
@@ -336,6 +336,10 @@ def build_ratings(conn: psycopg.Connection) -> int:
     sides = ratings.attach_opponent(tm)
     teams = read_df(conn, "SELECT season, fpl_team_id AS team, pl_team_id FROM teams")
     ts = read_df(conn, "SELECT season, t FROM decisions")
+    # t = 1 for every season that has fixtures (005a): its starting ratings, before any match.
+    # `decisions` itself is untouched: the points models start at GW2 on purpose.
+    first = read_df(conn, "SELECT DISTINCT season, 1 AS t FROM fixtures")
+    ts = pd.concat([ts, first], ignore_index=True).drop_duplicates().reset_index(drop=True)
     # K and RHO are read here, at call time, so a test can set them
     r = ratings.rate_seasons(sides, teams, ts, k=ratings.K, rho=ratings.RHO)
     conn.execute(RATINGS_SCHEMA)

@@ -118,12 +118,12 @@ current season). Facts about the schedule and who played; no goals, xG or cards.
 - Until the tables have rows (or exist): "no cup data".
 
 
-## Contract: `team_ratings` (model writes, nobody reads yet)
+## Contract: `team_ratings` (model writes; the UI and the transfer advice read it)
 
-Added with task 005. **Derived, not yet read by the UI.** Rebuilt from scratch, in the same
-transaction as `model_rows`, by `build-features`; kept whatever the result of the task's
-experiment, because the idea "own fixture difficulty in the advice" (follow-up of 012c) will read
-it. The maths is in `src/real_fpl/transform/ratings.py`.
+Added with task 005. **Derived.** Rebuilt from scratch, in the same transaction as `model_rows`,
+by `build-features`. Since task 005a it is **read by the UI and the transfer advice** (our own
+fixture difficulty, `src/real_fpl/transform/difficulty.py`); the points models don't read it. The
+maths is in `src/real_fpl/transform/ratings.py`.
 
 ```sql
 CREATE TABLE team_ratings (
@@ -141,8 +141,15 @@ CREATE TABLE team_ratings (
 ```
 
 - Expected xG of a side: `mu x att(side) x def(opponent) x (H at home, else 1/H)`.
-- Seasons from 2023-24 on (2022-23's xG is wrong and is never used). A (season, t, team) with no
-  matches yet has no row; readers must treat a missing row as "no rating".
-- Readers join on `(season, t = decision_gw, team)`; never use a rating of a later `t`.
+- Seasons from 2023-24 on (2022-23's xG is wrong and is never used).
+- **Rows at t = 1 (005a):** every season that has fixtures and teams and a previous rated season
+  gets rows at t = 1: its starting ratings (last season's final ratings, promoted clubs the
+  relegated clubs' mean, each set divided by its geometric mean), with `mu` and `home` of last
+  season's end and `n_matches` = 0. A cold-start season (2023-24) has none until it has a match.
+  A club with no settled match yet at a later t also has a row, with `n_matches` = 0.
+  Otherwise a missing (season, t, team) row means "no rating"; readers must handle it.
+- **Which t a reader uses:** for a match in gameweek g, the newest t of that season with
+  `t <= g` (the transfer advice for decision gameweek D also caps it at `t <= D`). Never a later t.
+- Model code joins on `(season, t = decision_gw, team)`.
 - Task 005 also tried the ratings as `model_rows` columns and removed them again (they did not
   help; docs/modelling.md). `model_rows` has no rating columns.
