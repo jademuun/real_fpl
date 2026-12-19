@@ -225,14 +225,14 @@ def diff_intervals(d_new: pd.DataFrame, d_base: pd.DataFrame, col_new: str, col_
     y = d_new["points"].to_numpy()
     by_player = bootstrap_mse_diff(d_new["opta_code"].to_numpy(), y, d_new[col_new], d_base[col_base])
     label = (d_new["season"] + "-" + d_new["gameweek"].astype(str)).to_numpy()
-    by_match = bootstrap_mse_diff(label, y, d_new[col_new], d_base[col_base])
+    by_gameweek = bootstrap_mse_diff(label, y, d_new[col_new], d_base[col_base])
     return {"diff": by_player[0], "player": (by_player[1], by_player[2]),
-            "match": (by_match[1], by_match[2])}
+            "by_gw": (by_gameweek[1], by_gameweek[2])}
 
 
 def verdict_q1(iv: dict) -> str:
     """The rule fixed in the spec, first line that fits. BOTH intervals must meet the condition."""
-    both = (iv["player"], iv["match"])
+    both = (iv["player"], iv["by_gw"])
     if all(lo >= -EQUIV and hi <= EQUIV for lo, hi in both):
         return "no real difference"
     if all(hi < 0 for lo, hi in both):
@@ -243,7 +243,7 @@ def verdict_q1(iv: dict) -> str:
 
 
 def verdict_q2(iv: dict) -> str:
-    both = (iv["player"], iv["match"])
+    both = (iv["player"], iv["by_gw"])
     if all(hi < 0 for lo, hi in both):
         return "better"
     if all(lo > 0 for lo, hi in both):
@@ -257,7 +257,7 @@ def question1(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
         for new, base in (("weekly", "frozen"), ("every 4", "frozen"), ("weekly", "every 4")):
             iv = diff_intervals(frames[new], frames[base], model, model)
             rows.append({"model": model, "comparison": f"{new} - {base}", "diff": iv["diff"],
-                         "by player": iv["player"], "by match": iv["match"], "verdict": verdict_q1(iv)})
+                         "by player": iv["player"], "by gameweek": iv["by_gw"], "verdict": verdict_q1(iv)})
     return pd.DataFrame(rows)
 
 

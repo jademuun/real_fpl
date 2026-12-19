@@ -178,7 +178,7 @@ def test_hash_changes_with_a_value_or_a_setting(df):
     ((-0.025, -0.001), (-0.028, -0.002), "no real difference"),  # within +-0.03 wins over "below 0"
 ])
 def test_verdict_q1_rule(player, match, expected):
-    assert wf.verdict_q1({"player": player, "match": match}) == expected
+    assert wf.verdict_q1({"player": player, "by_gw": match}) == expected
 
 
 @pytest.mark.parametrize("player,match,expected", [
@@ -187,4 +187,4 @@ def test_verdict_q1_rule(player, match, expected):
     ((-0.2, 0.05), (-0.3, -0.04), "unclear"),
 ])
 def test_verdict_q2_rule(player, match, expected):
-    assert wf.verdict_q2({"player": player, "match": match}) == expected
+    assert wf.verdict_q2({"player": player, "by_gw": match}) == expected

@@ -1082,6 +1082,8 @@ Experiment, nothing ships: no prediction, table or `train` output changed. Code:
 `src/real_fpl/model/walk_forward.py`, `scripts/walk_forward.py`, tests in `tests/test_walk_forward.py`.
 The code, the tests and the verdict rules were committed (470a94e) before any walk-forward result
 was seen; no rule, limit or setting was changed afterwards, and no bug was found after the results.
+Only a label was corrected later: the second interval resamples by the gameweek of the match, as the
+spec asks, but was first printed as "by match". No number changed.
 
 Method as in the spec: a fit at deadline t uses the earlier seasons (2024-25; 2024-25 + 2025-26) and
 this season's rows with `gameweek < t`; frozen = the GW2 fit, every 4 = GW2, 6, 10, ..., weekly = every
@@ -1097,9 +1099,9 @@ decimals (printed in the run log), so the check was passed before the full run.
 
 ### Verdicts
 
-Question 1, weekly minus frozen, MSE, both 95% intervals (player / match), by the rule from the spec:
+Question 1, weekly minus frozen, MSE, both 95% intervals (player / gameweek), by the rule from the spec:
 
-| model | season | difference | by player | by match | verdict |
+| model | season | difference | by player | by gameweek | verdict |
 |---|---|---|---|---|---|
 | trees_v1 | 2025-26 | -0.0364 | [-0.0627, -0.0136] | [-0.0614, -0.0104] | refitting helps |
 | trees_v1 | 2026-27 | -0.0129 | [-0.0383, +0.0081] | [-0.0386, +0.0153] | can't tell |
@@ -1119,7 +1121,7 @@ decision. The others do **not** agree with it: `trees_v1` on 2025-26 says "refit
 (but 2025-26 leans towards frozen: see the caveat in the spec, so a gain there is believable), and
 `trees_v3` and `trees_v3_without` on 2026-27 say "refitting helps". All six point estimates are
 negative (weekly better), between -0.013 and -0.038. 2026-27 has only 14 gameweeks to resample, so
-its by-match interval is rough.
+its by-gameweek interval is rough.
 
 Question 2 (`minutes_last`, `trees_v3` minus `trees_v3_without`): 2025-26: frozen -0.0668 ("better"),
 weekly -0.0658 ("better"), change +0.0010; 2026-27: frozen -0.0561 ("better"), weekly -0.0609
@@ -1241,16 +1243,16 @@ schedule                     group     n   rmse    mse  poisson_dev    bias
   weekly                       h=1 28065 1.9787 3.9151       1.6051  0.0089
   weekly                       h=2 27226 2.0038 4.0153       1.6836  0.0201
 
--- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by match
-trees_v1          weekly - frozen    -0.0364  by player [-0.0627, -0.0136]  by match [-0.0614, -0.0104]  -> refitting helps
-trees_v1          every 4 - frozen   -0.0240  by player [-0.0473, -0.0030]  by match [-0.0462, -0.0004]  -> refitting helps
-trees_v1          weekly - every 4   -0.0124  by player [-0.0240, -0.0012]  by match [-0.0238, -0.0010]  -> no real difference
-trees_v3          weekly - frozen    -0.0159  by player [-0.0338, +0.0015]  by match [-0.0371, +0.0070]  -> can't tell
-trees_v3          every 4 - frozen   -0.0157  by player [-0.0321, +0.0013]  by match [-0.0343, +0.0042]  -> can't tell
-trees_v3          weekly - every 4   -0.0002  by player [-0.0089, +0.0083]  by match [-0.0084, +0.0086]  -> no real difference
-trees_v3_without  weekly - frozen    -0.0169  by player [-0.0337, +0.0000]  by match [-0.0370, +0.0055]  -> can't tell
-trees_v3_without  every 4 - frozen   +0.0008  by player [-0.0169, +0.0178]  by match [-0.0197, +0.0225]  -> no real difference
-trees_v3_without  weekly - every 4   -0.0177  by player [-0.0262, -0.0092]  by match [-0.0257, -0.0095]  -> no real difference
+-- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by gameweek
+trees_v1          weekly - frozen    -0.0364  by player [-0.0627, -0.0136]  by gameweek [-0.0614, -0.0104]  -> refitting helps
+trees_v1          every 4 - frozen   -0.0240  by player [-0.0473, -0.0030]  by gameweek [-0.0462, -0.0004]  -> refitting helps
+trees_v1          weekly - every 4   -0.0124  by player [-0.0240, -0.0012]  by gameweek [-0.0238, -0.0010]  -> no real difference
+trees_v3          weekly - frozen    -0.0159  by player [-0.0338, +0.0015]  by gameweek [-0.0371, +0.0070]  -> can't tell
+trees_v3          every 4 - frozen   -0.0157  by player [-0.0321, +0.0013]  by gameweek [-0.0343, +0.0042]  -> can't tell
+trees_v3          weekly - every 4   -0.0002  by player [-0.0089, +0.0083]  by gameweek [-0.0084, +0.0086]  -> no real difference
+trees_v3_without  weekly - frozen    -0.0169  by player [-0.0337, +0.0000]  by gameweek [-0.0370, +0.0055]  -> can't tell
+trees_v3_without  every 4 - frozen   +0.0008  by player [-0.0169, +0.0178]  by gameweek [-0.0197, +0.0225]  -> no real difference
+trees_v3_without  weekly - every 4   -0.0177  by player [-0.0262, -0.0092]  by gameweek [-0.0257, -0.0095]  -> no real difference
 
 -- 3. curve trees_v1: per deadline (weekly better in 27 of 37)
  deadline    n  frozen  weekly    diff
@@ -1354,8 +1356,8 @@ deadlines     n  frozen  weekly  weekly - frozen
   GW27-38  8733 -0.1840 -0.0187           0.1653
 
 -- 5. QUESTION 2: trees_v3 - trees_v3_without (MSE)
-frozen  -0.0668  by player [-0.0861, -0.0493] (width 0.0368)  by match [-0.0853, -0.0473] (width 0.0380)  -> better
-weekly  -0.0658  by player [-0.0827, -0.0494] (width 0.0333)  by match [-0.0840, -0.0468] (width 0.0372)  -> better
+frozen  -0.0668  by player [-0.0861, -0.0493] (width 0.0368)  by gameweek [-0.0853, -0.0473] (width 0.0380)  -> better
+weekly  -0.0658  by player [-0.0827, -0.0494] (width 0.0333)  by gameweek [-0.0840, -0.0468] (width 0.0372)  -> better
 change (weekly's difference minus frozen's): +0.0010; verdicts agree: True
 
 ====================================================================================================
@@ -1454,16 +1456,16 @@ schedule                     group     n   rmse     mse  poisson_dev    bias
   weekly                       h=1  8588 2.1454  4.6027       1.8872 -0.0086
   weekly                       h=2  7911 2.1853  4.7754       2.0169  0.0007
 
--- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by match
-trees_v1          weekly - frozen    -0.0129  by player [-0.0383, +0.0081]  by match [-0.0386, +0.0153]  -> can't tell
-trees_v1          every 4 - frozen   -0.0027  by player [-0.0249, +0.0166]  by match [-0.0282, +0.0262]  -> no real difference
-trees_v1          weekly - every 4   -0.0102  by player [-0.0245, +0.0045]  by match [-0.0226, +0.0006]  -> no real difference
-trees_v3          weekly - frozen    -0.0379  by player [-0.0604, -0.0165]  by match [-0.0803, -0.0047]  -> refitting helps
-trees_v3          every 4 - frozen   -0.0298  by player [-0.0483, -0.0100]  by match [-0.0541, -0.0087]  -> refitting helps
-trees_v3          weekly - every 4   -0.0081  by player [-0.0236, +0.0050]  by match [-0.0284, +0.0101]  -> no real difference
-trees_v3_without  weekly - frozen    -0.0331  by player [-0.0553, -0.0102]  by match [-0.0643, -0.0034]  -> refitting helps
-trees_v3_without  every 4 - frozen   -0.0199  by player [-0.0374, -0.0029]  by match [-0.0422, +0.0013]  -> can't tell
-trees_v3_without  weekly - every 4   -0.0132  by player [-0.0269, +0.0006]  by match [-0.0247, -0.0022]  -> no real difference
+-- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by gameweek
+trees_v1          weekly - frozen    -0.0129  by player [-0.0383, +0.0081]  by gameweek [-0.0386, +0.0153]  -> can't tell
+trees_v1          every 4 - frozen   -0.0027  by player [-0.0249, +0.0166]  by gameweek [-0.0282, +0.0262]  -> no real difference
+trees_v1          weekly - every 4   -0.0102  by player [-0.0245, +0.0045]  by gameweek [-0.0226, +0.0006]  -> no real difference
+trees_v3          weekly - frozen    -0.0379  by player [-0.0604, -0.0165]  by gameweek [-0.0803, -0.0047]  -> refitting helps
+trees_v3          every 4 - frozen   -0.0298  by player [-0.0483, -0.0100]  by gameweek [-0.0541, -0.0087]  -> refitting helps
+trees_v3          weekly - every 4   -0.0081  by player [-0.0236, +0.0050]  by gameweek [-0.0284, +0.0101]  -> no real difference
+trees_v3_without  weekly - frozen    -0.0331  by player [-0.0553, -0.0102]  by gameweek [-0.0643, -0.0034]  -> refitting helps
+trees_v3_without  every 4 - frozen   -0.0199  by player [-0.0374, -0.0029]  by gameweek [-0.0422, +0.0013]  -> can't tell
+trees_v3_without  weekly - every 4   -0.0132  by player [-0.0269, +0.0006]  by gameweek [-0.0247, -0.0022]  -> no real difference
 
 -- 3. curve trees_v1: per deadline (weekly better in 10 of 14)
  deadline    n  frozen  weekly    diff
@@ -1511,7 +1513,7 @@ deadlines     n  frozen  weekly  weekly - frozen
    GW9-15 12113  4.5887  4.5620          -0.0267
 
 -- 5. QUESTION 2: trees_v3 - trees_v3_without (MSE)
-frozen  -0.0561  by player [-0.0828, -0.0275] (width 0.0553)  by match [-0.0846, -0.0265] (width 0.0581)  -> better
-weekly  -0.0609  by player [-0.0865, -0.0353] (width 0.0512)  by match [-0.0829, -0.0381] (width 0.0449)  -> better
+frozen  -0.0561  by player [-0.0828, -0.0275] (width 0.0553)  by gameweek [-0.0846, -0.0265] (width 0.0581)  -> better
+weekly  -0.0609  by player [-0.0865, -0.0353] (width 0.0512)  by gameweek [-0.0829, -0.0381] (width 0.0449)  -> better
 change (weekly's difference minus frozen's): -0.0048; verdicts agree: True
 ```

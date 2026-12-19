@@ -96,11 +96,11 @@ def report(df, preds_by_season):
         for model in wf.MODELS:
             print(f"\n{model}")
             print(t[t.model == model].drop(columns=["season", "model"]).to_string(index=False, float_format="%.4f"))
-        print("\n-- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by match")
+        print("\n-- 2. QUESTION 1: MSE difference (new - base), 95% intervals by player and by gameweek")
         q1 = wf.question1(frames)
         for _, r in q1.iterrows():
             print(f"{r.model:17s} {r.comparison:18s} {r['diff']:+.4f}  by player [{r['by player'][0]:+.4f}, "
-                  f"{r['by player'][1]:+.4f}]  by match [{r['by match'][0]:+.4f}, {r['by match'][1]:+.4f}]  "
+                  f"{r['by player'][1]:+.4f}]  by gameweek [{r['by gameweek'][0]:+.4f}, {r['by gameweek'][1]:+.4f}]  "
                   f"-> {r.verdict}")
         for model in wf.MODELS:
             print(f"\n-- 3. curve {model}: per deadline (weekly better in "
@@ -117,8 +117,8 @@ def report(df, preds_by_season):
         for sched in ("frozen", "weekly"):
             iv = q2[sched]
             print(f"{sched:7s} {iv['diff']:+.4f}  by player [{iv['player'][0]:+.4f}, {iv['player'][1]:+.4f}] "
-                  f"(width {iv['player'][1] - iv['player'][0]:.4f})  by match [{iv['match'][0]:+.4f}, "
-                  f"{iv['match'][1]:+.4f}] (width {iv['match'][1] - iv['match'][0]:.4f})  -> {iv['verdict']}")
+                  f"(width {iv['player'][1] - iv['player'][0]:.4f})  by gameweek [{iv['by_gw'][0]:+.4f}, "
+                  f"{iv['by_gw'][1]:+.4f}] (width {iv['by_gw'][1] - iv['by_gw'][0]:.4f})  -> {iv['verdict']}")
         print(f"change (weekly's difference minus frozen's): {q2['change']:+.4f}; verdicts agree: {q2['agree']}")
     return frames_by_season
 
