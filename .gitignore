@@ -21,3 +21,4 @@ real_fpl.code-workspace
 
 # Passwords. .env.example (no values) is the committed one.
 .env
+data/walk_forward/
