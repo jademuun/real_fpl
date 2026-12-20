@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .. import db
+from ..transform import difficulty as diff
 
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
 
@@ -282,66 +283,99 @@ def upcoming_gameweek(
     return row[0] if row else None
 
 
+def ratings_for(conn: psycopg.Connection, season: str) -> diff.Ratings:
+    """This season's `team_ratings` (task 005, contract in docs/contracts.md) as a lookup.
+
+    The one loader every page and the transfer advice use, so they agree. A missing or empty
+    table gives an empty Ratings, which answers "no rating" for everything (never FPL's number).
+    """
+    if not _has_table(conn, "team_ratings"):
+        return diff.Ratings()
+    return diff.Ratings(conn.execute(
+        'SELECT t, team, att, "def", mu, home FROM team_ratings WHERE season = %s', (season,)))
+
+
+def _fixture_view(ratings: diff.Ratings, gameweek: int, club: int, opp: int, venue: str) -> dict[str, Any]:
+    """Our difficulty for one club's fixture: attack, defence, and the two clubs' xG forecast."""
+    return ratings.fixture(gameweek, club, opp, venue == "H")
+
+
 def _team_fixtures(
     conn: psycopg.Connection, season: str, gws: list[int]
 ) -> dict[int, dict[int, list[dict[str, Any]]]]:
     """{fpl_team_id: {gameweek: [fixture, ...]}} for these gameweeks, each
-    fixture seen from that team's side (its opponent, venue and difficulty).
-    Shared by player_fixtures and easiest_teams so both read fixtures the same way."""
+    fixture seen from that team's side: its opponent, venue and our own difficulty
+    (attack, defence, and the xg_for / xg_against forecast; None without a rating).
+    Shared by player_fixtures, easiest_teams and fixture_grid so all read fixtures the same way."""
     names = {r["fpl_team_id"]: r for r in teams(conn, season)}
+    ratings = ratings_for(conn, season)
     by_team: dict[int, dict[int, list[dict[str, Any]]]] = {}
     for f in conn.execute(
         """
-        SELECT fpl_fixture_id, gameweek, kickoff_utc, team_h, team_a,
-               team_h_difficulty, team_a_difficulty
+        SELECT fpl_fixture_id, gameweek, kickoff_utc, team_h, team_a
         FROM fixtures WHERE season = %s AND gameweek BETWEEN %s AND %s
         ORDER BY kickoff_utc NULLS FIRST
         """,
         (season, gws[0], gws[-1]),
     ):
-        for team_id, opp_id, venue, diff in (
-            (f["team_h"], f["team_a"], "H", f["team_h_difficulty"]),
-            (f["team_a"], f["team_h"], "A", f["team_a_difficulty"]),
+        for team_id, opp_id, venue in (
+            (f["team_h"], f["team_a"], "H"),
+            (f["team_a"], f["team_h"], "A"),
         ):
             opp = names.get(opp_id)
             by_team.setdefault(team_id, {}).setdefault(f["gameweek"], []).append({
                 "fixture_id": f["fpl_fixture_id"], "kickoff_utc": f["kickoff_utc"],
                 "opponent": opp["short_name"] if opp else "?",
                 "opponent_name": opp["name"] if opp else "?",
-                "venue": venue, "difficulty": diff,
+                "venue": venue,
+                **_fixture_view(ratings, f["gameweek"], team_id, opp_id, venue),
             })
     return by_team
 
 
-def easiest_teams(
-    conn: psycopg.Connection, season: str, from_gw: int, n: int = 5, k: int = 3
-) -> list[dict[str, Any]]:
-    """The k clubs with the easiest next n gameweeks.
+EASE_TOP = diff.HARDEST + 1    # a match counts 11 - difficulty: 10 for the easiest, 1 for the hardest
 
-    Each match scores an "ease" of 6 - difficulty (FPL's 1-5 scale), so the
-    easiest match is worth 5 and the hardest 1. Summed, not averaged: a double
-    gameweek is two chances to score and adds two matches' worth, and a blank
-    gameweek adds nothing, which is how they play out in FPL points. Ties go to
-    the lower average difficulty, then the name, so the order is stable.
+
+def easiest_teams(
+    conn: psycopg.Connection, season: str, from_gw: int, n: int = 5, k: int = 3,
+    side: str = diff.ATTACK,
+) -> list[dict[str, Any]]:
+    """The k clubs with the easiest next n gameweeks, for one side (attack or defence).
+
+    Each match scores an "ease" of 11 - difficulty (our 1-10 scale), so the easiest match is
+    worth 10 and the hardest 1. Summed, not averaged: a double gameweek is two chances to score
+    and adds two matches' worth, and a blank gameweek adds nothing, which is how they play out in
+    FPL points. Ties go to the lower average difficulty, then the name, so the order is stable.
+
+    A club with an unrated match in the range is not ranked ("ranked": False, ease and average
+    None) and goes last: a sum without that match would be too low. Clubs with no match in the
+    range are left out.
     """
+    side = side if side in diff.SIDES else diff.ATTACK
     gws = list(range(from_gw, from_gw + n))
     by_team = _team_fixtures(conn, season, gws)
-    out = []
+    rated, unrated = [], []
     for t in teams(conn, season):
         team_gws = by_team.get(t["fpl_team_id"], {})
         matches = [f for gw in gws for f in team_gws.get(gw, [])]
-        diffs = [f["difficulty"] for f in matches if f["difficulty"] is not None]
-        if not diffs:
+        if not matches:
             continue
-        out.append({
+        ds = [f[side] for f in matches]
+        ok = all(d is not None for d in ds)
+        row = {
             "fpl_team_id": t["fpl_team_id"], "short_name": t["short_name"], "name": t["name"],
-            "ease": sum(6 - d for d in diffs), "avg_difficulty": sum(diffs) / len(diffs),
+            "ranked": ok,
+            "ease": sum(EASE_TOP - d for d in ds) if ok else None,
+            "avg_difficulty": sum(ds) / len(ds) if ok else None,
             "n_matches": len(matches),
-            "entries": [{"gameweek": gw, "fixtures": [{**f, "pred": None} for f in team_gws.get(gw, [])]}
+            "entries": [{"gameweek": gw,
+                         "fixtures": [{**f, "side": side, "pred": None} for f in team_gws.get(gw, [])]}
                         for gw in gws],
-        })
-    out.sort(key=lambda t: (-t["ease"], t["avg_difficulty"], t["name"]))
-    return out[:k]
+        }
+        (rated if ok else unrated).append(row)
+    rated.sort(key=lambda t: (-t["ease"], t["avg_difficulty"], t["name"]))
+    unrated.sort(key=lambda t: t["name"])
+    return (rated + unrated)[:k]
 
 
 def player_fixtures(
@@ -352,7 +386,10 @@ def player_fixtures(
     n: int = 5,
     pred: dict[str, Any] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Each player's next n gameweeks: opponent, venue, difficulty, prediction.
+    """Each player's next n gameweeks: opponent, venue, our difficulty, prediction.
+
+    Every fixture carries `side`: "attack" for a FWD or MID, "defence" for a DEF or GKP (from his
+    position in season_players), the side whose difficulty colours his chip.
 
     {opta_code: [{"gameweek": 15, "fixtures": [...]}, ...]}, one entry per
     gameweek. `fixtures` is a list for the same reason as in fixture_grid: 2
@@ -369,9 +406,11 @@ def player_fixtures(
         return {}
     gws = list(range(from_gw, from_gw + n))
     marks = ",".join(["%s"] * len(codes))
-    club = {r[0]: r[1] for r in conn.execute(
-        f"SELECT opta_code, fpl_team_id FROM season_players WHERE season = %s AND opta_code IN ({marks})",
-        (season, *codes))}
+    club, side = {}, {}
+    for r in conn.execute(
+        f"SELECT opta_code, fpl_team_id, position FROM season_players "
+        f"WHERE season = %s AND opta_code IN ({marks})", (season, *codes)):
+        club[r[0]], side[r[0]] = r[1], diff.side_for(r[2])
     by_team = _team_fixtures(conn, season, gws)
 
     preds: dict[tuple[str, int], float] = {}
@@ -393,7 +432,7 @@ def player_fixtures(
         team_gws = by_team.get(club[code], {})
         out[code] = [
             {"gameweek": gw,
-             "fixtures": [{**f, "pred": preds.get((code, f["fixture_id"]))}
+             "fixtures": [{**f, "side": side[code], "pred": preds.get((code, f["fixture_id"]))}
                           for f in team_gws.get(gw, [])]}
             for gw in gws
         ]
@@ -401,7 +440,7 @@ def player_fixtures(
 
 
 def fixture_grid(
-    conn: psycopg.Connection, season: str, from_gw: int, n_gw: int = 5
+    conn: psycopg.Connection, season: str, from_gw: int, n_gw: int = 5, side: str = diff.ATTACK
 ) -> dict[str, Any]:
     """Teams x gameweeks, each cell a list of that team's fixtures in that GW.
 
@@ -409,44 +448,22 @@ def fixture_grid(
     (double gameweek) or none (blank gameweek). Both matter a lot in FPL, so the
     grid must not assume exactly one.
 
-    Every fixture is stored once, home-team-first; here it is emitted twice,
-    once from each side, each with that side's own difficulty rating.
+    Every fixture is stored once, home-team-first; here it is emitted twice, once from each
+    side. The difficulty depends on the opponent and the venue only, so the same fixture is the
+    same number for every club; only the xG forecast differs. `side` picks which number (attack
+    or defence) each chip shows, as `number`.
     """
+    side = side if side in diff.SIDES else diff.ATTACK
     gws = list(range(from_gw, from_gw + n_gw))
     team_rows = teams(conn, season)
-    short = {t["fpl_team_id"]: t["short_name"] for t in team_rows}
-    grid: dict[int, dict[int, list[dict[str, Any]]]] = {
-        t["fpl_team_id"]: {gw: [] for gw in gws} for t in team_rows
-    }
-
-    fixtures = conn.execute(
-        """
-        SELECT gameweek, kickoff_utc, team_h, team_a,
-               team_h_difficulty, team_a_difficulty
-        FROM fixtures
-        WHERE season = %s AND gameweek BETWEEN %s AND %s
-        ORDER BY kickoff_utc NULLS FIRST
-        """,
-        (season, gws[0], gws[-1]),
-    ).fetchall()
-    for f in fixtures:
-        sides = (
-            (f["team_h"], f["team_a"], "H", f["team_h_difficulty"]),
-            (f["team_a"], f["team_h"], "A", f["team_a_difficulty"]),
-        )
-        for team_id, opp_id, venue, difficulty in sides:
-            if team_id in grid:
-                grid[team_id][f["gameweek"]].append(
-                    {"opponent": short.get(opp_id, "?"), "venue": venue,
-                     "difficulty": difficulty}
-                )
-
+    by_team = _team_fixtures(conn, season, gws)
     rows = [
         {"team": t["name"], "short_name": t["short_name"],
-         "cells": [grid[t["fpl_team_id"]][gw] for gw in gws]}
+         "cells": [[{**f, "side": side, "number": f[side]}
+                    for f in by_team.get(t["fpl_team_id"], {}).get(gw, [])] for gw in gws]}
         for t in team_rows
     ]
-    return {"gameweeks": gws, "rows": rows}
+    return {"gameweeks": gws, "rows": rows, "side": side, "has_ratings": bool(ratings_for(conn, season))}
 
 
 # --- predictions (contract: CLAUDE.md, "Contract: predictions") -------------

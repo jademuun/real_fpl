@@ -32,6 +32,7 @@ from markdown_it import MarkdownIt
 
 from .. import db
 from ..config import DSN, PROJECT_ROOT, load_config
+from ..transform import difficulty
 from . import queries, stats
 from .teams import kit_id, kit_sprite, team_style
 
@@ -438,6 +439,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         request: Request,
         pos: str | None = None,
         clubs: str | None = None,
+        side: str | None = None,
         conn: psycopg.Connection = Depends(get_conn),
     ):
         """Clubs ranked by how easy their next gameweeks are, and from the
@@ -447,16 +449,22 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         pairing them with another season's form would mix two things.
         """
         pos = pos if pos in queries.POSITIONS else ""
+        # A chosen position decides the side (so the ranking always matches the players listed);
+        # otherwise the switch does, and anything but "defence" means attack.
+        side = difficulty.side_for(pos) if pos else (difficulty.DEFENCE if side == difficulty.DEFENCE
+                                                     else difficulty.ATTACK)
         n_clubs = _optional_int(clubs) or 3
         n_clubs = n_clubs if n_clubs in CLUB_CHOICES else 3
         upcoming = queries.upcoming_gameweek(conn, season)
-        ranking, players, fixtures, fx_gws = [], {}, {}, []
+        ranking, top, players, fixtures, fx_gws = [], [], {}, {}, []
         pred = queries.live_predictions(conn, season)
         pred_gws: list[int] = []
+        has_ratings = bool(queries.ratings_for(conn, season))
         if upcoming is not None:
             # All 20 ranked (k=20): the table shows every club; only the top
             # n_clubs get a list of players.
-            ranking = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS, k=20)
+            ranking = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS, k=20, side=side)
+            top = [t for t in ranking if t["ranked"]][:n_clubs]
             rows = queries.season_totals(conn, season, pos or None)
             # z comes from analyse() on the same players the Stats page uses,
             # so it means the same thing on both pages.
@@ -477,7 +485,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
                 pred_gws = []        # nothing to show: the page says it is ordered by z
             players = stats.best_buys_by_team(
                 rows, result["value"]["points"], predicted,
-                [t["short_name"] for t in ranking[:n_clubs]])
+                [t["short_name"] for t in top])
             codes = {p["code"] for group in players.values() for p in group}
             fixtures, fx_gws = _next_fixtures(conn, codes, pred)
         return templates.TemplateResponse(
@@ -485,7 +493,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             {"season": season, "ranking": ranking, "n_clubs": n_clubs,
              "club_choices": CLUB_CHOICES, "players": players, "fixtures": fixtures,
              "fx_gws": fx_gws, "pred": pred, "pred_gws": pred_gws, "pos": pos,
-             "positions": queries.POSITIONS},
+             "positions": queries.POSITIONS, "side": side, "has_ratings": has_ratings, "top": top},
         )
 
     @app.get("/risers", response_class=HTMLResponse)
@@ -508,17 +516,19 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
     def fixtures_page(
         request: Request,
         start: str | None = None,
+        side: str | None = None,
         conn: psycopg.Connection = Depends(get_conn),
     ):
+        side = difficulty.DEFENCE if side == difficulty.DEFENCE else difficulty.ATTACK
         n_gw = 5
         next_gw = queries.next_gameweek(conn, season) or 1
         from_gw = _optional_int(start) or next_gw
         from_gw = max(1, min(from_gw, 38 - n_gw + 1))
-        grid = queries.fixture_grid(conn, season, from_gw, n_gw)
+        grid = queries.fixture_grid(conn, season, from_gw, n_gw, side)
         return templates.TemplateResponse(
             request, "fixtures.html",
             {"grid": grid, "season": season, "from_gw": from_gw, "n_gw": n_gw,
-             "next_gw": next_gw},
+             "next_gw": next_gw, "side": side},
         )
 
     return app

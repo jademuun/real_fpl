@@ -185,20 +185,51 @@ def test_gw_value_adds_cover_and_candidates_use_it():
     assert t.squad_detail(squad, pos, pts, p_play)[0]["cover_info"]["scenarios"] == 2048
 
 
-def test_outlook_blank_double_and_ease():
-    assert t.ease(2) == 1.0 and t.ease(5) == 0.0 and abs(t.ease(3) - 2 / 3) < 1e-12
+def _book(rows):
+    """Ratings with mu = 1, H = 1 (so the venue drops out) and the given (t, team, att, def)."""
+    from real_fpl.transform.difficulty import Ratings
+    return Ratings([{"t": t_, "team": tm, "att": a, "def": d, "mu": 1.0, "home": 1.0}
+                    for t_, tm, a, d in rows])
+
+
+def test_outlook_blank_double_unrated_and_two_sides():
+    assert t.ease(3) == 1.0 and t.ease(10) == 0.0 and abs(t.ease(6) - 4 / 7) < 1e-12
+    # Opponent ratings at t = 15 (the decision gameweek, so the cap lets them be used):
+    #   club 2: att 1.0 def 1.5 -> xg_for_avg 1.5 -> attack 5;  xg_against_avg 1.0 -> defence 2
+    #   club 3: att 1.5 def 1.0 -> xg_for_avg 1.0 -> attack 9;  xg_against_avg 1.5 -> defence 6
+    #   club 4: att 1.0 def 1.0 -> attack 9, defence 2
+    book = _book([(15, 1, 1.0, 1.0), (15, 2, 1.0, 1.5), (15, 3, 1.5, 1.0), (15, 4, 1.0, 1.0)])
     fx = [
-        {"gameweek": 18, "team_h": 1, "team_a": 2, "team_h_difficulty": 2, "team_a_difficulty": 5},
+        {"gameweek": 18, "team_h": 1, "team_a": 2},
         # GW19 is a double for club 1 (home, then away) and a blank for club 2
-        {"gameweek": 19, "team_h": 1, "team_a": 3, "team_h_difficulty": 2, "team_a_difficulty": 5},
-        {"gameweek": 19, "team_h": 4, "team_a": 1, "team_h_difficulty": 3, "team_a_difficulty": 5},
-        {"gameweek": 15, "team_h": 1, "team_a": 2, "team_h_difficulty": 2, "team_a_difficulty": 2},  # out of range
+        {"gameweek": 19, "team_h": 1, "team_a": 3},
+        {"gameweek": 19, "team_h": 4, "team_a": 1},
+        {"gameweek": 15, "team_h": 1, "team_a": 2},  # out of range
     ]
-    o = t.club_outlooks(fx, 15)   # GW18 weight 0.6, GW19 weight 0.45
-    assert abs(o[1] - (0.6 * 1.0 + 0.45 * (1.0 + 0.0))) < 1e-12   # double: two terms
-    assert abs(o[2] - 0.6 * 0.0) < 1e-12 and 2 in o
-    assert abs(o[3] - 0.45 * 0.0) < 1e-12
-    assert o.get(9, 0.0) == 0.0                                    # blank adds 0
+    o = t.club_outlooks(fx, 15, book)   # GW18 weight 0.6, GW19 weight 0.45
+    # club 1's two sides differ: attack 5 / 9 / 9, defence 2 / 6 / 2
+    assert abs(o[1]["attack"] - (0.6 * t.ease(5) + 0.45 * (t.ease(9) + t.ease(9)))) < 1e-12
+    assert abs(o[1]["defence"] - (0.6 * t.ease(2) + 0.45 * (t.ease(6) + t.ease(2)))) < 1e-12
+    assert o[1]["attack"] != o[1]["defence"]
+    # club 2 plays GW18 only (blank in GW19 adds 0): it meets club 1 (attack 9, defence 2 here)
+    assert abs(o[2]["attack"] - 0.6 * t.ease(9)) < 1e-12 and 2 in o
+    assert 9 not in o                                   # a club without fixtures is absent
+    # an unrated fixture (club 9 has no rating row) makes club 1's sum None, not a sum too low
+    fx2 = fx + [{"gameweek": 20, "team_h": 1, "team_a": 9}]
+    o2 = t.club_outlooks(fx2, 15, book)
+    assert o2[1] == {"attack": None, "defence": None}
+    assert o2[9]["attack"] is not None            # club 9's own fixture is against a rated club
+    assert o2[2] == o[2]
+    # no ratings at all: every club in range is None
+    o3 = t.club_outlooks(fx, 15)
+    assert o3[1] == {"attack": None, "defence": None}
+
+
+def test_outlook_never_uses_a_rating_after_the_decision_gameweek():
+    early = _book([(10, 1, 1.0, 1.0), (10, 2, 1.0, 1.5)])
+    late = _book([(10, 1, 1.0, 1.0), (10, 2, 1.0, 1.5), (16, 1, 1.0, 1.0), (16, 2, 1.0, 3.0)])
+    fx = [{"gameweek": 18, "team_h": 1, "team_a": 2}]
+    assert t.club_outlooks(fx, 15, early) == t.club_outlooks(fx, 15, late)   # t = 16 is after D
 
 
 def test_trend_by_rank_and_price_flags():

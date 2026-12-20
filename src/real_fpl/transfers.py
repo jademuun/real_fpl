@@ -14,6 +14,7 @@ import psycopg
 
 from . import db
 from .config import load_config
+from .transform import difficulty
 from .transform import transfers as t
 from .web import queries, stats
 
@@ -193,7 +194,8 @@ def _run(conn: psycopg.Connection, free: int, now: datetime) -> dict[str, Any]:
 def _factors(conn, season: str, d: int, info: dict, p_play: dict) -> dict[str, dict[str, Any]]:
     """Every factor 012d will weigh, per player (all players with a snapshot).
 
-    p: P(plays) per window gameweek. outlook: fixture outlook of his club (GW D+3..D+7).
+    p: P(plays) per window gameweek. outlook: fixture outlook of his club for his position's side (GW D+3..D+7), None if a fixture
+    in the range has no rating.
     trend / net_transfers / cost_change_event / owned: price signals from his own latest
     snapshot row; the 5 % cut-offs come from the players in the newest snapshot, so
     stale rows of players who left the league do not distort them.
@@ -202,10 +204,11 @@ def _factors(conn, season: str, d: int, info: dict, p_play: dict) -> dict[str, d
     Risers page uses), None without minutes.
     """
     fixtures = [dict(r) for r in conn.execute(
-        "SELECT gameweek, team_h, team_a, team_h_difficulty, team_a_difficulty "
+        "SELECT gameweek, team_h, team_a "
         "FROM fixtures WHERE season = %s AND gameweek BETWEEN %s AND %s",
         (season, d + t.OUTLOOK_FIRST, d + t.OUTLOOK_FIRST + len(t.OUTLOOK_WEIGHTS) - 1))]
-    outlook = t.club_outlooks(fixtures, d)
+    # The same ratings loader as the pages, so both agree; capped at t <= D inside.
+    outlook = t.club_outlooks(fixtures, d, queries.ratings_for(conn, season))
 
     newest = max((i["snapshot_ts"] for i in info.values()), default=None)
     low, high = t.trend_cutoffs(
@@ -233,7 +236,8 @@ def _factors(conn, season: str, d: int, info: dict, p_play: dict) -> dict[str, d
         q = season_q.get(code, {})
         out[code] = {
             "p": p_play.get(code, [1.0, 1.0, 1.0]),
-            "outlook": outlook.get(i["club_id"], 0.0),
+            # his position's side of his club's outlook; None = a fixture without a rating
+            "outlook": outlook.get(i["club_id"], {}).get(difficulty.side_for(i["position"]), 0.0),
             "trend": t.trend(i["net_transfers"], low, high),
             "net_transfers": i["net_transfers"], "cost_change_event": i["cost_change_event"],
             "owned": i["selected_by_percent"],

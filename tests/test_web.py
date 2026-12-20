@@ -86,6 +86,30 @@ def web_dsn(dsn):
     return path
 
 
+def _rate(path, rows=None):
+    """Create team_ratings (the real schema) with ARS strong in attack, LIV the reverse.
+
+    With mu = 1 and H = 1 the venue drops out and the numbers are easy to work by hand:
+      against LIV: an average club creates def_LIV = 1.5 xG -> attack 5, concedes att_LIV = 0.8
+        -> defence 1 (clamped);  against ARS: creates 0.8 -> attack 10 (clamped), concedes 1.5 -> defence 6.
+    """
+    from real_fpl.features.model_rows import RATINGS_SCHEMA
+    c = db.connect(path)
+    c.execute(RATINGS_SCHEMA)
+    rows = rows if rows is not None else [
+        (SEASON, t_, 1, None, 1.5, 0.8, 1.0, 1.0, 0) for t_ in (1, 4)] + [
+        (SEASON, t_, 2, None, 0.8, 1.5, 1.0, 1.0, 0) for t_ in (1, 4)]
+    _many(c, "INSERT INTO team_ratings VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", rows)
+    c.commit()
+    c.close()
+    return path
+
+
+@pytest.fixture
+def rated_dsn(web_dsn):
+    return _rate(web_dsn)
+
+
 def _many(c, sql, rows):
     with c.cursor() as cur:
         cur.executemany(sql, rows)
@@ -157,9 +181,26 @@ def test_fixture_grid_shows_both_sides_and_doubles(conn):
     grid = queries.fixture_grid(conn, SEASON, from_gw=4, n_gw=2)
     ars = next(r for r in grid["rows"] if r["short_name"] == "ARS")
     gw4, gw5 = ars["cells"]
-    assert gw4 == [{"opponent": "LIV", "venue": "H", "difficulty": 4}]
-    assert [(f["venue"], f["difficulty"]) for f in gw5] == [("A", 5), ("H", 4)]
+    assert [(f["opponent"], f["venue"]) for f in gw4] == [("LIV", "H")]
+    assert [f["venue"] for f in gw5] == ["A", "H"]
+    assert gw4[0]["attack"] is None and gw4[0]["number"] is None   # no team_ratings: no rating
     assert queries.next_gameweek(conn, SEASON) == 4
+
+
+def test_fixture_grid_with_ratings_is_the_same_number_for_both_clubs(rated_dsn):
+    c = db.connect(rated_dsn)
+    grid = queries.fixture_grid(c, SEASON, from_gw=4, n_gw=2)
+    ars = next(r for r in grid["rows"] if r["short_name"] == "ARS")
+    liv = next(r for r in grid["rows"] if r["short_name"] == "LIV")
+    # ARS meets LIV three times (attack 5, defence 1); LIV meets ARS (attack 10, defence 6)
+    assert [(f["attack"], f["defence"], f["number"]) for cell in ars["cells"] for f in cell] == [(5, 1, 5)] * 3
+    assert [(f["attack"], f["defence"]) for cell in liv["cells"] for f in cell] == [(10, 6)] * 3
+    # only the forecast differs: ARS creates 1.5 x 1.5 against LIV, concedes 0.8 x 0.8
+    f = ars["cells"][0][0]
+    assert f["xg_for"] == pytest.approx(1.5 * 1.5) and f["xg_against"] == pytest.approx(0.8 * 0.8)
+    assert queries.fixture_grid(c, SEASON, 4, 2, side="defence")["rows"][0]["cells"][0][0]["number"] in (1, 6)
+    assert queries.fixture_grid(c, SEASON, 4, 2, side="nonsense")["side"] == "attack"
+    c.close()
 
 
 # --- pages -----------------------------------------------------------------
@@ -195,8 +236,33 @@ def test_unknown_player_is_404(client):
 
 
 def test_fixtures_page(client):
+    # no team_ratings in this database: every chip is grey, the page says why, nothing crashes
     r = client.get("/fixtures")
-    assert r.status_code == 200 and "LIV (H)" in r.text and "fdr-5" in r.text
+    assert r.status_code == 200 and "LIV (H)" in r.text and "fdr-none" in r.text
+    assert "haven't been built yet" in r.text and "fdr-5" not in r.text
+
+
+def test_fixtures_page_switch_and_paging_keep_the_side(rated_dsn):
+    client = TestClient(create_app(rated_dsn, season=SEASON))
+    atk = client.get("/fixtures").text
+    assert "fdr-5" in atk and "LIV (H)" in atk and "fdr-none" not in atk
+    assert "attack 5, defence 1" in atk and "expected xG 2.2 for, 0.6 against" in atk
+    assert "no rating yet" not in atk
+    dfn = client.get("/fixtures?side=defence").text
+    assert "fdr-6" in dfn and "fdr-1" in dfn and "fdr-5" not in dfn
+    # paging keeps the side; the switch keeps the page
+    assert "side=defence&start=" in dfn and "side=attack&start=" in dfn
+    assert client.get("/fixtures?side=bogus").text == atk       # an invalid side is attack
+    assert "side=attack&start=" in client.get("/fixtures?side=bogus&start=2").text
+
+
+def test_a_club_missing_from_the_ratings_blanks_only_the_forecast(web_dsn):
+    # only LIV is rated: ARS's matches (opponent LIV) have numbers but no forecast; LIV's matches
+    # (opponent ARS) have no rating at all
+    _rate(web_dsn, [(SEASON, 4, 2, None, 0.8, 1.5, 1.0, 1.0, 0)])
+    text = TestClient(create_app(web_dsn, season=SEASON)).get("/fixtures").text
+    assert "attack 5, defence 1" in text and "no rating yet" in text
+    assert "· expected xG" not in text                  # the footnote has no "·" before it
 
 
 def test_connection_is_read_only(web_dsn):
@@ -566,22 +632,35 @@ def test_player_fixtures_doubles_blanks_and_predictions(pred_db):
     fx = queries.player_fixtures(c, SEASON, {"p1", "nobody"}, 4, n=3, pred=pred)
     assert set(fx) == {"p1"}                          # unknown player: no row, not blanks
     gw4, gw5, gw6 = fx["p1"]
-    assert [(f["opponent"], f["venue"], f["difficulty"], f["pred"]) for f in gw4["fixtures"]] \
-        == [("LIV", "H", 4, 4.26)]
+    assert [(f["opponent"], f["venue"], f["side"], f["attack"], f["pred"]) for f in gw4["fixtures"]] \
+        == [("LIV", "H", "attack", None, 4.26)]            # a MID: attack side; no ratings here
     # Double gameweek: two matches, in kickoff order, each from p1's side.
-    assert [(f["venue"], f["difficulty"]) for f in gw5["fixtures"]] == [("A", 5), ("H", 4)]
+    assert [f["venue"] for f in gw5["fixtures"]] == ["A", "H"]
     assert all(f["pred"] is None for f in gw5["fixtures"])  # no row for those fixtures
     assert gw6 == {"gameweek": 6, "fixtures": []}             # blank gameweek
     # Without predictions, fixtures still come back.
     assert queries.player_fixtures(c, SEASON, ["p1"], 4, n=1)["p1"][0]["fixtures"][0]["pred"] is None
 
 
+def test_a_defender_and_a_forward_of_one_club_get_their_own_side(pred_db):
+    _rate(pred_db)
+    c = db.connect(pred_db)
+    fx = queries.player_fixtures(c, SEASON, ["p1", "p3"], 4, n=1)       # Saka MID, Raya GKP, both ARS
+    saka, raya = fx["p1"][0]["fixtures"][0], fx["p3"][0]["fixtures"][0]
+    assert (saka["side"], raya["side"]) == ("attack", "defence")
+    assert saka[saka["side"]] == 5 and raya[raya["side"]] == 1           # the sides differ here
+    assert saka["fixture_id"] == raya["fixture_id"] and saka["attack"] == raya["attack"]
+    c.close()
+
+
 def test_team_page_fixture_columns(pred_db, monkeypatch):
+    _rate(pred_db)
     _add_team(pred_db)
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
     r = TestClient(create_app(pred_db, season=SEASON)).get("/team")
     assert ">GW4<" in r.text and ">GW5<" in r.text and ">GW8<" in r.text
-    assert "Pred 3 GW" not in r.text and "fdr-4" in r.text and ">4.3<" in r.text
+    assert "Pred 3 GW" not in r.text and "fdr-5" in r.text and ">4.3<" in r.text
+    assert "attack 5, defence 1 · expected xG 2.2 for, 0.6 against" in r.text
     assert "out of date" not in r.text
     # A week later the predictions (made before GW4) no longer cover what's next.
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 5)
@@ -589,16 +668,37 @@ def test_team_page_fixture_columns(pred_db, monkeypatch):
     assert "out of date" in r.text and "refresh-predict.sh" in r.text
 
 
-def test_easiest_teams_sums_ease_so_doubles_count(conn):
-    # GW4: ARS (1) at home to LIV, difficulty 4 -> ease 2; LIV (2) difficulty 3 -> ease 3.
-    # GW5 is a double: ARS gets 5 and 4 (ease 1 + 2), LIV gets 2 and 3 (ease 4 + 3).
-    top = queries.easiest_teams(conn, SEASON, 4, n=2, k=3)
-    assert [(t["short_name"], t["ease"], t["n_matches"]) for t in top] == [
-        ("LIV", 10, 3), ("ARS", 5, 3)]
-    assert top[0]["avg_difficulty"] == pytest.approx(8 / 3)
+def test_easiest_teams_sums_ease_so_doubles_count(rated_dsn):
+    c = db.connect(rated_dsn)
+    # Attack: ARS meets LIV three times (attack 5 -> ease 6 each, a double in GW5 counts twice),
+    # LIV meets ARS three times (attack 10 -> ease 1 each).
+    top = queries.easiest_teams(c, SEASON, 4, n=2, k=3)
+    assert [(t["short_name"], t["ease"], t["n_matches"], t["ranked"]) for t in top] == [
+        ("ARS", 18, 3, True), ("LIV", 3, 3, True)]
+    assert top[0]["avg_difficulty"] == pytest.approx(5.0)
     # Entries per gameweek, ready for the fixture chips: GW5 holds both matches.
     assert [len(e["fixtures"]) for e in top[0]["entries"]] == [1, 2]
-    assert queries.easiest_teams(conn, SEASON, 4, n=2, k=1)[0]["short_name"] == "LIV"
+    assert {f["side"] for e in top[0]["entries"] for f in e["fixtures"]} == {"attack"}
+    assert queries.easiest_teams(c, SEASON, 4, n=2, k=1)[0]["short_name"] == "ARS"
+    # Defence: ARS meets LIV (defence 1, ease 10 each), LIV meets ARS (defence 6, ease 5 each)
+    d = queries.easiest_teams(c, SEASON, 4, n=2, k=3, side="defence")
+    assert [(t["short_name"], t["ease"]) for t in d] == [("ARS", 30), ("LIV", 15)]
+    assert queries.easiest_teams(c, SEASON, 4, n=2, k=3, side="bogus")[0]["ease"] == 18
+    c.close()
+
+
+def test_a_club_with_one_unrated_match_is_listed_last_and_never_ranked(web_dsn):
+    # ratings exist at t = 4 only: GW4 matches are rated, ... make LIV unrated at GW5 by using
+    # a rating set that has rows for GW4's t but whose opponent row is missing from t = 5
+    _rate(web_dsn, [(SEASON, 4, 1, None, 1.5, 0.8, 1.0, 1.0, 0), (SEASON, 4, 2, None, 0.8, 1.5, 1.0, 1.0, 0),
+                    (SEASON, 5, 2, None, 0.8, 1.5, 1.0, 1.0, 0)])     # at t = 5 ARS has no row
+    c = db.connect(web_dsn)
+    top = queries.easiest_teams(c, SEASON, 4, n=2, k=20)
+    # LIV's GW5 matches are against ARS, who has no row at t = 5: unrated. ARS's are against LIV: rated.
+    assert [(t["short_name"], t["ranked"], t["ease"]) for t in top] == [
+        ("ARS", True, 18), ("LIV", False, None)]
+    assert top[-1]["avg_difficulty"] is None
+    c.close()
 
 
 def test_recent_minutes_skip_matches_missed_while_flagged_out(web_dsn):
@@ -626,8 +726,8 @@ def test_recent_minutes_skip_matches_missed_while_flagged_out(web_dsn):
     c.close()
 
 
-def test_best_fixtures_page(web_dsn, monkeypatch):
-    client = TestClient(create_app(web_dsn, season=SEASON))
+def test_best_fixtures_page(rated_dsn, monkeypatch):
+    client = TestClient(create_app(rated_dsn, season=SEASON))
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
     r = client.get("/best-fixtures?clubs=99&pos=XX")     # bad inputs fall back
     assert r.status_code == 200
@@ -653,6 +753,7 @@ def _salah_has_played(path):
 
 def test_best_fixtures_ranks_by_predicted_points(pred_db, monkeypatch):
     _salah_has_played(pred_db)
+    _rate(pred_db)
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
     r = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5")
     assert r.status_code == 200
@@ -664,6 +765,7 @@ def test_best_fixtures_ranks_by_predicted_points(pred_db, monkeypatch):
 
 def test_best_fixtures_stale_predictions_skip_played_gameweeks(pred_db, monkeypatch):
     _salah_has_played(pred_db)
+    _rate(pred_db)
     # Predictions were made before GW4; GW4 has been played, so only GW5-6 count.
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 5)
     r = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5")
@@ -683,9 +785,9 @@ def test_best_fixtures_stale_predictions_skip_played_gameweeks(pred_db, monkeypa
     assert r.status_code == 200 and "Ordered by z" in r.text
 
 
-def test_best_fixtures_without_predictions_table(web_dsn, monkeypatch):
+def test_best_fixtures_without_predictions_table(rated_dsn, monkeypatch):
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
-    r = TestClient(create_app(web_dsn, season=SEASON)).get("/best-fixtures?clubs=5")
+    r = TestClient(create_app(rated_dsn, season=SEASON)).get("/best-fixtures?clubs=5")
     assert r.status_code == 200 and "Ordered by z" in r.text and "Saka" in r.text
     assert "£10.0m" in r.text and "10.0%" in r.text      # current price and ownership
 
@@ -758,3 +860,64 @@ def test_risers_page_without_db_is_refreshing():
     nowhere = "host=127.0.0.1 port=1 dbname=nope_test user=nobody connect_timeout=2"
     r = TestClient(create_app(nowhere, season=SEASON)).get("/risers")
     assert r.status_code == 503
+
+
+# --- best fixtures: the side switch, unrated clubs, no ratings ----------------
+
+def test_best_fixtures_side_switch_and_position(rated_dsn, monkeypatch):
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    client = TestClient(create_app(rated_dsn, season=SEASON))
+    atk, dfn = client.get("/best-fixtures").text, client.get("/best-fixtures?side=defence").text
+    assert '<option value="attack" selected>' in atk and '<option value="defence" selected>' in dfn
+    assert "<strong>18</strong>" in atk and "<strong>30</strong>" in dfn      # the sums of 11 - difficulty
+    assert client.get("/best-fixtures?side=bogus").text == atk                 # invalid: attack
+    # a chosen position decides the side and disables the select, whatever ?side= says
+    gkp = client.get("/best-fixtures?pos=GKP&side=attack").text
+    assert "<strong>30</strong>" in gkp and "disabled" in gkp
+    assert '<option value="defence" selected>' in gkp
+    fwd = client.get("/best-fixtures?pos=FWD&side=defence").text
+    assert "<strong>18</strong>" in fwd
+
+
+def test_best_fixtures_unrated_club_goes_last_with_dashes(web_dsn, monkeypatch):
+    # at t = 5 ARS has no row, so LIV's two GW5 matches (against ARS) are unrated
+    _rate(web_dsn, [(SEASON, 4, 1, None, 1.5, 0.8, 1.0, 1.0, 0), (SEASON, 4, 2, None, 0.8, 1.5, 1.0, 1.0, 0),
+                    (SEASON, 5, 2, None, 0.8, 1.5, 1.0, 1.0, 0)])
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/best-fixtures?clubs=5")
+    assert r.status_code == 200
+    who, table = r.text.split("All clubs, easiest first")
+    assert "Arsenal</span>" in who and "Liverpool</span>" not in who          # only the ranked club gets players
+    rows = table.split("<tr")[2:]                                 # after the header row
+    assert "ARS" in rows[0] and "LIV" in rows[1]
+    assert rows[1].count("<td class=\"num\">–</td>") == 3          # rank, ease and average
+
+
+def test_pages_with_fixtures_work_without_ratings(pred_db, monkeypatch):
+    """team_ratings missing, then present but empty: every page answers 200 with grey chips."""
+    _add_team(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    pages = ["/fixtures", "/fixtures?side=defence", "/team", "/best-fixtures?clubs=5", "/stats", "/risers"]
+    for state in ("missing", "empty"):
+        if state == "empty":
+            _rate(pred_db, [])
+        client = TestClient(create_app(pred_db, season=SEASON))
+        for page in pages:
+            r = client.get(page)
+            assert r.status_code == 200, (state, page)
+            assert 'class="fdr fdr-1' not in r.text and 'class="fdr fdr-5' not in r.text, (state, page)
+        assert "fdr-none" in client.get("/team").text
+        assert "haven't been built yet" in client.get("/best-fixtures").text
+        assert "No fixtures left" not in client.get("/best-fixtures").text
+
+
+def test_no_page_writes_to_the_database(rated_dsn):
+    c = db.connect(rated_dsn)
+    before = c.execute("SELECT COUNT(*) FROM team_ratings").fetchone()[0]
+    c.close()
+    client = TestClient(create_app(rated_dsn, season=SEASON))
+    for page in ("/fixtures", "/best-fixtures", "/team", "/stats", "/risers"):
+        assert client.get(page).status_code == 200
+    c = db.connect(rated_dsn)
+    assert c.execute("SELECT COUNT(*) FROM team_ratings").fetchone()[0] == before
+    c.close()

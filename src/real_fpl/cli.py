@@ -262,6 +262,11 @@ def _fmt(v, spec: str) -> str:
     return "-" if v is None else spec.format(v)
 
 
+def _outlook(v) -> str:
+    """The fixture outlook, or an en dash when a fixture in its range has no rating."""
+    return "–" if v is None else f"{v:.2f}"
+
+
 def _rest_note(f: dict) -> str:
     return " [may be rested]" if f["may_be_rested"] else ""
 
@@ -295,13 +300,13 @@ def transfers_cmd(
         markup=False)
     # Plain lines, not a rich Table: this many columns wrap badly in a narrow terminal.
     console.print("Current squad: points GW+0/1/2 | weeks in XI | P(plays) GW+0/1/2 | fixture outlook "
-                  "(GW+3..+7, higher = easier) | price trend | owned %", markup=False)
+                  "for his position (GW+3..+7, higher = easier, – = unrated fixture) | price trend | owned %", markup=False)
     for p in r["squad"]:
         f = p["factors"]
         console.print(
             f"{p['position']} {p['name']} ({p['club'] or '?'}){_rest_note(f)} now {m(p['now'])} paid {m(p['paid'])} "
             f"sell {m(p['sell'])} | {pts(p['points'])} | XI {p['xi_weeks']}/3 | "
-            f"P {'/'.join(f'{x:.2f}' for x in f['p'])} | outlook {f['outlook']:.2f} | "
+            f"P {'/'.join(f'{x:.2f}' for x in f['p'])} | outlook {_outlook(f['outlook'])} | "
             f"{f['trend']} | own {_fmt(f['owned'], '{:.1f}')}%" + ("  drop costs 0.1" if p["sell_drop_costs"] else "")
             + (f" | {_rest_facts(f)}" if wide else ""),
             markup=False, soft_wrap=True)
@@ -329,7 +334,7 @@ def transfers_cmd(
             f"{m(c['price_in'])}  bank after {m(c['bank_after'])}  "
             f"gain {c['gain_gw'][0]:+.2f} {c['gain_gw'][1]:+.2f} {c['gain_gw'][2]:+.2f} = {c['gain']:+.2f} "
             f"(cover {c['gain'] - c['gain_xi']:+.2f})  hit {c['hit']}  net {c['net']:+.2f}  "
-            f"| IN P {'/'.join(f'{x:.2f}' for x in fi['p'])} outlook {fi['outlook']:.2f} vs {fo['outlook']:.2f} "
+            f"| IN P {'/'.join(f'{x:.2f}' for x in fi['p'])} outlook {_outlook(fi['outlook'])} vs {_outlook(fo['outlook'])} "
             f"trend {fi['trend']} own {_fmt(fi['owned'], '{:.1f}')}% riser {_fmt(fi['riser'], '{:+.2f}')}{flags}")
         if wide:
             line += (f" | xGI/90 {_fmt(fi['xgi90'], '{:.2f}')} mins {_fmt(fi['minutes_share'], '{:.0%}')} "

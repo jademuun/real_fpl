@@ -17,6 +17,8 @@ from typing import Any
 
 import numpy as np
 
+from . import difficulty
+
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
 # Outfield formation limits: (min, max) per position; the XI has 1 GKP + 10 outfielders.
 LIMITS = {"DEF": (3, 5), "MID": (2, 5), "FWD": (1, 3)}
@@ -346,32 +348,35 @@ OUTLOOK_FIRST = 3
 TREND_TAIL = 0.05    # top / bottom 5 % of net transfers
 
 
-def ease(fdr: int) -> float:
-    """ease = (5 - FDR) / 3: FDR 2 -> 1.0, FDR 5 -> 0.0.
+def ease(difficulty: int) -> float:
+    """ease = (10 - difficulty) / 7: our difficulty 3 -> 1.0, 10 -> 0.0 (task 005a)."""
+    return (10 - difficulty) / 7
 
-    TEMPORARY: FPL's FDR is crude. Replace with our own schedule-adjusted strength
-    after task 005.
+
+def club_outlooks(fixtures: list[dict[str, Any]], decision_gw: int,
+                  ratings: difficulty.Ratings | None = None) -> dict[Any, dict[str, float | None]]:
+    """outlook[club][side] = sum_{k=0..4} w_k x (sum of ease over the club's fixtures in GW D+3+k).
+
+    D = decision_gw, w = (0.6, 0.45, 0.3, 0.2, 0.1); side is "attack" or "defence" (our
+    difficulty, see transform/difficulty.py, from ratings capped at t <= D). A blank adds 0, a
+    double gameweek adds two terms. A club with an unrated fixture in the range gets None for
+    that side (a sum without it would be too low). A club with no fixture in the range is absent
+    (callers: .get(club, {}).get(side, 0.0)).
     """
-    return (5 - fdr) / 3
-
-
-def club_outlooks(fixtures: list[dict[str, Any]], decision_gw: int) -> dict[Any, float]:
-    """outlook[club] = sum_{k=0..4} w_k x (sum of ease over the club's fixtures in GW D+3+k).
-
-    D = decision_gw, w = (0.6, 0.45, 0.3, 0.2, 0.1). ease = (5 - FDR) / 3 with FDR = team_h_difficulty for the home side,
-    team_a_difficulty for the away side. A blank adds 0, a double gameweek adds two terms.
-    Clubs with no fixture in the range get 0.0 (callers should .get(club, 0.0)).
-    """
+    ratings = ratings or difficulty.Ratings()
     weight = {decision_gw + OUTLOOK_FIRST + k: w for k, w in enumerate(OUTLOOK_WEIGHTS)}
-    out: dict[Any, float] = {}
+    out: dict[Any, dict[str, float | None]] = {}
     for f in fixtures:
         w = weight.get(f["gameweek"])
         if w is None:
             continue
-        for club, fdr in ((f["team_h"], f["team_h_difficulty"]),
-                          (f["team_a"], f["team_a_difficulty"])):
-            if fdr is not None:
-                out[club] = out.get(club, 0.0) + w * ease(fdr)
+        for club, opp, at_home in ((f["team_h"], f["team_a"], True), (f["team_a"], f["team_h"], False)):
+            d = ratings.fixture(f["gameweek"], club, opp, at_home, cap=decision_gw)
+            sides = out.setdefault(club, {s: 0.0 for s in difficulty.SIDES})
+            for s in difficulty.SIDES:
+                if sides[s] is None:
+                    continue
+                sides[s] = None if d[s] is None else sides[s] + w * ease(d[s])
     return out
 
 
