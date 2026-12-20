@@ -285,6 +285,7 @@ def transfers_cmd(
 ) -> None:
     """List the best single transfers for the tracked team, plus the roll row (read-only)."""
     from . import transfers as tr
+    from .web import queries
 
     try:
         r = tr.load_and_search(free)
@@ -317,7 +318,7 @@ def transfers_cmd(
         console.print(f"  GW+{g}: bench cover {cv:.2f} ({ci['scenarios']} scenarios)", markup=False)
     if r["no_prediction"]:
         console.print(f"{r['no_prediction']} squad player(s) have no prediction (counted as 0)", markup=False)
-    console.print(f"{len(r['no_p_plays'])} squad player(s) have no two_part_v1_avail row (P = 1)"
+    console.print(f"{len(r['no_p_plays'])} squad player(s) have no {queries.IF_PLAYS_VERSION} row (P = 1)"
                   + (": " + ", ".join(r["no_p_plays"]) if r["no_p_plays"] else ""), markup=False)
     console.print(f"computed in {r['elapsed']:.1f} s", markup=False)
 

@@ -7,8 +7,8 @@ The sequence, and why each step uses the seasons it does:
      finished matches). Looked at once: it's the honest estimate of how the
      model does on a season it has never seen.
   3. Refit on everything with a known answer -> predict the live deadline and
-     write to `predictions`, baselines first and the flag-adjusted trees last,
-     so they are the newest model_version (the UI shows the newest).
+     write to `predictions` in `write_order` (every other version first,
+     SHOWN_VERSION last, so it is the newest model_version: the UI shows the newest).
 """
 
 from __future__ import annotations
@@ -29,9 +29,8 @@ from .evaluate import SPLIT, calibration, log_loss, p_report, report
 from .predictions import write_predictions
 
 TREES_VERSION = "trees_v1"
-# The trees with FPL's injury flag applied on top (availability.py). Written
-# last, so it's the newest model_version and the one the UI shows; trees_v1
-# stays alongside for comparison.
+# The trees with FPL's injury flag applied on top (availability.py); v1 is still written
+# alongside the shown version, to compare and to switch back.
 AVAIL_VERSION = "trees_v1_avail"
 # Two-part model: P(plays) x points-if-played. Rows with 0 minutes score exactly
 # 0, so E[points] = P(played) x E[points | played] with no approximation.
@@ -48,6 +47,17 @@ TREES_V3 = "trees_v3"
 TREES_V3_AVAIL = "trees_v3_avail"
 TWO_PART_V3 = "two_part_v3"
 TWO_PART_V3_AVAIL = "two_part_v3_avail"
+
+# The version the UI shows (task 003c). It must be written last: the UI shows the newest
+# model_version. web/queries.IF_PLAYS_VERSION (S and P) must be the same family; a test checks
+# it. To switch back to v1: set this to AVAIL_VERSION, set IF_PLAYS_VERSION to
+# "two_part_v1_avail", and run train.
+SHOWN_VERSION = TREES_V3_AVAIL
+
+
+def write_order(outputs: dict) -> list[str]:
+    """Versions in the order to write them: every other one first, SHOWN_VERSION last."""
+    return [v for v in outputs if v != SHOWN_VERSION] + [SHOWN_VERSION]
 # How many "average matches for his position" a player's own DC record is mixed with.
 DC_KS = (5, 10, 20)
 P_ITERS = (200, 500)
@@ -338,9 +348,8 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
         # DC points, the same S in both two-part versions, so that P = pred_points / S holds.
         p3_live = predict_played(fit_played(known, p3_iter, V3_EXTRA), live)
         v3_live, s3_live = predict_dc(known, live, p3_live, chosen_v3, V3_EXTRA)
-        # Order matters: the UI shows the newest model_version, so trees_v1_avail
-        # must be written after every other version, v3 included: switching the UI to
-        # v3 is a separate decision.
+        # Order matters: the UI shows the newest model_version, so SHOWN_VERSION is
+        # written after every other version (write_order).
         outputs = {**baselines(live), TREES_VERSION: trees_live,
                    TWO_PART_VERSION: tp_live,
                    TWO_PART_AVAIL_VERSION: with_flag(live, tp_live),
@@ -351,7 +360,8 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
                    AVAIL_VERSION: with_flag(live, trees_live)}
         if_plays = {TWO_PART_VERSION: s_live, TWO_PART_AVAIL_VERSION: s_live,
                     TWO_PART_V3: s3_live, TWO_PART_V3_AVAIL: s3_live}
-        for version, p in outputs.items():
+        for version in write_order(outputs):
+            p = outputs[version]
             created = datetime.now(timezone.utc).isoformat(timespec="microseconds")
             s_col = if_plays[version].astype(float) if version in if_plays else [None] * len(live)
             rows = zip(live.season, live.opta_code, live.decision_gw, live.fpl_fixture_id,

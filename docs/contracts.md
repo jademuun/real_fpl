@@ -32,13 +32,15 @@ both"), **NULL** for a blank gameweek or a version without it.
 
 `pred_points_if_plays` (added by task 010, also filled for v3 by task 003b) is filled for
 `two_part_v1`, `two_part_v1_avail` (S of the v1 model) and `two_part_v3`, `two_part_v3_avail`
-(S without defensive-contribution points + expected DC points). The UI keeps showing the newest
-version (`trees_v1_avail`) and reads S from `two_part_v1_avail` at the same season and
-`decision_gw`; the two come from different models and are **not** a factor of each other (say so
-in the UI). The transfer advice's P is `pred_points / pred_points_if_plays` of
-`two_part_v1_avail`. Nothing in the UI or the advice reads a v3 version: v3 is stored in the
-background. **If v3 is adopted, the main points, "if he plays" and P must all move to it
-together**, because mixing models makes the advice reward a player for being unlikely to play.
+(S without defensive-contribution points + expected DC points). Since task 003c the UI shows
+`trees_v3_avail` (the newest version: `train` writes it last) and reads S from `two_part_v3_avail`
+at the same season and `decision_gw`; the two are different models of one family and are **not** a
+factor of each other (say so in the UI). The transfer advice's P is
+`pred_points / pred_points_if_plays` of `two_part_v3_avail`. v1 is still written, to compare and to
+switch back. **The main points, "if he plays" and P must always move together**, because mixing
+models makes the advice reward a player for being unlikely to play. To switch back to v1, set
+`SHOWN_VERSION` (`model/train.py`) to `trees_v1_avail` and `IF_PLAYS_VERSION` (`web/queries.py`)
+to `two_part_v1_avail`, then run `train`; a test fails if only one of the two is changed.
 v2 is no longer written; v2 rows already stored stay. Display to one decimal, "–" when NULL or
 when the column doesn't exist yet (a database not rebuilt since). Label it "if he plays", never
 "if fit".

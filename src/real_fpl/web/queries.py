@@ -498,7 +498,10 @@ def _has_table(conn: psycopg.Connection, name: str) -> bool:
     return db.has_table(conn, name)
 
 
-IF_PLAYS_VERSION = "two_part_v1_avail"
+# S ("if he plays") and the advice's P come from this version; it must be the same family as
+# model/train.SHOWN_VERSION (a test checks it; the web code doesn't import model/). To switch
+# back to v1: set this to "two_part_v1_avail", SHOWN_VERSION to "trees_v1_avail", run train.
+IF_PLAYS_VERSION = "two_part_v3_avail"
 
 
 def _has_column(conn: psycopg.Connection, table: str, column: str) -> bool:

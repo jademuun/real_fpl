@@ -156,7 +156,7 @@ data/                   database, raw archive, exports (gitignored, reproducible
 - Later: rest and rotation (needs European and cup fixtures), a date dimension.
 - Model v1 (`real-fpl train`): gradient-boosted trees beat both simple baselines and FPL's own
   xP on a season-based split; live predictions go to the `predictions` table. FPL's injury flag
-  is applied on top as a rule (`trees_v1_avail`, the version the UI shows): the next match is
+  is applied on top as a rule (`trees_v1_avail`; the UI now shows v3, `trees_v3_avail`, see `docs/modelling.md`): the next match is
   scaled by the chance of playing, and every match for players marked unavailable. Next: a two-part
   model (will he play × points if he plays), a fix for under-predicted defenders, and
   schedule-adjusted team ratings. Buy and sell suggestions come after that.

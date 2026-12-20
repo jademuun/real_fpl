@@ -55,6 +55,7 @@ def _status(code: str | None) -> tuple[str, str]:
 
 
 templates.env.globals["status"] = _status
+templates.env.globals["if_plays_version"] = queries.IF_PLAYS_VERSION
 templates.env.globals["team_style"] = team_style
 templates.env.globals["kit_id"] = kit_id
 
