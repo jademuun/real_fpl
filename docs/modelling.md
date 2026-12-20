@@ -1517,3 +1517,99 @@ frozen  -0.0561  by player [-0.0828, -0.0275] (width 0.0553)  by gameweek [-0.08
 weekly  -0.0609  by player [-0.0865, -0.0353] (width 0.0512)  by gameweek [-0.0829, -0.0381] (width 0.0449)  -> better
 change (weekly's difference minus frozen's): -0.0048; verdicts agree: True
 ```
+
+
+## Our own fixture difficulty, 005a
+
+What it is: two numbers per fixture, 1 (easiest) to 10 (hardest), from the club ratings of task 005
+(`docs/contracts.md`, `src/real_fpl/transform/difficulty.py`). Attack difficulty says how little an
+average club would be expected to create against this opponent at this venue; defence difficulty
+how much it would be expected to concede; steps of 0.125 xG (attack 1 from 2.0 xG up, 10 below 1.0;
+defence the mirror image). Forwards and midfielders use the attack number, defenders and goalkeepers
+the defence number. The pages and the printed transfer outlook (`ease = (10 - difficulty) / 7`) use
+it everywhere FPL's 1-5 was used; FPL's columns stay in `fixtures` but nothing shows them. The
+outlook is still only printed: the suggested transfers are unchanged. The points models don't read
+it (005 showed the ratings don't improve them). Ratings now also exist at t = 1 (the season's
+starting ratings), so GW1 has a difficulty before any match.
+
+How it was checked, by `scripts/check_fixture_difficulty.py` (read-only, reports only, decides
+nothing). The numbers below are correlations with the real club xG of a match (the sum of player
+xG, as in 005), signs arranged so that higher is better and 0 means no information. Attack: the
+correlation of (-difficulty) with xG created; defence: of difficulty with xG conceded. "n" is
+always club-sides (two per match). 2026-27 only uses `gameweek <= 15` (the rest is kept unseen for
+016a).
+
+```
+Club-sides with xG, 2026-27 up to GW15: 2023-24 760, 2024-25 760, 2025-26 760, 2026-27 300
+
+```
+
+### Part 1: fair comparison, 2026-27, FPL as of 2026-09-11, our ratings at t = 4, GW7-11: n = 50 matches, 100 club-sides
+
+| side | FPL | ours 1-10 | ours xG | ours 1-10 minus FPL | 95% interval | ours xG minus FPL | 95% interval |
+|---|---|---|---|---|---|---|---|
+| attack | +0.06 | +0.28 | +0.27 | +0.22 | [+0.06, +0.37] | +0.21 | [+0.05, +0.35] |
+| defence | +0.23 | +0.35 | +0.34 | +0.12 | [-0.04, +0.26] | +0.11 | [-0.03, +0.24] |
+
+### Part 2: all seasons, ours at t = g - L against FPL's latest numbers (FPL has hindsight)
+
+| season | L | n club-sides | attack FPL | attack ours | attack xG | defence FPL | defence ours | defence xG |
+|---|---|---|---|---|---|---|---|---|
+| 2023-24 | 3 | 682 | +0.26 | +0.30 | +0.32 | +0.40 | +0.37 | +0.39 |
+| 2023-24 | 4 | 662 | +0.26 | +0.32 | +0.33 | +0.39 | +0.39 | +0.40 |
+| 2023-24 | 5 | 642 | +0.26 | +0.31 | +0.31 | +0.39 | +0.38 | +0.40 |
+| 2023-24 | 6 | 620 | +0.25 | +0.31 | +0.31 | +0.39 | +0.38 | +0.39 |
+| 2023-24 | 7 | 600 | +0.25 | +0.31 | +0.32 | +0.39 | +0.38 | +0.40 |
+| 2024-25 | 3 | 700 | +0.35 | +0.30 | +0.31 | +0.32 | +0.36 | +0.35 |
+| 2024-25 | 4 | 680 | +0.34 | +0.30 | +0.30 | +0.33 | +0.35 | +0.36 |
+| 2024-25 | 5 | 660 | +0.35 | +0.29 | +0.30 | +0.34 | +0.35 | +0.36 |
+| 2024-25 | 6 | 640 | +0.35 | +0.28 | +0.30 | +0.34 | +0.33 | +0.35 |
+| 2024-25 | 7 | 620 | +0.35 | +0.28 | +0.29 | +0.34 | +0.33 | +0.34 |
+| 2025-26 | 3 | 700 | +0.29 | +0.26 | +0.26 | +0.31 | +0.35 | +0.35 |
+| 2025-26 | 4 | 680 | +0.29 | +0.26 | +0.26 | +0.30 | +0.34 | +0.33 |
+| 2025-26 | 5 | 660 | +0.29 | +0.26 | +0.27 | +0.31 | +0.34 | +0.34 |
+| 2025-26 | 6 | 640 | +0.29 | +0.28 | +0.27 | +0.31 | +0.34 | +0.34 |
+| 2025-26 | 7 | 620 | +0.28 | +0.28 | +0.27 | +0.30 | +0.34 | +0.34 |
+| 2026-27 | 3 | 240 | +0.28 | +0.22 | +0.22 | +0.26 | +0.28 | +0.28 |
+| 2026-27 | 4 | 220 | +0.29 | +0.20 | +0.23 | +0.26 | +0.30 | +0.30 |
+| 2026-27 | 5 | 200 | +0.32 | +0.25 | +0.24 | +0.27 | +0.33 | +0.32 |
+| 2026-27 | 6 | 180 | +0.29 | +0.22 | +0.22 | +0.31 | +0.37 | +0.37 |
+| 2026-27 | 7 | 160 | +0.29 | +0.22 | +0.21 | +0.30 | +0.37 | +0.36 |
+
+### Part 3: before the season starts, GW1-6: ratings at t = 1 only, against t = g (which had seen the matches so far), and FPL's latest (hindsight)
+
+| season | rows | n club-sides | attack FPL | attack t=1 | attack t=1 xG | attack t=g | attack t=g xG | defence FPL | defence t=1 | defence t=1 xG | defence t=g | defence t=g xG |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2025-26 | all | 120 | +0.30 | +0.25 | +0.25 | +0.24 | +0.25 | +0.33 | +0.31 | +0.30 | +0.34 | +0.32 |
+| 2025-26 | a promoted club | 34 | +0.59 | +0.54 | +0.53 | +0.56 | +0.54 | +0.60 | +0.58 | +0.58 | +0.62 | +0.60 |
+| 2026-27 | all | 120 | +0.25 | +0.21 | +0.23 | +0.16 | +0.18 | +0.18 | +0.21 | +0.19 | +0.18 | +0.17 |
+| 2026-27 | a promoted club | 34 | +0.30 | +0.29 | +0.31 | +0.23 | +0.25 | +0.23 | +0.34 | +0.33 | +0.35 | +0.32 |
+
+
+**Part 1 is the fair comparison, but not independent evidence.** It uses the same 50 matches
+(GW7-11) as the planner's first look at the t = 4 ratings (FPL's numbers as archived on 11 September
+2026): the first look's 0.27 / 0.34 for ours and 0.06 / 0.23 for FPL's are the "ours xG" and "FPL"
+columns here. What this adds is the 1,000-draw interval (whole matches drawn, both clubs of a match
+together) and the rounded 1-10 numbers. It is not a second, independent confirmation. Read: attack
+is better with our numbers and the interval is wholly above 0; defence is better too, but its
+interval includes 0. Rounding to 1-10 costs nothing visible (+0.28 against +0.27, +0.35 against +0.34).
+
+**Part 2 (FPL has hindsight here):** FPL's numbers are the latest stored ones, revised during the
+season, so they know things our ratings of three to seven gameweeks earlier can't. Defence: about
+level in 2023-24 (0 to -0.03) and 2024-25 (-0.01 to +0.04), and ours is above FPL's in 2025-26
+(+0.03 to +0.04) and 2026-27 (+0.02 to +0.07). Attack:
+ours is above FPL's in 2023-24 (+0.04 to +0.06) and below it in 2024-25 (-0.04 to -0.07), 2025-26
+(0 to -0.03) and 2026-27 (-0.06 to -0.09), where FPL knew the later gameweeks. So "ours beats FPL"
+is a claim about the numbers FPL had on the day (Part 1), not about its final numbers. The lead L
+hardly matters (the ratings change slowly), and the rounded number and the unrounded xG agree to
+about 0.02.
+
+**Part 3 (before the season starts):** forecasting GW1-6 from the t = 1 ratings alone is about as
+good as using the ratings at t = g that had seen the matches so far: 2025-26 attack 0.25 against
+0.24, defence 0.31 against 0.34; 2026-27 attack 0.21 against 0.16, defence 0.21 against 0.18. With
+120 club-sides per row, differences of a few hundredths are noise. FPL's latest numbers (hindsight)
+are about 0.04-0.05 higher in attack in both seasons and level in defence. For matches with a
+promoted club ("promoted": either club of the match was not in the previous season's table; n = 34
+club-sides per season, few clubs) the correlations are higher in 2025-26 (0.5 to 0.6, a few clubs
+with a large spread) and similar in 2026-27; the starting ratings are no worse there. What this
+cannot show is how much summer transfers cost: both columns are blind to them.

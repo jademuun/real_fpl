@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo, fixture_chips, pred_note %}
+{% from "_macros.html" import team, photo, fixture_chips, pred_note, pred_gap_line %}
 {% block title %}My team{% endblock %}
 
 {#- One player on the pitch: a big shirt, the name, and two numbers. #}
@@ -73,6 +73,7 @@
 </div>
 
 <h2>Squad, fixtures and predictions</h2>
+{{ pred_gap_line(gap) }}
 <div class="table-wrap">
 <table class="data">
   <thead><tr>
@@ -104,10 +105,11 @@
   </tbody>
 </table>
 </div>
-<p class="muted small">Colour = FPL's fixture difficulty, dark green (easiest) to dark red
-(hardest). The number under a match is its predicted points. Hover a match for the full name
+<p class="muted small">Colour = how hard the fixture is for his position, dark green (easiest) to dark red
+(hardest), 1 to 10: how much an average club would be expected to create (attackers) or concede
+(defenders) against this opponent at this venue; dashed border and – = no rating yet. The number after a match is its difficulty for him; the bold number under it is its predicted points. Hover a match for the full name
 and kickoff.</p>
-{{ pred_note(pred, fx_gws) }}
+{{ pred_note(pred) }}
 
 <h2>How each player is doing</h2>
 <p class="muted small">Each player against the others in his position this season (at least 270

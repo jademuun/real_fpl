@@ -1,14 +1,19 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team %}
+{% from "_macros.html" import team, fx_tip, fdr_class %}
 {% block title %}Fixtures{% endblock %}
 {% block content %}
 <h1>Fixtures</h1>
 <p class="filters">
-  {% if from_gw > 1 %}<a href="/fixtures?start={{ from_gw - n_gw if from_gw - n_gw > 1 else 1 }}">← Earlier</a>{% endif %}
+  <span class="side-switch" aria-label="Which difficulty to show">
+    <a href="/fixtures?side=attack&start={{ from_gw }}" class="{{ 'active' if side == 'attack' }}">Attack</a>
+    <a href="/fixtures?side=defence&start={{ from_gw }}" class="{{ 'active' if side == 'defence' }}">Defence</a>
+  </span>
+  {% if from_gw > 1 %}<a href="/fixtures?side={{ side }}&start={{ from_gw - n_gw if from_gw - n_gw > 1 else 1 }}">← Earlier</a>{% endif %}
   <span class="muted">GW {{ grid.gameweeks[0] }}–{{ grid.gameweeks[-1] }}{% if from_gw == next_gw %} (next {{ n_gw }}){% endif %}</span>
-  {% if from_gw != next_gw %}<a href="/fixtures">Next GW</a>{% endif %}
-  {% if grid.gameweeks[-1] < 38 %}<a href="/fixtures?start={{ from_gw + n_gw }}">Later →</a>{% endif %}
+  {% if from_gw != next_gw %}<a href="/fixtures?side={{ side }}">Next GW</a>{% endif %}
+  {% if grid.gameweeks[-1] < 38 %}<a href="/fixtures?side={{ side }}&start={{ from_gw + n_gw }}">Later →</a>{% endif %}
 </p>
+{% if not grid.has_ratings %}<p class="muted">The difficulty ratings haven't been built yet, so the chips are grey.</p>{% endif %}
 
 <div class="table-wrap">
 <table class="data fixtures">
@@ -24,7 +29,7 @@
         {#- A cell holds 0 fixtures (blank GW), 1, or 2 (double GW). #}
         <td class="{{ 'blank' if not cell }}">
           {% for f in cell %}
-            <span class="fdr fdr-{{ f.difficulty }}">{{ f.opponent }} ({{ f.venue }})</span>
+            <span class="{{ fdr_class(f) }}" title="{{ fx_tip(f) }}">{{ f.opponent }} ({{ f.venue }})<span class="fdr-num">{{ f.number if f.number is not none else '–' }}</span></span>
           {% endfor %}
         </td>
       {% endfor %}
@@ -34,7 +39,10 @@
 </table>
 </div>
 <p class="muted small">
-  Colour = FPL's fixture difficulty (1 easiest, 5 hardest). It is FPL's rating as last fetched,
-  not the rating at the time of an older fixture.
+  Number and colour = how much an average club would be expected to
+  {{ 'create (attack)' if side == 'attack' else 'concede (defence)' }} against this opponent at this
+  venue, 1 easiest to 10 hardest. It does not depend on the club that plays the match; hover a chip
+  for both numbers and the expected xG of these two clubs. Matches already played show the rating
+  from before that match; upcoming ones the latest rating.
 </p>
 {% endblock %}

@@ -24,16 +24,30 @@
 {%- endmacro %}
 
 
-{#- One gameweek of a player's fixtures: a chip per match, coloured by FPL's
-    difficulty (fdr-1 dark green = easiest ... fdr-5 dark red = hardest), with
+{#- The tooltip text of a chip: the opponent, venue and kickoff, then our own difficulty (both
+    sides) and the xG forecast for these two clubs, or "no rating yet". `f` is a fixture from
+    queries._team_fixtures; `gw` is shown first when given. -#}
+{% macro fx_tip(f, gw=none) -%}
+{%- if gw is not none %}GW{{ gw }}: {% endif %}{{ f.opponent_name }} ({{ 'home' if f.venue == 'H' else 'away' }}), {{ (f.kickoff_utc or '')[:16]|replace('T', ' ') }} UTC · {% if f.attack is none %}no rating yet{% else %}attack {{ f.attack }}, defence {{ f.defence }}{% if f.xg_for is not none %} · expected xG {{ '%.1f'|format(f.xg_for) }} for, {{ '%.1f'|format(f.xg_against) }} against{% endif %}{% endif %}
+{%- endmacro %}
+
+{#- The colour class of a chip: the number of its side, or fdr-none without a rating. -#}
+{% macro fdr_class(f, side=none) -%}
+{%- set n = f[side or f.side] -%}fdr {{ 'fdr-none' if n is none else 'fdr-' ~ n }}
+{%- endmacro %}
+
+
+{#- One gameweek of a player's fixtures: a chip per match, coloured by our own
+    difficulty for his side (fdr-1 dark green = easiest ... fdr-10 dark red = hardest;
+    attackers by attack difficulty, defenders by defence difficulty), with
     the predicted points for that match underneath when the model covers it.
     `entry` is one item of queries.player_fixtures(): {gameweek, fixtures}.
     Two chips = double gameweek; none = blank gameweek (a dash). #}
 {% macro fixture_chips(entry, mini=False) -%}
 {%- for f in entry.fixtures -%}
-<span class="fdr fdr-{{ f.difficulty }} fx{% if mini %} fx-mini{% endif %}"
-      title="GW{{ entry.gameweek }}: {{ f.opponent_name }} ({{ 'home' if f.venue == 'H' else 'away' }}), {{ f.kickoff_utc[:16]|replace('T', ' ') }} UTC{% if f.pred is not none %} · predicted {{ '%.1f'|format(f.pred) }} pts{% endif %}">
-  {{- f.opponent }} <span class="fx-venue">{{ f.venue }}</span>
+<span class="{{ fdr_class(f) }} fx{% if mini %} fx-mini{% endif %}"
+      title="{{ fx_tip(f, entry.gameweek) }}{% if f.pred is not none %} · predicted {{ '%.1f'|format(f.pred) }} pts{% endif %}">
+  {{- f.opponent }} <span class="fx-venue">{{ f.venue }}</span> <span class="fdr-num">{{ f[f.side] if f[f.side] is not none else '–' }}</span>
   {%- if f.pred is not none %}<span class="fx-pred">{{ "%.1f"|format(f.pred) }}</span>{% endif -%}
 </span>
 {%- else -%}
@@ -49,18 +63,23 @@
 {%- endmacro %}
 
 
-{#- Where the predictions in the fixture chips come from, and why some are
-    missing. The model predicts 3 gameweeks from the deadline it ran before;
-    if it hasn't been rerun since, the upcoming gameweeks aren't covered. #}
-{% macro pred_note(pred, gws) -%}
+{#- Where the predictions in the fixture chips come from. The model predicts 3 gameweeks from
+    the deadline it ran before; that it was not rerun since is said above the table by
+    pred_gap_line, so this is only the plain facts. -#}
+{% macro pred_note(pred) -%}
 {%- if not pred -%}
 <p class="muted small">No predictions yet: the chips show fixtures only.</p>
 {%- else -%}
 <p class="muted small">Predictions: <code>{{ pred.model_version }}</code>, made before
-GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decision_gw + 2 }}.
-{%- if gws and pred.decision_gw < gws[0] %} <strong>They are out of date</strong> for
-GW{{ gws[0] }} onwards: run <code>scripts/refresh-predict.sh</code> in the model worktree to
-predict the coming gameweeks.{% endif %}</p>
+GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decision_gw + 2 }}.</p>
+{%- endif -%}
+{%- endmacro %}
+
+{#- One line above a table when the predictions cover fewer of the next gameweeks than they
+    could (queries.prediction_gap): correct, but it looks like a bug without the explanation. -#}
+{% macro pred_gap_line(gap) -%}
+{%- if gap -%}
+<p class="muted pred-gap">Predictions were made before GW{{ gap.made_before }}, so they end at GW{{ gap.ends }}. Run <code>scripts/refresh-predict.sh</code> to see {{ gap.missing_text }}.</p>
 {%- endif -%}
 {%- endmacro %}
 

@@ -62,16 +62,28 @@ table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
 .charts figcaption { font-size: 0.85rem; color: var(--muted); margin-bottom: 0.25rem; }
 .charts canvas { flex: 1; min-height: 0; }
 
-/* FPL's own difficulty colours, 1 (easy) to 5 (hard). */
+/* Our own fixture difficulty, 1 (easiest) to 10 (hardest): how much an average club would be
+   expected to create (attack) or concede (defence) against this opponent at this venue. */
 .fixtures td { vertical-align: top; }
 .fixtures td.blank { background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
 .fdr { display: block; padding: 0.2rem 0.4rem; border-radius: 4px; text-align: center; font-size: 0.85rem; font-weight: 600; }
 .fdr + .fdr { margin-top: 0.25rem; }
 .fdr-1 { background: #375523; color: #fff; }
-.fdr-2 { background: #01fc7a; color: #000; }
-.fdr-3 { background: #e7e7e7; color: #000; }
-.fdr-4 { background: #ff1751; color: #fff; }
-.fdr-5 { background: #80072d; color: #fff; }
+.fdr-2 { background: #2e7d32; color: #fff; }
+.fdr-3 { background: #01c964; color: #000; }
+.fdr-4 { background: #7be8a8; color: #000; }
+.fdr-5 { background: #e4e9e5; color: #000; }   /* 5 and 6 are average: nearly grey, so green means <= 4 and red >= 7 */
+.fdr-6 { background: #ece6e6; color: #000; }
+.fdr-7 { background: #ff9fb3; color: #000; }
+.fdr-8 { background: #ff6384; color: #000; }
+.fdr-9 { background: #d0103f; color: #fff; }
+.fdr-10 { background: #80072d; color: #fff; }
+/* No rating (yet): neutral grey with a dashed border, never a colour from the scale. */
+.fdr-none { background: #e7e7e7; color: #333; border: 1px dashed #888; }
+.fdr-num { font-weight: 400; opacity: 0.85; font-size: 0.8em; margin-left: 0.15rem; }
+.side-switch { display: inline-flex; gap: 0.25rem; }
+.side-switch a { padding: 0.15rem 0.6rem; border: 1px solid var(--line); border-radius: 4px; }
+.side-switch a.active { font-weight: 700; background: var(--row-hover); }
 
 .tag { font-size: 0.72rem; padding: 0 0.35rem; border-radius: 4px; background: var(--line); color: var(--fg); font-weight: 600; }
 h2 { font-size: 1.1rem; margin: 1.25rem 0 0.5rem; }
@@ -249,7 +261,7 @@ table.data td .badge { margin-right: 0.2rem; }
 .photo.hero-photo { display: block; height: 140px; width: auto; margin: -0.5rem 0 0; }
 
 /* --- Fixture chips (My team table, Stats lists) -----------------------------
-   The .fdr-N colours above are FPL's own difficulty scale. A chip is the
+   The .fdr-N colours above are our own difficulty scale (1-10). A chip is the
    opponent + venue, with the predicted points for that match on a second line. */
 .fx { display: block; line-height: 1.2; }
 .fx-venue { font-weight: 400; opacity: 0.8; font-size: 0.75em; }
@@ -258,8 +270,8 @@ table.data td .badge { margin-right: 0.2rem; }
 td.fx-cell { min-width: 4.2rem; padding: 0.3rem; vertical-align: middle; }
 td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
 .fx-row { display: inline-flex; gap: 3px; margin-left: 0.4rem; }
-.fx-gw { display: flex; flex-direction: column; gap: 2px; width: 2.9rem; }
-.fx.fx-mini { padding: 0.1rem 0.15rem; font-size: 0.68rem; border-radius: 3px; }
+.fx-gw { display: flex; flex-direction: column; gap: 2px; width: 3.7rem; }
+.fx.fx-mini { padding: 0.1rem 0.15rem; font-size: 0.68rem; border-radius: 3px; white-space: nowrap; }
 .fx-blank.fx-mini { font-size: 0.68rem; }
 .fdr + .fdr.fx-mini { margin-top: 0; }
 /* Stats lists: two side by side, each player on one line. The 5 fixture
@@ -269,7 +281,7 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
 .stat-section .two-lists { grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); }
 .stat-section .ranked li > .muted.small { flex: 1 1 auto; min-width: 0; }
 .stat-section .ranked-value { white-space: nowrap; }
-.stat-section .ranked .fx-row { flex: none; display: grid; grid-template-columns: repeat(3, 2.7rem); gap: 2px; }
+.stat-section .ranked .fx-row { flex: none; display: grid; grid-template-columns: repeat(3, 3.5rem); gap: 2px; }
 .stat-section .ranked .fx-gw { width: auto; }
 .easy-team { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
   margin-top: 0.9rem; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--row-hover); }
@@ -279,3 +291,10 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
    clubs listed under "Who to buy". */
 tr.top-club td { background: var(--row-hover); }
 .stat-section .ranked li > a { white-space: nowrap; }
+
+/* Best fixtures: injury news under the player's name. width: 0 + min-width: 100% makes the line
+   as wide as the name cell but adds nothing to the column's own width, so a long news text is
+   cut off with "..." (the full text is in the tooltip) instead of widening the table. */
+.player-news { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 0.78rem; color: var(--muted); }
+.pred-gap { margin: 0.5rem 0; }

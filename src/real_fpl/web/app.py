@@ -32,6 +32,7 @@ from markdown_it import MarkdownIt
 
 from .. import db
 from ..config import DSN, PROJECT_ROOT, load_config
+from ..transform import difficulty
 from . import queries, stats
 from .teams import kit_id, kit_sprite, team_style
 
@@ -153,6 +154,13 @@ class DatabaseUnavailable(Exception):
 # or locked behind the rebuild's DROP TABLE past the session's 5 s lock_timeout.
 # Checked by exception class: message text changes between versions and languages.
 REFRESHING = (psycopg.errors.UndefinedTable, psycopg.errors.LockNotAvailable)
+
+
+# The two parts of Best fixtures: (side, heading, what the heading's players are, positions).
+PARTS = (
+    (difficulty.ATTACK, "Attack: midfielders and forwards", "attack", ("MID", "FWD")),
+    (difficulty.DEFENCE, "Defence: defenders and goalkeepers", "defence", ("DEF", "GKP")),
+)
 
 
 def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
@@ -340,6 +348,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         pred = queries.live_predictions(conn, season)
         squad = queries.my_team(conn, season, pred, _optional_int(entry))
         verdicts, fixtures, fx_gws = {}, {}, []
+        gap = queries.prediction_gap(pred, queries.upcoming_gameweek(conn, season))
         if squad:
             codes = {p["opta_code"] for p in squad["picks"] if p["opta_code"]}
             verdicts = stats.verdicts(queries.season_totals(conn, season), codes)
@@ -347,7 +356,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         return templates.TemplateResponse(
             request, "team.html",
             {"season": season, "squad": squad, "pred": pred, "verdicts": verdicts,
-             "fixtures": fixtures, "fx_gws": fx_gws},
+             "fixtures": fixtures, "fx_gws": fx_gws, "gap": gap},
         )
 
     @app.get("/predictions", response_class=HTMLResponse)
@@ -438,35 +447,45 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         request: Request,
         pos: str | None = None,
         clubs: str | None = None,
+        side: str | None = None,
         conn: psycopg.Connection = Depends(get_conn),
     ):
         """Clubs ranked by how easy their next gameweeks are, and from the
-        easiest ones the players with the most predicted points.
+        easiest ones the players with the most predicted points: two parts, attack (MID and
+        FWD, ranked by attack difficulty) and defence (DEF and GKP, by defence difficulty),
+        each ranking the clubs on its own.
 
         Current season only, by design: the fixtures are this season's, so
         pairing them with another season's form would mix two things.
         """
         pos = pos if pos in queries.POSITIONS else ""
+        # `side` only decides the "All clubs" table at the bottom, and only without a position:
+        # a chosen position shows its own part and its own side, anything but "defence" is attack.
+        side = difficulty.side_for(pos) if pos else (difficulty.DEFENCE if side == difficulty.DEFENCE
+                                                     else difficulty.ATTACK)
         n_clubs = _optional_int(clubs) or 3
         n_clubs = n_clubs if n_clubs in CLUB_CHOICES else 3
         upcoming = queries.upcoming_gameweek(conn, season)
-        ranking, players, fixtures, fx_gws = [], {}, {}, []
+        ranking, parts, fixtures, fx_gws = [], [], {}, []
         pred = queries.live_predictions(conn, season)
         pred_gws: list[int] = []
+        has_ratings = bool(queries.ratings_for(conn, season))
         if upcoming is not None:
-            # All 20 ranked (k=20): the table shows every club; only the top
-            # n_clubs get a list of players.
-            ranking = queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS, k=20)
-            rows = queries.season_totals(conn, season, pos or None)
-            # z comes from analyse() on the same players the Stats page uses,
-            # so it means the same thing on both pages.
+            # All 20 ranked (k=20) for each side: the table shows every club of its side; only
+            # the top n_clubs of a part get a list of players.
+            by_side = {s_: queries.easiest_teams(conn, season, upcoming, N_FIXTURE_GWS, k=20, side=s_)
+                       for s_ in difficulty.SIDES}
+            ranking = by_side[side]
+            # z is fitted on ALL positions, also when one is chosen, so a player's z is the same
+            # here as on Stats (the filter used to narrow the fit and move every z).
+            rows = queries.season_totals(conn, season)
             result = stats.analyse(rows, highlight="none")
             # Only gameweeks from the upcoming one on: if the model hasn't been
             # rerun since the last deadline, a gameweek already played must not
             # count towards "what he will score".
             predicted: dict[str, float] = {}
             if pred:
-                table = queries.predictions_table(conn, season, pred, pos or None)
+                table = queries.predictions_table(conn, season, pred, None)
                 pred_gws = [gw for gw in table["gameweeks"] if gw >= upcoming]
                 first = table["gameweeks"].index(pred_gws[0]) if pred_gws else 0
                 for r in table["rows"]:
@@ -475,17 +494,25 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
                         predicted[r["opta_code"]] = sum(c["pred"] for c in cells)
             if not predicted:
                 pred_gws = []        # nothing to show: the page says it is ordered by z
-            players = stats.best_buys_by_team(
-                rows, result["value"]["points"], predicted,
-                [t["short_name"] for t in ranking[:n_clubs]])
-            codes = {p["code"] for group in players.values() for p in group}
+            codes: set[str] = set()
+            for part_side, title, label, positions in PARTS:
+                if pos and pos not in positions:
+                    continue
+                top = [t for t in by_side[part_side] if t["ranked"]][:n_clubs]
+                players = stats.best_buys_by_team(
+                    rows, result["value"]["points"], predicted,
+                    [t["short_name"] for t in top], positions=(pos,) if pos else positions)
+                codes |= {p["code"] for group in players.values() for p in group}
+                parts.append({"side": part_side, "title": title, "label": label,
+                              "top": top, "players": players})
             fixtures, fx_gws = _next_fixtures(conn, codes, pred)
         return templates.TemplateResponse(
             request, "best_fixtures.html",
             {"season": season, "ranking": ranking, "n_clubs": n_clubs,
-             "club_choices": CLUB_CHOICES, "players": players, "fixtures": fixtures,
+             "club_choices": CLUB_CHOICES, "parts": parts, "fixtures": fixtures,
              "fx_gws": fx_gws, "pred": pred, "pred_gws": pred_gws, "pos": pos,
-             "positions": queries.POSITIONS},
+             "positions": queries.POSITIONS, "side": side, "has_ratings": has_ratings,
+             "gap": queries.prediction_gap(pred, upcoming)},
         )
 
     @app.get("/risers", response_class=HTMLResponse)
@@ -508,17 +535,19 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
     def fixtures_page(
         request: Request,
         start: str | None = None,
+        side: str | None = None,
         conn: psycopg.Connection = Depends(get_conn),
     ):
+        side = difficulty.DEFENCE if side == difficulty.DEFENCE else difficulty.ATTACK
         n_gw = 5
         next_gw = queries.next_gameweek(conn, season) or 1
         from_gw = _optional_int(start) or next_gw
         from_gw = max(1, min(from_gw, 38 - n_gw + 1))
-        grid = queries.fixture_grid(conn, season, from_gw, n_gw)
+        grid = queries.fixture_grid(conn, season, from_gw, n_gw, side)
         return templates.TemplateResponse(
             request, "fixtures.html",
             {"grid": grid, "season": season, "from_gw": from_gw, "n_gw": n_gw,
-             "next_gw": next_gw},
+             "next_gw": next_gw, "side": side},
         )
 
     return app

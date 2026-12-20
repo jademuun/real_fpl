@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo, fixture_row, pred_note %}
+{% from "_macros.html" import team, photo, fixture_row, pred_note, pred_gap_line, fx_tip, fdr_class %}
 {% block title %}Best fixtures{% endblock %}
 {% block content %}
 <h1>Best fixtures</h1>
@@ -7,11 +7,20 @@
 <p class="muted">No fixtures left to rank this season.</p>
 {% else %}
 <p class="muted">Which clubs have the easiest next {{ fx_gws|length or 5 }} gameweeks, and who to
-buy from them. Each match counts <strong>6 − difficulty</strong> (FPL's 1–5 scale), so an easy
-match is worth 5 and a hard one 1. They are added up: a double gameweek counts twice, a blank
-gameweek adds nothing, just as they do for FPL points.</p>
+buy from them. Difficulty is our own, 1 (easiest) to 10 (hardest): for <strong>attack</strong>, how
+much an average club would be expected to <em>create</em> against this opponent at this venue, so
+it is low when the opponent defends badly; for <strong>defence</strong>, how much it would be
+expected to <em>concede</em>, so it is low when the opponent attacks badly. Midfielders and
+forwards are judged on attack, defenders and goalkeepers on defence, so the two parts below rank
+the clubs separately and a club can be in both, one or neither. Each match counts
+<strong>11 − difficulty</strong>, so an easy match is worth 10 and a hard one 1. They are added up:
+a double gameweek counts twice, a blank gameweek adds nothing, just as they do for FPL points. A
+club with a match we have no rating for is not ranked, because a sum without that match would be
+too low.</p>
 
 <form class="filters" method="get">
+  {#- the bottom table's side survives a change of position or club count -#}
+  <input type="hidden" name="side" value="{{ side }}">
   <select name="pos" onchange="this.form.submit()" aria-label="Position">
     <option value="">All positions</option>
     {% for p in positions %}<option {% if pos == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
@@ -23,29 +32,35 @@ gameweek adds nothing, just as they do for FPL points.</p>
   <noscript><button type="submit">Show</button></noscript>
 </form>
 
+{% if not has_ratings %}
+<p class="muted"><strong>The difficulty ratings haven't been built yet</strong>, so no club can be
+ranked. Run <code>real-fpl build-features</code>.</p>
+{% else %}
+{{ pred_gap_line(gap) }}
+{% for part in parts %}
 <section class="stat-section">
-  <h2>Who to buy</h2>
-  <p class="muted small">Clubs are ranked over the next 5 gameweeks by FPL's difficulty, but the
+  <h2>{{ part.title }}</h2>
+  <p class="muted small">Clubs are ranked over the next 5 gameweeks by our {{ part.label }} difficulty, but the
   players are ranked by <strong>predicted points</strong> over the gameweeks the model covers
-  (at most 3), the top 6 from each of the top {{ n_clubs }} clubs. The prediction already includes
+  (at most 3), the top 5 players from each of the top {{ n_clubs }} clubs. The prediction already includes
   form, minutes, the opponent and injury news, so nothing else is mixed in; the other columns are
   there to help you choose. <strong>z</strong> is how far his points so far are above (+) or below
   (−) what his price usually buys, on the <a href="/stats">Stats</a> page.</p>
   {% if not pred_gws %}
   <p class="muted small"><strong>Ordered by z</strong>, because there are no current predictions.</p>
   {% endif %}
-  {% for t in ranking[:n_clubs] %}
+  {% for t in part.top %}
   <div class="easy-team">
     <span class="easy-team-name">{{ loop.index }}. {{ team(t.short_name) }} {{ t.name }}</span>
     <span class="muted small">{{ t.n_matches }} matches · average difficulty {{ "%.1f"|format(t.avg_difficulty) }}</span>
     {{ fixture_row(t.entries) }}
   </div>
-  {% set club_players = players.get(t.short_name, []) %}
+  {% set club_players = part.players.get(t.short_name, []) %}
   {% if club_players %}
   <div class="table-wrap">
   <table class="data">
     <thead><tr>
-      <th>Player</th><th>Flag</th><th class="num">Price</th>
+      <th>Player</th><th class="num">Price</th>
       <th class="num">Predicted{% if pred_gws %} GW{{ pred_gws[0] }}{% if pred_gws|length > 1 %}–{{ pred_gws[-1] }}{% endif %}{% endif %}</th>
       <th class="num" title="Points so far against the baseline for his price">z</th>
       <th class="num" title="Share of his club's last 5 matches he played">Minutes</th>
@@ -55,8 +70,10 @@ gameweek adds nothing, just as they do for FPL points.</p>
     <tbody>
     {% for p in club_players %}
       <tr>
-        <td>{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a> <span class="muted small">{{ p.pos }}</span></td>
-        <td>{% if p.status == "d" %}<span class="badge warn" title="{{ p.news or '' }}">doubtful{% if p.chance is not none %} {{ p.chance }}%{% endif %}</span>{% if p.news %} <span class="muted small">{{ p.news }}</span>{% endif %}{% endif %}</td>
+        <td class="nm">{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a> <span class="muted small">{{ p.pos }}</span>
+          {%- if p.status == "d" %}
+          <span class="player-news" title="{{ p.news or '' }}"><span class="badge warn">doubtful{% if p.chance is not none %} {{ p.chance }}%{% endif %}</span>{% if p.news %} <span class="muted small">{{ p.news }}</span>{% endif %}</span>
+          {%- endif %}</td>
         <td class="num">{% if p.price is not none %}£{{ "%.1f"|format(p.price) }}m{% else %}–{% endif %}</td>
         <td class="num">{% if p.pred is not none %}<strong>{{ "%.1f"|format(p.pred) }}</strong>{% else %}–{% endif %}</td>
         <td class="num">{% if p.z is not none %}{{ "%+.1f"|format(p.z) }}{% else %}–{% endif %}</td>
@@ -70,28 +87,35 @@ gameweek adds nothing, just as they do for FPL points.</p>
   </table>
   </div>
   {% else %}<p class="muted small">Nobody available{% if pos %} at {{ pos }}{% endif %}.</p>{% endif %}
+  {% else %}<p class="muted small">No club can be ranked on this side yet.</p>
   {% endfor %}
-  {{ pred_note(pred, fx_gws) }}
 </section>
+{% endfor %}
+{{ pred_note(pred) }}
+{% endif %}
 
-<section class="stat-section">
-  <h2>All clubs, easiest first</h2>
+<section class="stat-section" id="all-clubs">
+  <h2>All clubs, easiest first{% if not pos %}
+    <span class="side-switch" aria-label="Which difficulty to show">
+      {% for sd in ("attack", "defence") %}<a href="/best-fixtures?side={{ sd }}&amp;clubs={{ n_clubs }}#all-clubs" class="{{ 'active' if sd == side }}">{{ sd|capitalize }}</a>{% endfor %}
+    </span>{% endif %}</h2>
+  <p class="muted small">{% if pos %}Showing {{ side }} difficulty, the side of {{ pos }}.{% else %}Showing {{ side }} difficulty.{% endif %}</p>
   <div class="table-wrap">
   <table class="data fixtures">
     <thead><tr>
-      <th class="num">#</th><th>Club</th><th class="num" title="Sum of 6 − difficulty over the matches">Ease</th>
+      <th class="num">#</th><th>Club</th><th class="num" title="Sum of 11 − difficulty over the matches">Ease</th>
       <th class="num">Avg diff.</th>
       {% for e in ranking[0].entries %}<th>GW{{ e.gameweek }}</th>{% endfor %}
     </tr></thead>
     <tbody>
     {% for t in ranking %}
-      <tr {% if loop.index <= n_clubs %}class="top-club"{% endif %}>
-        <td class="num">{{ loop.index }}</td>
+      <tr {% if t.ranked and loop.index <= n_clubs %}class="top-club"{% endif %}>
+        <td class="num">{{ loop.index if t.ranked else '–' }}</td>
         <td>{{ team(t.short_name) }}</td>
-        <td class="num"><strong>{{ t.ease }}</strong></td>
-        <td class="num">{{ "%.1f"|format(t.avg_difficulty) }}</td>
+        <td class="num">{% if t.ranked %}<strong>{{ t.ease }}</strong>{% else %}–{% endif %}</td>
+        <td class="num">{% if t.ranked %}{{ "%.1f"|format(t.avg_difficulty) }}{% else %}–{% endif %}</td>
         {% for e in t.entries %}
-        <td class="fx-cell{% if not e.fixtures %} blank{% endif %}">{% for f in e.fixtures %}<span class="fdr fdr-{{ f.difficulty }} fx" title="{{ f.opponent_name }} ({{ 'home' if f.venue == 'H' else 'away' }}), {{ f.kickoff_utc[:16]|replace('T', ' ') }} UTC">{{ f.opponent }} <span class="fx-venue">{{ f.venue }}</span></span>{% endfor %}</td>
+        <td class="fx-cell{% if not e.fixtures %} blank{% endif %}">{% for f in e.fixtures %}<span class="{{ fdr_class(f) }} fx" title="{{ fx_tip(f, e.gameweek) }}">{{ f.opponent }} <span class="fx-venue">{{ f.venue }}</span> <span class="fdr-num">{{ f[f.side] if f[f.side] is not none else '–' }}</span></span>{% endfor %}</td>
         {% endfor %}
       </tr>
     {% endfor %}
