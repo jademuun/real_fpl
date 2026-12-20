@@ -53,7 +53,7 @@
 <table class="data">
   <thead><tr>
     <th>Player</th><th>Team</th>{{ th("price", "£m") }}
-    {% for gw in table.gameweeks %}{{ th("gw%d" % loop.index0, "GW%d" % gw) }}<th class="num" title="Expected points if he plays (two-part model; not a factor of the prediction)">GW{{ gw }} if he plays</th>{% endfor %}
+    {% for gw in table.gameweeks %}{{ th("gw%d" % loop.index0, "GW%d" % gw) }}<th class="num" title="Expected points if he plays (two-part model; {% if pred.model_version == if_plays_version %}expected points = chance of playing x points if he plays{% else %}not a factor of the prediction{% endif %})">GW{{ gw }} if he plays</th>{% endfor %}
     {{ th("total", "3 GW total") }}{{ th("per_m", "Pts per £m") }}
   </tr></thead>
   <tbody>
@@ -80,6 +80,6 @@
   </tbody>
 </table>
 </div>
-<p class="muted small">Predicted points are rounded for display only. "Pts per £m" = 3 GW total ÷ current price. "If he plays" comes from the two-part model (<code>{{ if_plays_version }}</code>) and is not a factor of the prediction; a double gameweek means "if he plays both".</p>
+<p class="muted small">Predicted points are rounded for display only. "Pts per £m" = 3 GW total ÷ current price. "If he plays" comes from the two-part model (<code>{{ if_plays_version }}</code>) {% if pred.model_version == if_plays_version %}and the prediction is the chance of playing × points if he plays{% else %}and is not a factor of the prediction{% endif %}; a double gameweek means "if he plays both".</p>
 {% endif %}
 {% endblock %}

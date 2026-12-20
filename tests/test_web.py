@@ -342,6 +342,25 @@ def test_if_plays_dashes_without_the_column(pred_db):
     assert page.status_code == 200 and "if he plays" in page.text
 
 
+def test_predictions_wording_depends_on_the_picked_model(pred_db):
+    # 003d: "if he plays" always comes from IF_PLAYS_VERSION. For that version the page says the
+    # prediction is chance of playing x points if he plays; for any other version in the menu it
+    # keeps saying "not a factor".
+    _add_if_plays(pred_db)
+    c = db.connect(pred_db)
+    _many(c, "INSERT INTO predictions VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+          [(SEASON, "p1", 4, 10, 4, 0, 3.0, queries.IF_PLAYS_VERSION, "2099-01-01")])
+    _many(c, "INSERT INTO predictions_gw VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+          [(SEASON, "p1", 4, 4, queries.IF_PLAYS_VERSION, 3.0, 1, 6.7)])
+    c.commit()
+    c.close()
+    client = TestClient(create_app(pred_db, season=SEASON))
+    shown = client.get("/predictions", params={"model": queries.IF_PLAYS_VERSION}).text
+    assert "chance of playing" in shown and "not a factor" not in shown
+    other = client.get("/predictions", params={"model": "trees_v1"}).text
+    assert "not a factor of the prediction" in other and "chance of playing" not in other
+
+
 def test_if_plays_shown_when_present_and_dash_when_missing(pred_db):
     _add_if_plays(pred_db)
     client = TestClient(create_app(pred_db, season=SEASON))

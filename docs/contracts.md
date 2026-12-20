@@ -32,15 +32,22 @@ both"), **NULL** for a blank gameweek or a version without it.
 
 `pred_points_if_plays` (added by task 010, also filled for v3 by task 003b) is filled for
 `two_part_v1`, `two_part_v1_avail` (S of the v1 model) and `two_part_v3`, `two_part_v3_avail`
-(S without defensive-contribution points + expected DC points). Since task 003c the UI shows
-`trees_v3_avail` (the newest version: `train` writes it last) and reads S from `two_part_v3_avail`
-at the same season and `decision_gw`; the two are different models of one family and are **not** a
-factor of each other (say so in the UI). The transfer advice's P is
-`pred_points / pred_points_if_plays` of `two_part_v3_avail`. v1 is still written, to compare and to
-switch back. **The main points, "if he plays" and P must always move together**, because mixing
-models makes the advice reward a player for being unlikely to play. To switch back to v1, set
-`SHOWN_VERSION` (`model/train.py`) to `trees_v1_avail` and `IF_PLAYS_VERSION` (`web/queries.py`)
-to `two_part_v1_avail`, then run `train`; a test fails if only one of the two is changed.
+(S without defensive-contribution points + expected DC points). Since task 003d the UI shows
+`two_part_v3_avail` (the newest version: `train` writes it last) and reads S from the same version
+(`IF_PLAYS_VERSION`, same season and `decision_gw`). The main points, "if he plays" and P all come
+from that one model, so **expected points = chance of playing x points if he plays**: `pred_points`
+= P x factor x S, with the injury flag's factor at most 1 (`model/availability.factor`), and sums
+over a double gameweek keep that. **This holds while S is not negative.** v3's S is not clipped; it
+is positive because the loss `train` chooses is Poisson, but `GRID` still offers squared error, and
+clipping S would be a model change. The transfer advice's P is `pred_points / pred_points_if_plays`
+of `two_part_v3_avail`. `trees_v3_avail` and v1 are still written, to compare and to switch back.
+**The main points, "if he plays" and P must always move together**, because mixing models makes
+the advice reward a player for being unlikely to play. To switch back to the v3 trees (003c), set
+`SHOWN_VERSION` (`model/train.py`) to `TREES_V3_AVAIL` and run `train`; then the factor-of-each-other
+statement no longer holds and the UI must say so again (the test tying the two constants must allow
+it). To switch back to v1, set `SHOWN_VERSION` to `trees_v1_avail` and `IF_PLAYS_VERSION`
+(`web/queries.py`) to `two_part_v1_avail`, then run `train`; the test fails if the two constants
+are not of the allowed pairs.
 v2 is no longer written; v2 rows already stored stay. Display to one decimal, "–" when NULL or
 when the column doesn't exist yet (a database not rebuilt since). Label it "if he plays", never
 "if fit".

@@ -48,11 +48,13 @@ TREES_V3_AVAIL = "trees_v3_avail"
 TWO_PART_V3 = "two_part_v3"
 TWO_PART_V3_AVAIL = "two_part_v3_avail"
 
-# The version the UI shows (task 003c). It must be written last: the UI shows the newest
-# model_version. web/queries.IF_PLAYS_VERSION (S and P) must be the same family; a test checks
-# it. To switch back to v1: set this to AVAIL_VERSION, set IF_PLAYS_VERSION to
+# The version the UI shows (task 003d). It must be written last: the UI shows the newest
+# model_version. web/queries.IF_PLAYS_VERSION (S and P) is the same version, so expected points =
+# P x S always; a test checks it. To switch back to the v3 trees (003c): set this to
+# TREES_V3_AVAIL and run train; the test then has to allow that pair again and the UI texts say
+# "not a factor". To switch back to v1: set this to AVAIL_VERSION, set IF_PLAYS_VERSION to
 # "two_part_v1_avail", and run train.
-SHOWN_VERSION = TREES_V3_AVAIL
+SHOWN_VERSION = TWO_PART_V3_AVAIL
 
 
 def write_order(outputs: dict) -> list[str]:
