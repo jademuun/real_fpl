@@ -42,7 +42,8 @@
   Number and colour = how much an average club would be expected to
   {{ 'create (attack)' if side == 'attack' else 'concede (defence)' }} against this opponent at this
   venue, 1 easiest to 10 hardest. It does not depend on the club that plays the match; hover a chip
-  for both numbers and the expected xG of these two clubs. Matches already played show the rating
+  for the opponent's attack and defence and the expected xG of both clubs.
+  {{ "Attack shows how strong the opponent's defence is." if side == 'attack' else "Defence shows how strong the opponent's attack is." }} Matches already played show the rating
   from before that match; upcoming ones the latest rating.
 </p>
 {% endblock %}

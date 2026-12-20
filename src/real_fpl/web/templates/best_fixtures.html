@@ -99,7 +99,8 @@ ranked. Run <code>real-fpl build-features</code>.</p>
     <span class="side-switch" aria-label="Which difficulty to show">
       {% for sd in ("attack", "defence") %}<a href="/best-fixtures?side={{ sd }}&amp;clubs={{ n_clubs }}#all-clubs" class="{{ 'active' if sd == side }}">{{ sd|capitalize }}</a>{% endfor %}
     </span>{% endif %}</h2>
-  <p class="muted small">{% if pos %}Showing {{ side }} difficulty, the side of {{ pos }}.{% else %}Showing {{ side }} difficulty.{% endif %}</p>
+  <p class="muted small">{% if pos %}Showing {{ side }} difficulty, the side of {{ pos }}.{% else %}Showing {{ side }} difficulty.{% endif %}
+    {{ "Attack shows how strong the opponent's defence is." if side == 'attack' else "Defence shows how strong the opponent's attack is." }}</p>
   <div class="table-wrap">
   <table class="data fixtures">
     <thead><tr>
