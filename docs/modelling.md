@@ -1598,8 +1598,8 @@ interval includes 0. Rounding to 1-10 costs nothing visible (+0.28 against +0.27
 season, so they know things our ratings of three to seven gameweeks earlier can't. Defence: about
 level in 2023-24 (0 to -0.03) and 2024-25 (-0.01 to +0.04), and ours is above FPL's in 2025-26
 (+0.03 to +0.04) and 2026-27 (+0.02 to +0.07). Attack:
-ours is above FPL's in 2023-24 (+0.05 to +0.06) and below it in 2024-25 (-0.05 to -0.07), 2025-26
-(0 to -0.03) and 2026-27 (-0.04 to -0.09), where FPL knew the later gameweeks. So "ours beats FPL"
+ours is above FPL's in 2023-24 (+0.04 to +0.06) and below it in 2024-25 (-0.04 to -0.07), 2025-26
+(0 to -0.03) and 2026-27 (-0.06 to -0.09), where FPL knew the later gameweeks. So "ours beats FPL"
 is a claim about the numbers FPL had on the day (Part 1), not about its final numbers. The lead L
 hardly matters (the ratings change slowly), and the rounded number and the unrounded xG agree to
 about 0.02.
