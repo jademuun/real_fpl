@@ -68,7 +68,8 @@ def venue_factor(home: float, is_home: bool) -> float:
     return home if is_home else 1.0 / home
 
 
-NO_RATING: dict[str, Any] = {"attack": None, "defence": None, "xg_for": None, "xg_against": None}
+NO_RATING: dict[str, Any] = {"attack": None, "defence": None, "xg_for": None, "xg_against": None,
+                             "xg_for_avg": None, "xg_against_avg": None}
 
 
 class Ratings:
@@ -86,16 +87,22 @@ class Ratings:
     def __bool__(self) -> bool:
         return bool(self._by_t)
 
+    def has_t(self, t: int) -> bool:
+        return t in self._by_t
+
     def fixture(self, gameweek: int, club: int, opp: int, is_home: bool,
                 cap: int | None = None) -> dict[str, Any]:
         """attack / defence difficulty of `club` playing `opp`, plus the forecast for these two
         clubs (xg_for, xg_against; only for the tooltip). All None without the opponent's rating;
-        only the forecast is None without the club's own."""
+        only the forecast is None without the club's own. The ratings are those of the newest t
+        <= gameweek (and <= cap)."""
         t = choose_t(self._by_t, gameweek, cap)
-        if t is None:
-            return dict(NO_RATING)
-        rows = self._by_t[t]
-        o = rows.get(opp)
+        return dict(NO_RATING) if t is None else self.fixture_at(t, club, opp, is_home)
+
+    def fixture_at(self, t: int, club: int, opp: int, is_home: bool) -> dict[str, Any]:
+        """Like `fixture`, with the ratings of exactly this t (the check script uses it)."""
+        rows = self._by_t.get(t)
+        o = rows.get(opp) if rows else None
         if o is None:
             return dict(NO_RATING)
         h = venue_factor(o["home"], is_home)
@@ -107,4 +114,6 @@ class Ratings:
             "defence": defence_difficulty(xg_against_avg),
             "xg_for": xg_for_avg * me["att"] if me else None,
             "xg_against": xg_against_avg * me["def"] if me else None,
+            # what an average club would create / concede here: the unrounded numbers
+            "xg_for_avg": xg_for_avg, "xg_against_avg": xg_against_avg,
         }
