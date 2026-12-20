@@ -154,13 +154,13 @@ def _buy_row(code, team="ARS", pos="MID", minutes=900, status="a", **kw):
     return r
 
 
-def _buys(rows, predicted, teams=("ARS",), n=6):
+def _buys(rows, predicted, teams=("ARS",), n=5, positions=None):
     # Filler players at other clubs give the price line some spread to fit.
     filler = [_row(f"fill{i}", 4.5 + i * 0.5, 20 + i * 5) for i in range(12)]
     for r in filler:
         r.update(team="ZZZ", status="a")
     z = stats.analyse(rows + filler, highlight="none")["value"]["points"]
-    return stats.best_buys_by_team(rows + filler, z, predicted, list(teams), n)
+    return stats.best_buys_by_team(rows + filler, z, predicted, list(teams), n, positions)
 
 
 def test_best_buys_rank_by_prediction_not_z():
@@ -192,11 +192,34 @@ def test_best_buys_keep_a_player_under_270_minutes_without_z():
 def test_best_buys_at_most_n_per_club_and_ties_by_z_then_name():
     rows = [_buy_row(f"p{i}") for i in range(10)] + [_buy_row("other", team="LIV")]
     got = _buys(rows, {r["opta_code"]: 2.0 for r in rows}, teams=("ARS", "LIV", "CHE"))
-    assert len(got["ARS"]) == 6 and len(got["LIV"]) == 1 and got["CHE"] == []
+    assert len(got["ARS"]) == 5 and len(got["LIV"]) == 1 and got["CHE"] == []
     # Same prediction: higher z first, then name.
     rows = [_buy_row("a"), _buy_row("b"), _buy_row("c")]
     rows[2]["points"] = 80
     assert [p["code"] for p in _buys(rows, {"a": 1.0, "b": 1.0, "c": 1.0})["ARS"]] == ["c", "a", "b"]
+
+
+def test_best_buys_positions_filter_before_the_limit():
+    # Seven DEF/GKP out-predict three MID/FWD: the attack list must still be those three, and
+    # the limit of 5 counts players of the chosen positions only.
+    rows = ([_buy_row(f"d{i}", pos="DEF") for i in range(6)] + [_buy_row("k", pos="GKP")]
+            + [_buy_row(f"m{i}", pos="MID") for i in range(3)] + [_buy_row("f", pos="FWD")])
+    pred = {**{f"d{i}": 9.0 for i in range(6)}, "k": 9.0, "m0": 1.0, "m1": 2.0, "m2": 3.0, "f": 4.0}
+    atk = [p["code"] for p in _buys(rows, pred, positions=("MID", "FWD"))["ARS"]]
+    assert atk == ["f", "m2", "m1", "m0"]
+    dfn = _buys(rows, pred, positions=("DEF", "GKP"))["ARS"]
+    assert len(dfn) == 5 and {p["pos"] for p in dfn} <= {"DEF", "GKP"}
+    only_fwd = _buys(rows, pred, positions=("FWD",))["ARS"]
+    assert [p["code"] for p in only_fwd] == ["f"]
+    assert len(_buys(rows, pred)["ARS"]) == 5                    # no filter: the default of 5
+
+
+def test_best_buys_z_does_not_depend_on_the_positions_shown():
+    # z is fitted by the caller on all positions; the filter only picks who is listed
+    rows = [_buy_row(f"m{i}", pos="MID") for i in range(3)] + [_buy_row("d", pos="DEF")]
+    all_z = {p["code"]: p["z"] for p in _buys(rows, {})["ARS"]}
+    some = {p["code"]: p["z"] for p in _buys(rows, {}, positions=("MID",))["ARS"]}
+    assert some and all(all_z[c] == z for c, z in some.items())
 
 
 def test_best_buys_without_predictions_order_by_z():
@@ -205,7 +228,7 @@ def test_best_buys_without_predictions_order_by_z():
         r["points"] = 10 * i
     rows.append(_buy_row("cameo", minutes=100))
     got = [p["code"] for p in _buys(rows, None)["ARS"]]
-    assert got == ["a5", "a4", "a3", "a2", "a1", "a0"]      # cameo (no z) is 7th: cut
+    assert got == ["a5", "a4", "a3", "a2", "a1"]            # a0 is 6th and cameo (no z) 7th: cut
     assert [p["code"] for p in _buys(rows, {})["ARS"]] == got
 
 

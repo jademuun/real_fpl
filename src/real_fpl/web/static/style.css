@@ -72,8 +72,8 @@ table.data .num { text-align: right; font-variant-numeric: tabular-nums; }
 .fdr-2 { background: #2e7d32; color: #fff; }
 .fdr-3 { background: #01c964; color: #000; }
 .fdr-4 { background: #7be8a8; color: #000; }
-.fdr-5 { background: #d5eedd; color: #000; }
-.fdr-6 { background: #f3dadd; color: #000; }
+.fdr-5 { background: #e4e9e5; color: #000; }   /* 5 and 6 are average: nearly grey, so green means <= 4 and red >= 7 */
+.fdr-6 { background: #ece6e6; color: #000; }
 .fdr-7 { background: #ff9fb3; color: #000; }
 .fdr-8 { background: #ff6384; color: #000; }
 .fdr-9 { background: #d0103f; color: #fff; }
@@ -270,8 +270,8 @@ table.data td .badge { margin-right: 0.2rem; }
 td.fx-cell { min-width: 4.2rem; padding: 0.3rem; vertical-align: middle; }
 td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6px, var(--line) 6px 7px); }
 .fx-row { display: inline-flex; gap: 3px; margin-left: 0.4rem; }
-.fx-gw { display: flex; flex-direction: column; gap: 2px; width: 2.9rem; }
-.fx.fx-mini { padding: 0.1rem 0.15rem; font-size: 0.68rem; border-radius: 3px; }
+.fx-gw { display: flex; flex-direction: column; gap: 2px; width: 3.7rem; }
+.fx.fx-mini { padding: 0.1rem 0.15rem; font-size: 0.68rem; border-radius: 3px; white-space: nowrap; }
 .fx-blank.fx-mini { font-size: 0.68rem; }
 .fdr + .fdr.fx-mini { margin-top: 0; }
 /* Stats lists: two side by side, each player on one line. The 5 fixture
@@ -281,7 +281,7 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
 .stat-section .two-lists { grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); }
 .stat-section .ranked li > .muted.small { flex: 1 1 auto; min-width: 0; }
 .stat-section .ranked-value { white-space: nowrap; }
-.stat-section .ranked .fx-row { flex: none; display: grid; grid-template-columns: repeat(3, 2.7rem); gap: 2px; }
+.stat-section .ranked .fx-row { flex: none; display: grid; grid-template-columns: repeat(3, 3.5rem); gap: 2px; }
 .stat-section .ranked .fx-gw { width: auto; }
 .easy-team { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
   margin-top: 0.9rem; padding: 0.4rem 0.6rem; border-radius: 6px; background: var(--row-hover); }
@@ -291,3 +291,10 @@ td.fx-cell.blank { background: repeating-linear-gradient(45deg, transparent 0 6p
    clubs listed under "Who to buy". */
 tr.top-club td { background: var(--row-hover); }
 .stat-section .ranked li > a { white-space: nowrap; }
+
+/* Best fixtures: injury news under the player's name. width: 0 + min-width: 100% makes the line
+   as wide as the name cell but adds nothing to the column's own width, so a long news text is
+   cut off with "..." (the full text is in the tooltip) instead of widening the table. */
+.player-news { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 0.78rem; color: var(--muted); }
+.pred-gap { margin: 0.5rem 0; }

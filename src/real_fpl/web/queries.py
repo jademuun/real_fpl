@@ -378,6 +378,28 @@ def easiest_teams(
     return (rated + unrated)[:k]
 
 
+def prediction_gap(
+    pred: dict[str, Any] | None, upcoming: int | None, last_gw: int = 38, horizon: int = 3
+) -> dict[str, Any] | None:
+    """Why fewer than `horizon` gameweeks have a prediction, or None when nothing is missing.
+
+    The model predicts `horizon` gameweeks from the deadline it ran before (decision_gw), so
+    once that deadline has passed fewer of the *next* gameweeks are covered. That is correct but
+    looks like a bug, so the pages explain it. What could be covered is min(horizon, gameweeks
+    left in the season), counted from `upcoming`; the missing ones are those after the last
+    gameweek the predictions reach. No predictions at all is a different message: None here.
+    """
+    if not pred or upcoming is None or upcoming > last_gw:
+        return None
+    wanted = range(upcoming, min(upcoming + horizon, last_gw + 1))
+    ends = min(pred["decision_gw"] + horizon - 1, last_gw)
+    missing = [gw for gw in wanted if gw > ends]
+    if not missing:
+        return None
+    return {"made_before": pred["decision_gw"], "ends": ends, "missing": missing,
+            "missing_text": f"GW{missing[0]}" + (f"–{missing[-1]}" if len(missing) > 1 else "")}
+
+
 def player_fixtures(
     conn: psycopg.Connection,
     season: str,

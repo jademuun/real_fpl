@@ -325,10 +325,15 @@ def best_buys_by_team(
     value_points: list[dict],
     predicted: dict[str, float] | None,
     team_shorts: list[str],
-    n: int = 6,
+    n: int = 5,
+    positions: tuple[str, ...] | None = None,
 ) -> dict[str, list[dict]]:
     """For each club, the players to buy from it: the n with the most
     predicted points over the coming gameweeks.
+
+    `positions` (None = all) is applied before the limit of n, so "5 MID and FWD" means five
+    of those, not five players of whom some happen to be MID or FWD. It never changes `z`: the
+    caller fits `value_points` on all positions, so a player's z is the same as on Stats.
 
     Why predictions and not z: z says who has scored more than his price
     "should" so far, which is history. The prediction already folds in form,
@@ -350,6 +355,8 @@ def best_buys_by_team(
         picked = []
         for r in rows:
             if r["team"] != short or r.get("status") in OUT:
+                continue
+            if positions is not None and r["position"] not in positions:
                 continue
             code = r["opta_code"]
             mins, avail = _recent(r)

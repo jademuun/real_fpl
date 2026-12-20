@@ -47,7 +47,7 @@
 {%- for f in entry.fixtures -%}
 <span class="{{ fdr_class(f) }} fx{% if mini %} fx-mini{% endif %}"
       title="{{ fx_tip(f, entry.gameweek) }}{% if f.pred is not none %} · predicted {{ '%.1f'|format(f.pred) }} pts{% endif %}">
-  {{- f.opponent }} <span class="fx-venue">{{ f.venue }}</span>
+  {{- f.opponent }} <span class="fx-venue">{{ f.venue }}</span> <span class="fdr-num">{{ f[f.side] if f[f.side] is not none else '–' }}</span>
   {%- if f.pred is not none %}<span class="fx-pred">{{ "%.1f"|format(f.pred) }}</span>{% endif -%}
 </span>
 {%- else -%}
@@ -63,18 +63,23 @@
 {%- endmacro %}
 
 
-{#- Where the predictions in the fixture chips come from, and why some are
-    missing. The model predicts 3 gameweeks from the deadline it ran before;
-    if it hasn't been rerun since, the upcoming gameweeks aren't covered. #}
-{% macro pred_note(pred, gws) -%}
+{#- Where the predictions in the fixture chips come from. The model predicts 3 gameweeks from
+    the deadline it ran before; that it was not rerun since is said above the table by
+    pred_gap_line, so this is only the plain facts. -#}
+{% macro pred_note(pred) -%}
 {%- if not pred -%}
 <p class="muted small">No predictions yet: the chips show fixtures only.</p>
 {%- else -%}
 <p class="muted small">Predictions: <code>{{ pred.model_version }}</code>, made before
-GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decision_gw + 2 }}.
-{%- if gws and pred.decision_gw < gws[0] %} <strong>They are out of date</strong> for
-GW{{ gws[0] }} onwards: run <code>scripts/refresh-predict.sh</code> in the model worktree to
-predict the coming gameweeks.{% endif %}</p>
+GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decision_gw + 2 }}.</p>
+{%- endif -%}
+{%- endmacro %}
+
+{#- One line above a table when the predictions cover fewer of the next gameweeks than they
+    could (queries.prediction_gap): correct, but it looks like a bug without the explanation. -#}
+{% macro pred_gap_line(gap) -%}
+{%- if gap -%}
+<p class="muted pred-gap">Predictions were made before GW{{ gap.made_before }}, so they end at GW{{ gap.ends }}. Run <code>scripts/refresh-predict.sh</code> to see {{ gap.missing_text }}.</p>
 {%- endif -%}
 {%- endmacro %}
 
