@@ -42,7 +42,7 @@
       </div>
     {% endfor %}
     </div>
-    <p class="muted small">Model <code>{{ pred.model_version }}</code>, as of before GW{{ pred.decision_gw }}. "If he plays" is from the two-part model (<code>two_part_v1_avail</code>); it is not a factor of the prediction.</p>
+    <p class="muted small">Model <code>{{ pred.model_version }}</code>, as of before GW{{ pred.decision_gw }}. "If he plays" is from the two-part model (<code>{{ if_plays_version }}</code>); it is not a factor of the prediction.</p>
   {% elif pred %}
     <p class="muted">The current model has no prediction for this player.</p>
   {% else %}

@@ -727,6 +727,8 @@ Test season 2026-27 as `train` prints it (n=25,766; not tuned on):
 | `two_part_v1_avail` | 2.145 | 1.199 | -0.041 |
 | `two_part_v3_avail` | 2.132 | 1.186 | -0.045 |
 
+2026-12-20, task 003c: the app and the transfer advice now use v3.
+
 
 ## Schedule-adjusted ratings, 005
 
