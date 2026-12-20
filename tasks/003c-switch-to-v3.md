@@ -36,16 +36,25 @@ still written, so that we can compare and switch back.
 1. **`docs/contracts.md` first:** the UI shows `trees_v3_avail` and reads S and P from
    `two_part_v3_avail`; v1 is still written. Keep the rule that all three move together, and say how
    to switch back (below).
-2. **`model/train.py`:** write `trees_v3_avail` last (every other version first, v1 included). Rewrite
-   the "Order matters" comment and the module docstring's step 3.
+2. **`model/train.py`:** today the order is only where `AVAIL_VERSION` sits in the `outputs` dict
+   literal in `run()`. Make it explicit: a module constant `SHOWN_VERSION = TREES_V3_AVAIL` and a small
+   helper `write_order(outputs)` that returns every other version first and `SHOWN_VERSION` last;
+   `run()` writes in that order. Rewrite the "Order matters" comment and the docstring's step 3.
 3. **`web/queries.py`:** `IF_PLAYS_VERSION = "two_part_v3_avail"`.
-4. **A test that ties them together:** the version `train.run` writes last and `IF_PLAYS_VERSION`
-   come from the same model (both end in `v3_avail`, the first with `trees_`, the second with
-   `two_part_`). Switching one without the other then fails a test.
-5. **Texts** that name a version: `web/templates/player.html` and `predictions.html` (read the version
-   from a variable instead of writing it out), `transform/transfers.py`'s docstring, the README's
-   model paragraph, and the comment in `transfers.py` if it names a version.
-6. **Switching back** = set both constants back to v1 and run `train`. Say so in a comment next to
+4. **Tests that tie them together** (`tests/test_model.py`): `write_order` puts `SHOWN_VERSION` last;
+   and `SHOWN_VERSION.removeprefix("trees_") == queries.IF_PLAYS_VERSION.removeprefix("two_part_")`.
+   Switching one without the other then fails a test.
+5. **Texts** that name a version:
+   - `web/templates/player.html` and `predictions.html`: read the "if he plays" version from a variable
+     instead of writing it out, passed as a template global (`templates.env.globals` in `web/app.py`);
+   - `cli.py` (around line 320, "have no two_part_v1_avail row"): use `queries.IF_PLAYS_VERSION`;
+   - `model/__init__.py` (its docstring says the UI and the advice read v1);
+   - `transform/transfers.py`'s docstring, the comment in `transfers.py` if it names a version, and the
+     README's model paragraph;
+   - `docs/modelling.md`: older sections say the UI shows v1. Don't edit them (that file only gains
+     lines); add a dated line at the end of 003b's "Step 2" section: "2026-12-20, task 003c: the app
+     and the transfer advice now use v3."
+6. **Switching back** = set `SHOWN_VERSION` and `IF_PLAYS_VERSION` back to v1 and run `train`. Say so in a comment next to
    `IF_PLAYS_VERSION` and in `docs/contracts.md`.
 
 Nothing else changes: no model, setting, feature or table. The web code keeps not importing
@@ -57,25 +66,30 @@ The app picks the newest version, so the switch shows only after the next `train
 
 ## Files to touch
 - `docs/contracts.md` (first)
-- `src/real_fpl/model/train.py`
-- `src/real_fpl/web/queries.py`
+- `src/real_fpl/model/train.py`, `src/real_fpl/model/__init__.py` (docstring)
+- `src/real_fpl/web/queries.py`, `src/real_fpl/web/app.py` (template global)
 - `src/real_fpl/web/templates/player.html`, `src/real_fpl/web/templates/predictions.html`
+- `src/real_fpl/cli.py` (the message)
 - `src/real_fpl/transform/transfers.py`, `src/real_fpl/transfers.py` (comments and docstrings only)
-- `README.md` (the model paragraph)
-- `tests/test_model.py`, `tests/test_web.py`, `tests/test_transfers.py` as needed
+- `README.md` (the model paragraph), `docs/modelling.md` (one dated line)
+- `tests/test_model.py`, `tests/test_web.py`, `tests/test_transfers.py` as needed. Tests that insert
+  "if he plays" rows use `queries.IF_PLAYS_VERSION`, never the literal (`tests/test_web.py` around
+  line 329 does today)
 
 ## Acceptance checks
 - [ ] `uv run pytest -q` passes, including the new test from step 4
 - [ ] Show that the test fails when only one of the two is switched back to v1, then undo that
-- [ ] On a copy of the predictions in the test schema: the newest version is `trees_v3_avail` after
-      `train`'s write order, and "if he plays" is read from `two_part_v3_avail`
+- [ ] A test in the test schema writes one row per version with `write_predictions`, in
+      `write_order()`'s order, and asserts that `queries.live_predictions` returns `trees_v3_avail`
+      and that `if_plays_by_gw` returns the `two_part_v3_avail` rows
 - [ ] `uv run real-fpl train --no-write` prints the same report as on master (`diff` empty)
 - [ ] Before and after, with the stored live predictions and read-only (no `train` run): for the
       deadline GW17, count the player-gameweeks where the main points exceed "if he plays" by more
       than 0.25, for v1 (main `trees_v1_avail`, S of `two_part_v1_avail`) and for v3 (the v3 pair).
       Report both counts; not judged
-- [ ] `grep -rn "two_part_v1_avail\|trees_v1_avail" src docs README.md` shows only places that write
-      v1, compare against it or describe switching back
+- [ ] `grep -rn "two_part_v1_avail\|trees_v1_avail" src docs/contracts.md README.md` shows only places
+      that write v1, compare against it or describe switching back (`docs/modelling.md`'s dated
+      sections are history and stay as they are)
 - [ ] `git diff master --stat` shows only the files above and this spec
 
 ## Out of scope
