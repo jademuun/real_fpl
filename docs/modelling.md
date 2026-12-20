@@ -1613,3 +1613,106 @@ promoted club ("promoted": either club of the match was not in the previous seas
 club-sides per season, few clubs) the correlations are higher in 2025-26 (0.5 to 0.6, a few clubs
 with a large spread) and similar in 2026-27; the starting ratings are no worse there. What this
 cannot show is how much summer transfers cost: both columns are blind to them.
+
+## Expected xG per match, 005b
+
+Question: does `trees_v3` predict better when told the expected xG of this match, worked out from
+plain season averages (variant C of 005: `team_xg_for_pm x opp_xg_against_pm / mu x H` and the
+mirror, `mu` and `home` from `team_ratings` at `t = decision_gw`)? The rule, the settings (Poisson,
+200 trees, learning rate 0.05, `k` = 5, P of 200 trees), the 100 seeds and the row limit
+(2026-27 only with `decision_gw <= 15` and `gameweek <= 15`) were fixed in
+`tasks/005b-match-xg-plain.md` before any 2026-27 result. Nothing was saved as a new version; no
+table, prediction or `train` output changes. The script and tests are in commit `9bc3bec`, made
+after run 1 and before run 2: `scripts/experiment_match_xg.py`, `tests/test_experiment_match_xg.py`.
+
+**Verdict by the rule: can't tell.** C minus base on 2026-27 is -0.0096, by player [-0.0307,
++0.0109] and by match [-0.0337, +0.0139]: both intervals contain 0, so "pass" fails (and "drop"
+needs both above 0). C also beats only 55 of the 100 random variants (needs 95 to pass). Don't ship.
+What follows (spec): look again after the season, judged only on rows not scored here
+(`decision_gw` and `gameweek` from 16 on), after agreeing with 016a how GW16 on is shared; GW2-15
+is shown beside it. The script and its tests stay for that.
+
+### Run 1: 2025-26, fitted on 2024-25 (checks the script, not judged)
+
+Base MSE 3.8479 and C 3.8259, as expected (n = 84,196). C - base -0.0220, by player [-0.0379,
+-0.0069], by match [-0.0398, -0.0040]. `decision_gw <= 12`: +0.0072 (n = 24,189); after 12: -0.0338
+(n = 60,007), the same as 005's table. The 100 random variants minus base: lowest -0.0142, 5th
+-0.0113, median +0.0071, 95th +0.0269, highest +0.0339; C beats all 100 (loses to 0).
+
+### Run 2: 2026-27, fitted on 2024-25 + 2025-26, once (n = 25,766)
+
+Base was checked first: n = 25,766, MSE 4.5694 (limit: within 0.001 of 4.5695), so C and the random
+variants were fitted after it. "Regulars" are `minutes_l4 >= 60`.
+
+```
+group                      model  n      mse     rmse    poisson_dev  bias
+all                        base   25766  4.5694  2.1376  1.8392  -0.0135
+all                        C      25766  4.5598  2.1354  1.8359  -0.0049
+GKP                        base    2850  2.6293  1.6215  0.9430  -0.0972
+GKP                        C       2850  2.6050  1.6140  0.9465  -0.0738
+DEF                        base    8404  5.0155  2.2395  2.1465  -0.0077
+DEF                        C       8404  4.9970  2.2354  2.1381  +0.0128
+MID                        base   11473  4.4856  2.1179  1.8097  +0.0061
+MID                        C      11473  4.4762  2.1157  1.8066  +0.0051
+FWD                        base    3039  5.4715  2.3391  1.9412  -0.0253
+FWD                        C       3039  5.4995  2.3451  1.9448  -0.0273
+regulars                   base    7030 10.1559  3.1868  2.9346  -0.1137
+regulars                   C       7030 10.1449  3.1851  2.9323  -0.0851
+h=0                        base    9267  4.3327  2.0815  1.6586  -0.0155
+h=0                        C       9267  4.3233  2.0793  1.6583  -0.0067
+h=1                        base    8588  4.5961  2.1439  1.8645  -0.0151
+h=1                        C       8588  4.5792  2.1399  1.8592  -0.0083
+h=2                        base    7911  4.8177  2.1949  2.0233  -0.0095
+h=2                        C       7911  4.8156  2.1945  2.0186  +0.0008
+decision_gw <= 12          base   21708  4.5454  2.1320  1.8573  -0.0148
+decision_gw <= 12          C      21708  4.5327  2.1290  1.8524  -0.0054
+decision_gw > 12           base    4058  4.6977  2.1674  1.7424  -0.0068
+decision_gw > 12           C       4058  4.7044  2.1690  1.7477  -0.0025
+```
+
+C minus base (MSE), 1000 bootstrap draws, seed 0:
+
+| Rows | n | Difference | By player | By match |
+|---|---|---|---|---|
+| all | 25,766 | -0.0096 | [-0.0307, +0.0109] | [-0.0337, +0.0139] |
+| `decision_gw <= 12` | 21,708 | -0.0127 | [-0.0360, +0.0093] | [-0.0394, +0.0124] |
+| `decision_gw > 12` | 4,058 | +0.0066 | [-0.0448, +0.0548] | [-0.0543, +0.0667] |
+
+The 100 random variants minus base (MSE): lowest -0.0476, 5th percentile -0.0317, median -0.0078,
+95th percentile +0.0169, highest +0.0289. C's -0.0096 is near the middle: C beats 55 and loses to 45.
+On this season, a pair of random columns lowers MSE about as often as it raises it, and its median
+is about as good as C. So C's -0.0096 is not distinguishable from what useless extra columns do to a
+refit.
+
+Beside the rule, not judged:
+
+- **Walk-forward** (base and C refitted at every deadline GW2-15, rows of `walk_forward.training_rows`;
+  n = 25,766, every row has `decision_gw >= 2`): base 4.5414, C 4.5508, C - base **+0.0094**, by player
+  [-0.0122, +0.0287], by match [-0.0208, +0.0396]; `decision_gw <= 12` +0.0113, after 12 -0.0009. The
+  sign is the **opposite** of the frozen comparison (-0.0096); both intervals contain 0.
+- **`two_part_v3`, frozen**, with and without C's columns: base 4.5615, C 4.5630, C - base +0.0015,
+  by player [-0.0221, +0.0265], by match [-0.0298, +0.0312]; `decision_gw <= 12` -0.0048, after 12
+  +0.0352. Also no gain (opposite sign to `trees_v3`'s -0.0096, no real difference).
+
+Neither changes the verdict. Summary: 2025-26's -0.0220 did not repeat on 2026-27 in a form we can
+tell from noise: the gain is a third of the size, the walk-forward and the two-part model do not show
+it, and C sits mid-pack among random columns. With 25,766 rows (against 84,196) the intervals are
+about twice as wide, so this is also not evidence that C does nothing.
+
+### Checks
+
+- `uv run pytest -q`: 403 passed (25 new in `tests/test_experiment_match_xg.py`): both columns worked
+  by hand for a home and an away row, the two clubs mirror; columns at deadline t unchanged when
+  `team_ratings` rows of other t change; random columns the same for the same seed whatever the row
+  order, the same pair for every player of a club in a match, mirrored, different seeds differ (mean
+  1.4, sd 1.4 / sqrt(8)); the rule's every line, including "good intervals but 94 beaten" and "bad
+  intervals but worse than only 94" as "can't tell"; run 2 stops after base when base is off, and
+  fits C and the random variants when it is not; the row guards (scored season, 2022-23, 2023-24, 2026-27
+  above GW15).
+- Run 1 gave 3.8479 and 3.8259 before 2026-27 was loaded. Run 2's base: n = 25,766, 4.5694.
+- The script asserts that no row of 2024-25 to 2026-27 lacks a rating or an average, that fits use
+  exactly the earlier seasons and none of 2022-23 or 2023-24, and that no 2026-27 row above GW15 is
+  fitted or scored; `walk_forward.check_fit_rows` runs on every walk-forward fit.
+- Both runs ran once each; no bug was found after the 2026-27 result, so nothing was rerun or changed.
+  Run time: run 1 78 s, run 2 176 s (7 processes x 2 threads, 100 random variants, 28 walk-forward
+  fits, 2 two-part fits).
