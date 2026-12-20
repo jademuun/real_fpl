@@ -38,6 +38,8 @@ to
 opponent's *defence* number:
 - My team (the note under the squad table): "For an attacker the number is the opponent's defence, for
   a defender or goalkeeper the opponent's attack."
+- Stats (the note about the chips at the bottom) and Risers (the tooltip of the "Next 3" column): the same
+  sentence as My team. Erik (2026-12-20): everywhere the strength numbers were added.
 - Fixtures (the note at the bottom): the part "hover a chip for both numbers and the expected xG of
   these two clubs" becomes "hover a chip for the opponent's attack and defence and the expected xG of
   both clubs", and for the chosen side: "Attack shows how strong the opponent's defence is" or
@@ -49,18 +51,19 @@ opponent's *defence* number:
 The keys `attack` and `defence`, the `?side=` values, the switches and the headings keep their names and meaning.
 
 ## Files to touch
-- `src/real_fpl/web/templates/_macros.html`, `team.html`, `fixtures.html`, `best_fixtures.html`
+- `src/real_fpl/web/templates/_macros.html`, `team.html`, `fixtures.html`, `best_fixtures.html`,
+  `stats.html`, `risers.html`
 - `src/real_fpl/web/queries.py` (only the new `club` key and its docstring)
 - `tests/test_web.py`
 
 ## Acceptance checks
 - [ ] `uv run pytest -q` passes; tests that looked for the old text now look for the new one
 - [ ] A test with **different** attack and defence numbers shows them under the right club, from both
-      sides of one match, on Fixtures and on My team
+      sides of one match, on Fixtures and on My team; Stats, Risers and Best fixtures show the new tooltip too
 - [ ] Both venues ("home to", "away at"), no rating, and a missing own rating are tested
 - [ ] No page contains the old wording ("for, ... against" in a tooltip)
 - [ ] On the live database (read only), Brighton's chip for Fulham away says Fulham's attack 6, defence 7
-- [ ] The chips' visible text and colour classes on `/fixtures` (both sides), `/team` and `/best-fixtures` are
+- [ ] The chips' visible text and colour classes on `/fixtures` (both sides), `/team`, `/best-fixtures`, `/stats` and `/risers` are
       identical to master's
 
 ## Out of scope
