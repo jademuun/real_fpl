@@ -14,7 +14,7 @@ import psycopg
 
 from . import db
 from .config import load_config
-from .transform import difficulty
+from .transform import difficulty, set_pieces
 from .transform import transfers as t
 from .web import queries, stats
 
@@ -155,12 +155,15 @@ def _run(conn: psycopg.Connection, free: int, now: datetime) -> dict[str, Any]:
     factors = _factors(conn, season, d, info, p_play)
     for code, rest in rest_factors(conn, season, d, info, now).items():
         factors[code].update(rest)
+    sp_info = (queries.set_piece_view(conn, season) or {}).get("players", {})
+    sp = lambda code: set_pieces.plain(sp_info.get(code))     # '' = no role / no data
     rows = []
     for p in squad:
         i = info[p]
         f = factors[p]
         rows.append({
             "opta_code": p, "position": i["position"], "name": i["name"], "club": i["club"],
+            "set_pieces": sp(p),
             "now": price[p], "paid": paid[p], "sell": sell[p],
             "points": points.get(p, [0.0] * 3), "has_prediction": p in points,
             "xi_weeks": xi_weeks[p], "factors": f,
@@ -170,7 +173,7 @@ def _run(conn: psycopg.Connection, free: int, now: datetime) -> dict[str, Any]:
 
     def label(c):
         return {"opta_code": c, "name": info[c]["name"], "club": info[c]["club"],
-                "position": info[c]["position"]}
+                "position": info[c]["position"], "set_pieces": sp(c)}
     for c in cands:
         o, i = c["out"], c["in"]
         c["buy_rise_blocks"] = t.buy_rise_blocks(factors[i]["trend"], c["bank_after"])

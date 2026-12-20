@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo %}
+{% from "_macros.html" import team, photo, sp_badges %}
 {% block title %}{{ p.web_name }}{% endblock %}
 {% block head %}<script src="{{ static('chart.umd.min.js') }}" defer></script>{% endblock %}
 {% block content %}
@@ -26,6 +26,16 @@
 {% endif %}
 {% if not p.snapshot_ts %}
   <p class="muted">Not in the {{ season }} squad list — shown from past seasons only.</p>
+{% endif %}
+
+{% if sp_on %}
+<section class="set-pieces">
+  <h2>Set pieces</h2>
+  <p>{% if sp_badges_list %}{{ sp_badges(sp_badges_list) }}{% else %}<span class="muted">No set-piece role.</span>{% endif %}</p>
+  {% if sp_history %}<p class="muted small">This season: {{ sp_history|join(" · ") }}</p>{% endif %}
+  {% if sp_gaps %}<p class="muted small">{{ sp_gaps }}</p>{% endif %}
+  <p class="muted small">FPL's order of takers. Already partly in the prediction: a penalty taker's xG includes his penalties.</p>
+</section>
 {% endif %}
 
 <section class="predictions">

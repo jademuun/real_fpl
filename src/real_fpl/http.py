@@ -72,6 +72,7 @@ class Fetcher:
             self.session.headers.update(headers)
         # Populated by callers so fetches can be recorded; left None in tests.
         self.conn = None
+        self.last_fetched_at: str | None = None   # set by _record
 
     @retry(
         retry=retry_if_exception_type((RetryableStatus, requests.RequestException)),
@@ -188,6 +189,9 @@ class Fetcher:
             return
         from .config import PROJECT_ROOT
 
+        # Kept so a caller can key derived rows on exactly this fetch (task 007), instead of
+        # looking it up afterwards.
+        fetched_at = datetime.now(timezone.utc).isoformat()
         self.conn.execute(
             """
             INSERT INTO raw_fetches (url, source, fetched_at, http_status, sha256, path)
@@ -196,13 +200,14 @@ class Fetcher:
             (
                 url,
                 self.source,
-                datetime.now(timezone.utc).isoformat(),
+                fetched_at,
                 status,
                 hashlib.sha256(body).hexdigest(),
                 str(path.relative_to(PROJECT_ROOT)),
             ),
         )
         self.conn.commit()
+        self.last_fetched_at = fetched_at
 
 
 def fpl_fetcher(conn=None) -> Fetcher:

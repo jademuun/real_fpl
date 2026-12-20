@@ -281,6 +281,20 @@ CREATE TABLE IF NOT EXISTS cup_player_match (
     PRIMARY KEY (pl_fixture_id, opta_code)
 );
 
+-- FPL's order of set-piece takers at every bootstrap fetch (task 007). Contract:
+-- docs/contracts.md, "Contract: set_piece_orders". Its own table because player_snapshots is
+-- append-only and cannot be backfilled; derived from the raw archive, so it is upserted.
+CREATE TABLE IF NOT EXISTS set_piece_orders (
+    fetched_at       TEXT    NOT NULL,   -- raw_fetches.fetched_at of the bootstrap
+    season           TEXT    NOT NULL,
+    gameweek         INTEGER,
+    opta_code        TEXT    NOT NULL,
+    penalties_order  INTEGER,
+    corners_order    INTEGER,
+    direct_fk_order  INTEGER,
+    PRIMARY KEY (fetched_at, opta_code)
+);
+
 -- APPEND ONLY. Never UPDATE a row in this table; see module docstring.
 CREATE TABLE IF NOT EXISTS player_snapshots (
     snapshot_ts     TEXT    NOT NULL,
@@ -351,7 +365,7 @@ FOR EACH STATEMENT EXECUTE FUNCTION player_snapshots_guard();
 # Tables whose contents are derived and can be rebuilt from data/raw/.
 FACT_TABLES = ("teams", "players", "season_players", "fixtures", "gameweeks", "player_gw", "player_season",
                "entry_gw", "entry_picks", "entry_auto_subs", "entry_transfers",
-               "cup_fixtures", "cup_player_match")
+               "cup_fixtures", "cup_player_match", "set_piece_orders")
 ALL_TABLES = FACT_TABLES + ("player_snapshots", "raw_fetches")
 
 

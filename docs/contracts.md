@@ -155,3 +155,35 @@ CREATE TABLE team_ratings (
 - Model code joins on `(season, t = decision_gw, team)`.
 - Task 005 also tried the ratings as `model_rows` columns and removed them again (they did not
   help; docs/modelling.md). `model_rows` has no rating columns.
+
+
+## Contract: `set_piece_orders` (ingest writes; the UI and `real-fpl transfers` read it)
+
+Added with task 007. **Derived from the archived bootstrap-static responses**, so it is upserted
+(not append-only) and can be refilled any time by `real-fpl reparse-set-pieces`. It is **not a
+model input**: the order only exists point-in-time in our own saves, which have a gap this
+season (task 007 spec). Display only; the transfer advice does not read it.
+
+```sql
+CREATE TABLE set_piece_orders (
+    fetched_at       TEXT    NOT NULL,   -- raw_fetches.fetched_at of the bootstrap it came from
+    season           TEXT    NOT NULL,
+    gameweek         INTEGER,            -- players.current_gameweek(bootstrap); NULL if none
+    opta_code        TEXT    NOT NULL,
+    penalties_order  INTEGER,            -- 1 = first choice; NULL = FPL lists none
+    corners_order    INTEGER,            -- corners_and_indirect_freekicks_order
+    direct_fk_order  INTEGER,            -- direct_freekicks_order
+    PRIMARY KEY (fetched_at, opta_code)
+);
+```
+
+- **One row per element with an `opta_code` per fetch, roles or not.** A player with three NULLs
+  had no role in that fetch; that is how a *lost* role is seen. A player with no row at a fetch
+  is read as "no role" (new to the season).
+- `fetched_at` is the `raw_fetches.fetched_at` of that bootstrap in **both** the live fetch and the
+  reparse, so the two never duplicate. Never `now()`.
+- A **role** is an order of 1 or 2 for one of the three kinds (3 and up is not shown).
+- Fetches with a NULL `gameweek` are ignored by readers. This season's saved fetches skip
+  gameweeks (GW4-10); readers work the gap out from the fetches and compare "recent" only across
+  a reference at most 5 gameweeks older than the newest (`transform/set_pieces.py`).
+- Until the table has rows (or exists): "no set-piece data": no badges, no error.

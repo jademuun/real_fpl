@@ -231,8 +231,8 @@ def test_a_database_error_in_the_entry_fetch_does_not_stop_the_steps_after_it(ds
                     "failures": []} if name == "histories" else 1
         return step
 
-    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: {})
-    monkeypatch.setattr(fpl_source, "ingest_snapshot", lambda conn, b: {
+    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: ({}, None))
+    monkeypatch.setattr(fpl_source, "ingest_snapshot", lambda conn, b, f=None: {
         "gameweek": 1, "snapshot_ts": "t", "players": 0, "snapshots": 0})
     monkeypatch.setattr(fpl_source, "ingest_entry", bad_entry)
     monkeypatch.setattr(fpl_source, "ingest_fixtures", later("fixtures"))
@@ -268,7 +268,7 @@ def _cli_run(dsn, monkeypatch, args, fixtures_step, bootstrap):
         return {"players_fetched": 0, "player_gw_rows": 0, "player_season_rows": 0,
                 "failures": []}
 
-    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: bootstrap)
+    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: (bootstrap, None))
     monkeypatch.setattr(fpl_source, "ingest_fixtures", fixtures)
     monkeypatch.setattr(fpl_source, "ingest_player_histories", histories)
     result = CliRunner().invoke(cli.app, ["fetch-fpl", *args])

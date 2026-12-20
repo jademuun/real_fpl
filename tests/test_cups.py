@@ -402,7 +402,7 @@ def _all_run(dsn, monkeypatch, cups_step, fixtures_ok=True):
             raise RuntimeError("down")
         return 1
 
-    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: bootstrap)
+    monkeypatch.setattr(fpl_source, "fetch_bootstrap", lambda conn: (bootstrap, None))
     monkeypatch.setattr(fpl_source, "ingest_fixtures", fixtures)
     monkeypatch.setattr(fpl_source, "ingest_player_histories", lambda conn, b, progress=None: {
         "players_fetched": 0, "player_gw_rows": 0, "player_season_rows": 0, "failures": []})
