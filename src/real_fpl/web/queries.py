@@ -510,9 +510,10 @@ def set_piece_view(conn: psycopg.Connection, season: str) -> dict[str, Any] | No
     return set_pieces.analyse(dict(r) for r in rows)
 
 
-# S ("if he plays") and the advice's P come from this version; it must be the same family as
-# model/train.SHOWN_VERSION (a test checks it; the web code doesn't import model/). To switch
-# back to v1: set this to "two_part_v1_avail", SHOWN_VERSION to "trees_v1_avail", run train.
+# S ("if he plays") and the advice's P come from this version, and since task 003d it is also the
+# version the UI shows (model/train.SHOWN_VERSION; a test checks it, the web code doesn't import
+# model/). To switch back to the v3 trees: set SHOWN_VERSION to TREES_V3_AVAIL, run train. To
+# switch back to v1: set this to "two_part_v1_avail", SHOWN_VERSION to "trees_v1_avail", run train.
 IF_PLAYS_VERSION = "two_part_v3_avail"
 
 

@@ -729,6 +729,8 @@ Test season 2026-27 as `train` prints it (n=25,766; not tuned on):
 
 2026-12-20, task 003c: the app and the transfer advice now use v3.
 
+2026-12-20, task 003d: the main points are now `two_part_v3_avail` too (same score as the trees, one model for points, "if he plays" and P).
+
 
 ## Schedule-adjusted ratings, 005
 

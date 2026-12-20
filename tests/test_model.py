@@ -353,17 +353,17 @@ def test_bootstrap_by_match_is_wider_when_rows_of_one_match_move_together():
 # --- task 003c: the UI shows v3 ---------------------------------------------
 
 def test_write_order_puts_the_shown_version_last():
-    outputs = {train.TREES_V3_AVAIL: 1, train.AVAIL_VERSION: 2, "a": 3}
+    outputs = {train.SHOWN_VERSION: 1, train.AVAIL_VERSION: 2, "a": 3}
     order = train.write_order(outputs)
     assert order[-1] == train.SHOWN_VERSION and sorted(order) == sorted(outputs)
     assert train.write_order({train.SHOWN_VERSION: 1, "a": 2, "b": 3}) == ["a", "b", train.SHOWN_VERSION]
 
 
 def test_shown_version_and_if_plays_version_are_the_same_family():
-    # Main points, "if he plays" and P must move together (docs/contracts.md): switch one
-    # constant without the other and this fails.
-    assert (train.SHOWN_VERSION.removeprefix("trees_")
-            == queries.IF_PLAYS_VERSION.removeprefix("two_part_"))
+    # Since 003d the main points, "if he plays" and P come from one model (docs/contracts.md), so
+    # expected points = P x S. Switch one constant without the other and this fails. To go back
+    # to the trees (templates then say "not a factor"), this has to allow that pair again.
+    assert train.SHOWN_VERSION == queries.IF_PLAYS_VERSION
 
 
 def test_the_app_reads_the_shown_pair_after_a_write_in_write_order(conn):
