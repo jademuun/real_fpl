@@ -134,3 +134,20 @@ def test_player_season_rows_normalise_the_season_label():
 def test_to_bool_int_parses_strings(raw, expected):
     # bool("False") is True in Python; truth-testing would make every away game a home game.
     assert to_bool_int(raw) == expected
+
+
+def test_set_piece_rows_one_row_per_element_with_an_opta_code():
+    b = json.loads((Path(__file__).parent / "fixtures" / "bootstrap_set_pieces.json").read_text())
+    rows = players.set_piece_rows(b, "2026-27", "2026-09-01T08:00:00+00:00")
+    assert [r["opta_code"] for r in rows] == ["p1", "p2", "p3"]       # the element without one is skipped
+    assert all(r["gameweek"] == 2 and r["season"] == "2026-27" for r in rows)
+    assert all(r["fetched_at"] == "2026-09-01T08:00:00+00:00" for r in rows)
+    assert [(r["penalties_order"], r["corners_order"], r["direct_fk_order"]) for r in rows] == [
+        (1, 2, None), (2, None, 3), (None, None, None)]           # NULL stays NULL, role-less kept
+
+
+def test_set_piece_rows_gameweek_is_none_after_the_season():
+    b = json.loads((Path(__file__).parent / "fixtures" / "bootstrap_set_pieces.json").read_text())
+    for e in b["events"]:
+        e["is_current"] = e["is_next"] = False
+    assert players.set_piece_rows(b, "2026-27", "t")[0]["gameweek"] is None

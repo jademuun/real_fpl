@@ -32,7 +32,7 @@ from markdown_it import MarkdownIt
 
 from .. import db
 from ..config import DSN, PROJECT_ROOT, load_config
-from ..transform import difficulty
+from ..transform import difficulty, set_pieces
 from . import queries, stats
 from .teams import kit_id, kit_sprite, team_style
 
@@ -314,9 +314,15 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         shown = season_param if season_param in seasons else (seasons[0] if seasons else season)
         matches = queries.player_gameweeks(conn, opta_code, shown)
         pred = queries.live_predictions(conn, season)
+        sp = queries.set_piece_view(conn, season)
+        mine = sp["players"].get(opta_code) if sp else None
         return templates.TemplateResponse(
             request, "player.html",
             {
+                "sp_on": sp is not None,
+                "sp_badges_list": set_pieces.badges(mine),
+                "sp_history": set_pieces.history_lines(mine),
+                "sp_gaps": set_pieces.gap_note(sp["gaps"]) if sp else "",
                 "p": header, "seasons": seasons, "shown": shown, "season": season,
                 "context": queries.player_season_context(conn, opta_code, shown),
                 "matches": matches,
@@ -527,9 +533,12 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         kappa = queries.clean_sheet_kappa(conn, season)
         rows = stats.risers(queries.risers_input(conn, season), pos, kappa)[:RISERS_SHOWN]
         fixtures, fx_gws = _next_fixtures(conn, {r["code"] for r in rows}, pred=None, n=3)
+        sp = queries.set_piece_view(conn, season)
         return templates.TemplateResponse(
             request, "risers.html",
-            {"season": season, "rows": rows, "pos": pos, "positions": queries.POSITIONS,
+            {"sp": {c: set_pieces.badges(i) for c, i in sp["players"].items()} if sp else {},
+             "sp_on": sp is not None,
+             "season": season, "rows": rows, "pos": pos, "positions": queries.POSITIONS,
              "kappa": kappa, "fixtures": fixtures, "fx_gws": fx_gws})
 
     @app.get("/fixtures", response_class=HTMLResponse)

@@ -34,12 +34,16 @@ def _url(endpoint: str, **kwargs: Any) -> str:
     return cfg["base_url"] + cfg["endpoints"][endpoint].format(**kwargs)
 
 
-def fetch_bootstrap(conn: psycopg.Connection) -> dict[str, Any]:
+def fetch_bootstrap(conn: psycopg.Connection) -> tuple[dict[str, Any], str | None]:
+    """The bootstrap, and the `raw_fetches.fetched_at` it was recorded under (None if nothing
+    was recorded). Derived rows key on that exact value, never on a later lookup or now()."""
     fetcher = fpl_fetcher(conn)
-    return fetcher.get_json(_url("bootstrap"), label="bootstrap-static")
+    bootstrap = fetcher.get_json(_url("bootstrap"), label="bootstrap-static")
+    return bootstrap, fetcher.last_fetched_at
 
 
-def ingest_snapshot(conn: psycopg.Connection, bootstrap: dict[str, Any] | None = None) -> dict:
+def ingest_snapshot(conn: psycopg.Connection, bootstrap: dict[str, Any] | None = None,
+                    fetched_at: str | None = None) -> dict:
     """One request. Records the player list and the current point-in-time state.
 
     Cheap enough to run on a schedule, and the only way to build a price and
@@ -47,7 +51,7 @@ def ingest_snapshot(conn: psycopg.Connection, bootstrap: dict[str, Any] | None =
     """
     season = load_config()["current_season"]
     if bootstrap is None:
-        bootstrap = fetch_bootstrap(conn)
+        bootstrap, fetched_at = fetch_bootstrap(conn)
 
     snapshot_ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -72,11 +76,28 @@ def ingest_snapshot(conn: psycopg.Connection, bootstrap: dict[str, Any] | None =
         log.warning("gameweek deadlines not stored: %s", exc)
         n_deadlines = 0
 
+    # Same rule: after the append, and a failure only warns. The key is the fetched_at the
+    # caller got with THIS bootstrap; without it we skip rather than guess, because a wrong key
+    # would overwrite another fetch's rows with today's roles. `reparse-set-pieces` fills them.
+    n_set_pieces = 0
+    if fetched_at is None:
+        log.warning("set-piece orders not stored: no fetched_at for this bootstrap")
+    else:
+        try:
+            n_set_pieces = upsert(conn, "set_piece_orders",
+                                  players.set_piece_rows(bootstrap, season, fetched_at),
+                                  key=("fetched_at", "opta_code"))
+        except Exception as exc:  # noqa: BLE001
+            conn.rollback()
+            log.warning("set-piece orders not stored: %s", exc)
+            n_set_pieces = 0
+
     return {
         "teams": n_teams,
         "players": n_players,
         "snapshots": n_snaps,
         "deadlines": n_deadlines,
+        "set_pieces": n_set_pieces,
         "snapshot_ts": snapshot_ts,
         "gameweek": players.current_gameweek(bootstrap),
     }
@@ -103,7 +124,7 @@ def ingest_player_histories(
     """
     season = load_config()["current_season"]
     if bootstrap is None:
-        bootstrap = fetch_bootstrap(conn)
+        bootstrap, _ = fetch_bootstrap(conn)
 
     fetcher = fpl_fetcher(conn)
     roster = [
@@ -255,3 +276,38 @@ def reparse_entry(conn: psycopg.Connection, entry_id: int) -> dict:
     conn.commit()
     return {"gameweeks": sorted(newest), "auto_subs": n_subs, "transfers": n_transfers,
             "missing_files": missing}
+
+
+def reparse_set_pieces(conn: psycopg.Connection, season: str | None = None) -> dict:
+    """Fill `set_piece_orders` from every archived bootstrap of a season, no network.
+
+    Each row is keyed on the `raw_fetches.fetched_at` of its file, exactly as the live fetch
+    keys it, so re-running (or running after the live path) never duplicates. A bootstrap
+    belongs to the season whose first year is the year of its first event's deadline; others
+    are skipped. A missing archive file is counted, not fatal.
+    """
+    season = season or load_config()["current_season"]
+    first_year = season[:4]
+    fetches = conn.execute(
+        "SELECT fetched_at, path FROM raw_fetches WHERE url LIKE %s AND http_status = 200 "
+        "ORDER BY fetched_at, id", ("%/bootstrap-static/%",)).fetchall()
+    per_gw: dict[int | None, int] = {}
+    missing = other_season = 0
+    for fetched_at, path in fetches:
+        full = PROJECT_ROOT / path
+        if not full.exists():
+            missing += 1
+            continue
+        with gzip.open(full, "rb") as fh:
+            bootstrap = json.load(fh)
+        deadline = (bootstrap.get("events") or [{}])[0].get("deadline_time") or ""
+        if deadline[:4] != first_year:
+            other_season += 1
+            continue
+        upsert(conn, "set_piece_orders", players.set_piece_rows(bootstrap, season, fetched_at),
+               key=("fetched_at", "opta_code"))
+        gw = players.current_gameweek(bootstrap)
+        per_gw[gw] = per_gw.get(gw, 0) + 1
+    conn.commit()
+    return {"season": season, "per_gameweek": per_gw, "missing_files": missing,
+            "other_season": other_season}

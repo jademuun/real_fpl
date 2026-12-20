@@ -95,3 +95,16 @@ GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decis
 <span class="badge warn" title="missed {{ r.injury_run }} club matches in a row while flagged injured or suspended">⟲ back from injury</span>
 {%- endif -%}
 {%- endmacro %}
+
+
+{#- Set-piece roles of one player (task 007): `badges` is transform.set_pieces.badges(). A role he
+    gained in the window is highlighted ("new P1 since GW14"), one he lost is struck through and
+    muted. Display only; the tooltip says why it adds no points. -#}
+{% macro sp_badges(badges) -%}
+{%- for b in badges -%}
+<span class="badge{% if b.state == 'new' %} ok{% endif %}"
+      {%- if b.state == 'lost' %} style="text-decoration: line-through; opacity: 0.6"{% endif %}
+      title="{{ b.tip }}{% if b.state == 'new' %} New since GW{{ b.since }}.{% elif b.state == 'lost' %} Lost since GW{{ b.since }}.{% endif %}">
+  {{- 'new ' if b.state == 'new' }}{{ b.label }}{{ ' since GW' ~ b.since if b.state != 'current' }}</span>
+{%- endfor -%}
+{%- endmacro %}

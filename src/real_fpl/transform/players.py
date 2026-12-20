@@ -165,3 +165,27 @@ def fixtures_rows(fixtures: list[dict[str, Any]], season: str) -> list[dict[str,
         }
         for f in fixtures
     ]
+
+
+def set_piece_rows(bootstrap: dict[str, Any], season: str, fetched_at: str) -> list[dict[str, Any]]:
+    """FPL's order of set-piece takers (1 = first choice, NULL = none) for every player.
+
+    One row per element with an opta_code, roles or not: a player with three NULLs is how a
+    *lost* role shows up when two fetches are compared. `fetched_at` is the raw_fetches key of
+    this bootstrap (passed in, never now()), so a live fetch and a later reparse of the same
+    archive file write the same rows.
+    """
+    gw = current_gameweek(bootstrap)
+    return [
+        {
+            "fetched_at": fetched_at,
+            "season": season,
+            "gameweek": gw,
+            "opta_code": opta,
+            "penalties_order": to_int(e.get("penalties_order")),
+            "corners_order": to_int(e.get("corners_and_indirect_freekicks_order")),
+            "direct_fk_order": to_int(e.get("direct_freekicks_order")),
+        }
+        for e in bootstrap["elements"]
+        if (opta := to_str(e.get("opta_code")))
+    ]

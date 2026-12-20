@@ -19,6 +19,7 @@ from typing import Any
 
 from .. import db
 from ..transform import difficulty as diff
+from ..transform import set_pieces
 
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
 
@@ -496,6 +497,17 @@ def _has_table(conn: psycopg.Connection, name: str) -> bool:
     # A catalog check, never "run the query and catch the error": in Postgres a failed
     # statement poisons the whole transaction until a rollback. Also finds views.
     return db.has_table(conn, name)
+
+
+def set_piece_view(conn: psycopg.Connection, season: str) -> dict[str, Any] | None:
+    """Set-piece roles, current and recent changes (transform/set_pieces.analyse), or None when
+    the table is missing or has no usable fetch for the season: callers then show nothing."""
+    if not _has_table(conn, "set_piece_orders"):
+        return None
+    rows = conn.execute(
+        "SELECT fetched_at, gameweek, opta_code, penalties_order, corners_order, direct_fk_order "
+        "FROM set_piece_orders WHERE season = %s AND gameweek IS NOT NULL", (season,)).fetchall()
+    return set_pieces.analyse(dict(r) for r in rows)
 
 
 # S ("if he plays") and the advice's P come from this version; it must be the same family as

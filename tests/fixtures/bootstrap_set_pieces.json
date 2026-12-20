@@ -1,0 +1,19 @@
+{
+  "element_types": [{"id": 3, "singular_name_short": "MID"}],
+  "events": [
+    {"id": 1, "deadline_time": "2026-08-21T17:30:00Z", "is_current": false, "is_next": false},
+    {"id": 2, "deadline_time": "2026-08-28T17:30:00Z", "is_current": true, "is_next": false},
+    {"id": 3, "deadline_time": "2026-09-04T17:30:00Z", "is_current": false, "is_next": true}
+  ],
+  "teams": [],
+  "elements": [
+    {"id": 1, "opta_code": "p1", "web_name": "Taker", "element_type": 3, "team": 1,
+     "penalties_order": 1, "corners_and_indirect_freekicks_order": 2, "direct_freekicks_order": null},
+    {"id": 2, "opta_code": "p2", "web_name": "Backup", "element_type": 3, "team": 1,
+     "penalties_order": 2, "corners_and_indirect_freekicks_order": null, "direct_freekicks_order": 3},
+    {"id": 3, "opta_code": "p3", "web_name": "Nobody", "element_type": 3, "team": 2,
+     "penalties_order": null, "corners_and_indirect_freekicks_order": null, "direct_freekicks_order": null},
+    {"id": 4, "opta_code": null, "web_name": "NoOpta", "element_type": 3, "team": 2,
+     "penalties_order": 1, "corners_and_indirect_freekicks_order": null, "direct_freekicks_order": null}
+  ]
+}

@@ -38,8 +38,8 @@ def fetch_fpl(
     conn = db.connect()
     db.init_db(conn)
 
-    bootstrap = fpl_source.fetch_bootstrap(conn)
-    result = fpl_source.ingest_snapshot(conn, bootstrap)
+    bootstrap, fetched_at = fpl_source.fetch_bootstrap(conn)
+    result = fpl_source.ingest_snapshot(conn, bootstrap, fetched_at)
     console.print(
         f"[green]snapshot[/green] gw={result['gameweek']} at {result['snapshot_ts']}: "
         f"{result['players']} players, {result['snapshots']} snapshot rows"
@@ -271,6 +271,11 @@ def _rest_note(f: dict) -> str:
     return " [may be rested]" if f["may_be_rested"] else ""
 
 
+def _sp(p: dict) -> str:
+    """' SP P1* C2' after the club (a * = changed in the window); nothing without a role."""
+    return f" SP {p['set_pieces']}" if p.get("set_pieces") else ""
+
+
 def _rest_facts(f: dict) -> str:
     cup = f["cup_after"]
     return (f"age {_fmt(f['age'], '{}')}, {_fmt(f['minutes_7d'], '{}')} mins in 7 days, cup after: "
@@ -305,7 +310,7 @@ def transfers_cmd(
     for p in r["squad"]:
         f = p["factors"]
         console.print(
-            f"{p['position']} {p['name']} ({p['club'] or '?'}){_rest_note(f)} now {m(p['now'])} paid {m(p['paid'])} "
+            f"{p['position']} {p['name']} ({p['club'] or '?'}){_sp(p)}{_rest_note(f)} now {m(p['now'])} paid {m(p['paid'])} "
             f"sell {m(p['sell'])} | {pts(p['points'])} | XI {p['xi_weeks']}/3 | "
             f"P {'/'.join(f'{x:.2f}' for x in f['p'])} | outlook {_outlook(f['outlook'])} | "
             f"{f['trend']} | own {_fmt(f['owned'], '{:.1f}')}%" + ("  drop costs 0.1" if p["sell_drop_costs"] else "")
@@ -330,8 +335,8 @@ def transfers_cmd(
         fi, fo = c["in_factors"], c["out_factors"]
         flags = ("  rise blocks move" if c["buy_rise_blocks"] else "") + ("  drop costs 0.1" if c["sell_drop_costs"] else "")
         line = (
-            f"{o['name']} ({o['club']}){_rest_note(fo)} sell {m(c['sell_out'])} -> "
-            f"{i['name']} ({i['club']}){_rest_note(fi)} "
+            f"{o['name']} ({o['club']}){_sp(o)}{_rest_note(fo)} sell {m(c['sell_out'])} -> "
+            f"{i['name']} ({i['club']}){_sp(i)}{_rest_note(fi)} "
             f"{m(c['price_in'])}  bank after {m(c['bank_after'])}  "
             f"gain {c['gain_gw'][0]:+.2f} {c['gain_gw'][1]:+.2f} {c['gain_gw'][2]:+.2f} = {c['gain']:+.2f} "
             f"(cover {c['gain'] - c['gain_xi']:+.2f})  hit {c['hit']}  net {c['net']:+.2f}  "
@@ -386,6 +391,28 @@ def reparse_entry() -> None:
     r = fpl_source.reparse_entry(conn, eid)
     console.print(f"[green]reparsed[/green] gameweeks {r['gameweeks']}: {r['auto_subs']} auto subs, "
                   f"{r['transfers']} transfers"
+                  + (f", [yellow]{r['missing_files']} archive files missing[/yellow]"
+                     if r["missing_files"] else ""))
+
+
+@app.command("reparse-set-pieces")
+def reparse_set_pieces(
+    season: str = typer.Option(None, "--season", help="Season label, e.g. 2026-27 (default: current)."),
+) -> None:
+    """Fill set_piece_orders from the archived bootstrap fetches (no network; safe to re-run).
+
+    Needs the raw archive, so in practice it runs on the server.
+    """
+    conn = db.connect()
+    db.init_db(conn)
+    r = fpl_source.reparse_set_pieces(conn, season)
+    per = r["per_gameweek"]
+    for gw in sorted(k for k in per if k is not None):
+        console.print(f"GW{gw}: {per[gw]} fetch(es) stored", markup=False)
+    if None in per:
+        console.print(f"no current gameweek: {per[None]} fetch(es) stored", markup=False)
+    console.print(f"[green]reparsed[/green] {r['season']}: {sum(per.values())} fetch(es)"
+                  + (f", {r['other_season']} of another season skipped" if r["other_season"] else "")
                   + (f", [yellow]{r['missing_files']} archive files missing[/yellow]"
                      if r["missing_files"] else ""))
 
