@@ -7,6 +7,8 @@ here, never the real one.
 
 from __future__ import annotations
 
+import html
+
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -246,7 +248,10 @@ def test_fixtures_page_switch_and_paging_keep_the_side(rated_dsn):
     client = TestClient(create_app(rated_dsn, season=SEASON))
     atk = client.get("/fixtures").text
     assert "fdr-5" in atk and "LIV (H)" in atk and "fdr-none" not in atk
-    assert "attack 5, defence 1" in atk and "expected xG 2.2 for, 0.6 against" in atk
+    atk_t = html.unescape(atk)
+    assert "away at Liverpool" in atk_t or "home to Liverpool" in atk_t
+    assert "Liverpool's attack 1, defence 5 (10 = strongest)" in atk_t and "expected xG: ARS 2.2, LIV 0.6" in atk_t
+    assert "Attack shows how strong the opponent's defence is" in atk_t
     assert "no rating yet" not in atk
     dfn = client.get("/fixtures?side=defence").text
     assert "fdr-6" in dfn and "fdr-1" in dfn and "fdr-5" not in dfn
@@ -261,7 +266,7 @@ def test_a_club_missing_from_the_ratings_blanks_only_the_forecast(web_dsn):
     # (opponent ARS) have no rating at all
     _rate(web_dsn, [(SEASON, 4, 2, None, 0.8, 1.5, 1.0, 1.0, 0)])
     text = TestClient(create_app(web_dsn, season=SEASON)).get("/fixtures").text
-    assert "attack 5, defence 1" in text and "no rating yet" in text
+    assert "Liverpool's attack 1, defence 5" in html.unescape(text) and "no rating yet" in text
     assert "· expected xG" not in text                  # the footnote has no "·" before it
 
 
@@ -660,7 +665,8 @@ def test_team_page_fixture_columns(pred_db, monkeypatch):
     r = TestClient(create_app(pred_db, season=SEASON)).get("/team")
     assert ">GW4<" in r.text and ">GW5<" in r.text and ">GW8<" in r.text
     assert "Pred 3 GW" not in r.text and "fdr-5" in r.text and ">4.3<" in r.text
-    assert "attack 5, defence 1 · expected xG 2.2 for, 0.6 against" in r.text
+    assert html.unescape(r.text).count("Liverpool's attack 1, defence 5 (10 = strongest) · expected xG: ARS 2.2, LIV 0.6") >= 1
+    assert "For an attacker the number is the opponent's defence" in r.text
     assert "out of date" not in r.text and "Predictions were made before GW4, so they end" not in r.text
     # A week later the predictions (made before GW4) no longer cover what's next.
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 5)
@@ -827,6 +833,7 @@ def test_risers_page_and_query(web_dsn):
     assert saka["matches"][0]["status"] is None     # no snapshot before GW1
     r = TestClient(create_app(web_dsn, season=SEASON)).get("/risers")
     assert r.status_code == 200 and "Saka" in r.text and "10.0" in r.text
+    assert "For an attacker the number is the opponent's defence" in r.text   # the Next 3 header
     d = TestClient(create_app(web_dsn, season=SEASON)).get("/risers?pos=DEF")
     assert d.status_code == 200 and "clean-sheet" in d.text and "κ" in d.text
     assert queries.clean_sheet_kappa(_ro(web_dsn), SEASON) == 1.0     # no DEF/GKP data
@@ -1139,3 +1146,50 @@ def test_no_gap_line_without_predictions(rated_dsn, monkeypatch):
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
     t = TestClient(create_app(rated_dsn, season=SEASON)).get("/team").text
     assert "No predictions yet" in t and "Predictions were made before" not in t
+
+
+def test_tooltip_names_the_opponents_attack_and_defence_from_both_sides(rated_dsn):
+    # ARS meets LIV: our (attack, defence) = (5, 1), so LIV's attack is 1 and its defence 5.
+    # LIV meets ARS: (10, 6), so ARS's attack is 6 and its defence 10. Two different numbers
+    # per match, so a swap would show.
+    client = TestClient(create_app(rated_dsn, season=SEASON))
+    for side in ("attack", "defence"):
+        t = html.unescape(client.get(f"/fixtures?side={side}").text)
+        assert "Liverpool's attack 1, defence 5 (10 = strongest) · expected xG: ARS 2.2, LIV 0.6" in t
+        assert "Arsenal's attack 6, defence 10 (10 = strongest) · expected xG: LIV 0.6, ARS 2.2" in t
+        assert "xG 2.2 for" not in t and "xG: ARS 2.2, LIV 0.6" in t
+    t = " ".join(html.unescape(client.get("/fixtures?side=defence").text).split())
+    assert "Defence shows how strong the opponent's attack is" in t
+    assert "hover a chip for the opponent's attack and defence and the expected xG of both clubs" in t
+
+
+def test_tooltip_venue_wording_and_missing_ratings():
+    base = {"opponent_name": "Fulham", "opponent": "FUL", "club": "BHA", "kickoff_utc": "2026-12-26T15:00:00Z",
+            "xg_for": 1.3, "xg_against": 1.5, "attack": 7, "defence": 6}
+    from jinja2 import Environment, FileSystemLoader
+    from real_fpl.web import app as app_mod
+    import pathlib
+    tdir = pathlib.Path(app_mod.__file__).parent / "templates"
+    env = Environment(loader=FileSystemLoader(tdir), autoescape=True)
+    tip = env.from_string('{% from "_macros.html" import fx_tip %}{{ fx_tip(f, gw) }}')
+
+    def render(**kw):
+        return html.unescape(tip.render(f={**base, **kw}, gw=17))
+    assert render(venue="A") == ("GW17: away at Fulham, 2026-12-26 15:00 UTC · Fulham's attack 6, defence 7 "
+                                 "(10 = strongest) · expected xG: BHA 1.3, FUL 1.5")
+    assert render(venue="H").startswith("GW17: home to Fulham,")
+    assert render(venue="A", attack=None, defence=None, xg_for=None, xg_against=None).endswith("no rating yet")
+    t = render(venue="A", xg_for=None, xg_against=None)       # the opponent is rated, our own club is not
+    assert t.endswith("defence 7 (10 = strongest)") and "expected xG" not in t
+
+
+def test_every_chip_page_shows_the_new_tooltip_and_note(pred_db, monkeypatch):
+    _rate(pred_db)
+    _add_team(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    client = TestClient(create_app(pred_db, season=SEASON))
+    for url in ("/team", "/stats", "/best-fixtures?clubs=5"):
+        t = html.unescape(client.get(url).text)
+        assert "xG 2.2 for" not in t, url
+        assert "For an attacker the number is the opponent's defence" in t or "Attack shows how strong" in t, url
+    assert "attack 1, defence 5 (10 = strongest)" in html.unescape(client.get("/best-fixtures?clubs=5").text)

@@ -305,7 +305,8 @@ def _team_fixtures(
 ) -> dict[int, dict[int, list[dict[str, Any]]]]:
     """{fpl_team_id: {gameweek: [fixture, ...]}} for these gameweeks, each
     fixture seen from that team's side: its opponent, venue and our own difficulty
-    (attack, defence, and the xg_for / xg_against forecast; None without a rating).
+    (attack, defence, and the xg_for / xg_against forecast; None without a rating), plus `club`,
+    the team's own short name, so a tooltip can name both clubs in the xG forecast.
     Shared by player_fixtures, easiest_teams and fixture_grid so all read fixtures the same way."""
     names = {r["fpl_team_id"]: r for r in teams(conn, season)}
     ratings = ratings_for(conn, season)
@@ -325,6 +326,7 @@ def _team_fixtures(
             opp = names.get(opp_id)
             by_team.setdefault(team_id, {}).setdefault(f["gameweek"], []).append({
                 "fixture_id": f["fpl_fixture_id"], "kickoff_utc": f["kickoff_utc"],
+                "club": names[team_id]["short_name"] if team_id in names else "?",
                 "opponent": opp["short_name"] if opp else "?",
                 "opponent_name": opp["name"] if opp else "?",
                 "venue": venue,

@@ -24,11 +24,14 @@
 {%- endmacro %}
 
 
-{#- The tooltip text of a chip: the opponent, venue and kickoff, then our own difficulty (both
-    sides) and the xG forecast for these two clubs, or "no rating yet". `f` is a fixture from
-    queries._team_fixtures; `gw` is shown first when given. -#}
+{#- The tooltip text of a chip: venue, opponent and kickoff, then how strong the OPPONENT is
+    (its attack and defence, 10 = strongest) and the xG forecast of both clubs, or "no rating yet".
+    Our `attack` difficulty comes from the opponent's defence rating and our `defence` from its
+    attack rating, so the opponent's attack is f.defence and its defence is f.attack: the same
+    numbers named after the club they describe, so they can't be read for the wrong club. The
+    possessive is always 's. `f` is a fixture from queries._team_fixtures; `gw` is shown first when given. -#}
 {% macro fx_tip(f, gw=none) -%}
-{%- if gw is not none %}GW{{ gw }}: {% endif %}{{ f.opponent_name }} ({{ 'home' if f.venue == 'H' else 'away' }}), {{ (f.kickoff_utc or '')[:16]|replace('T', ' ') }} UTC · {% if f.attack is none %}no rating yet{% else %}attack {{ f.attack }}, defence {{ f.defence }}{% if f.xg_for is not none %} · expected xG {{ '%.1f'|format(f.xg_for) }} for, {{ '%.1f'|format(f.xg_against) }} against{% endif %}{% endif %}
+{%- if gw is not none %}GW{{ gw }}: {% endif %}{{ 'home to' if f.venue == 'H' else 'away at' }} {{ f.opponent_name }}, {{ (f.kickoff_utc or '')[:16]|replace('T', ' ') }} UTC · {% if f.attack is none %}no rating yet{% else %}{{ f.opponent_name }}'s attack {{ f.defence }}, defence {{ f.attack }} (10 = strongest){% if f.xg_for is not none %} · expected xG: {{ f.club }} {{ '%.1f'|format(f.xg_for) }}, {{ f.opponent }} {{ '%.1f'|format(f.xg_against) }}{% endif %}{% endif %}
 {%- endmacro %}
 
 {#- The colour class of a chip: the number of its side, or fdr-none without a rating. -#}
