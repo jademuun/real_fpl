@@ -187,7 +187,7 @@
 <p class="muted small">Chips: each player's next {{ fx_gws|length }} gameweeks{% if fx_gws %} (GW{{ fx_gws[0] }}–{{ fx_gws[-1] }}){% endif %},
 coloured by how hard the fixture is for his position, from dark green (easiest) to dark red (hardest),
 1 to 10: how much an average club would be expected to create (attackers) or concede (defenders)
-against this opponent at this venue. Hover a chip for the opponent's full name and both numbers. Predicted points are on My team, Predictions and Best fixtures.</p>
+against this opponent at this venue. Hover a chip for the opponent's attack and defence. For an attacker the number is the opponent's defence, for a defender or goalkeeper the opponent's attack. Predicted points are on My team, Predictions and Best fixtures.</p>
 
 <script type="application/json" id="stats-data">{{ chart_data|tojson }}</script>
 {% endblock %}
