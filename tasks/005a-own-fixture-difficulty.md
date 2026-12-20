@@ -175,6 +175,79 @@ show no deleted lines.**
 - [ ] No page writes to the database: the UI keeps its read-only session
 - [ ] The check's tables are in `docs/modelling.md`, and that file has no deleted lines
 
+## Round 2: Erik's feedback on the pages (2026-12-20)
+The first build (up to 86c5c97) is reviewed. This round changes only how things are shown: no
+difficulty number, rating or prediction may change. Where it differs from "The pages" above, this
+section wins.
+
+**1. The number on every chip.** Two players of one club can have different colours for the same match
+(Fulham away is attack 7 for a midfielder, defence 6 for a defender), and the colour alone doesn't
+say why. So every chip, the small ones too, shows its difficulty number after the venue, as the
+Fixtures page does (`–` without a rating). Predicted points stay on their own line below, in bold, so
+the two can't be confused. Widen the small chips if the text doesn't fit; nothing may be cut off.
+
+**2. Calmer middle colours.** 5 and 6 are average fixtures but look like "good" and "bad". Make both
+nearly grey: 5 `#e4e9e5`/black, 6 `#ece6e6`/black. Green then means 4 or lower, red 7 or higher.
+`.fdr-none` must still look different from them (it keeps its dashed border), and the texts that say
+"grey = no rating" (`team.html`, `risers.html`) become "dashed border and – = no rating yet".
+
+**3. Best fixtures in two parts.** In place of the single "Who to buy":
+- **"Attack: midfielders and forwards"**: the top N clubs by attack difficulty over the next 5
+  gameweeks, and from each the 5 MID and FWD with the most predicted points.
+- **"Defence: defenders and goalkeepers"**: the top N clubs by defence difficulty, and from each the
+  5 DEF and GKP with the most predicted points.
+- Each part ranks the clubs on its own, so a club can be in both, one or neither. Club chips use the
+  part's side. "Clubs" (N, 3 by default) applies to both.
+- The position filter stays: choosing MID or FWD shows only the attack part with that position, DEF
+  or GKP only the defence part.
+- The select for attack or defence at the top goes. "All clubs, easiest first" stays one table at the
+  bottom, with an "Attack | Defence" link switch beside its heading (`?side=`, which keeps `pos` and
+  `clubs`, and jumps back to that table). With a position chosen, the table follows its side and the
+  switch is hidden.
+- `stats.best_buys_by_team` takes the positions to include, so the limit of 5 applies after that
+  filter.
+- **`z` is always fitted on all positions**, also when one is chosen. This changes today's behaviour,
+  where the filter also narrows the fit and moves every `z`. It then equals Stats without a filter.
+- The intro explains both numbers (create for attack, concede for defence), not just one side.
+- The filter form carries `side` as a hidden input, so changing the position or the number of clubs
+  doesn't reset the bottom table.
+
+**4. Injury news under the name.** On Best fixtures the "Flag" column goes. A doubtful player gets a
+small line under his name: the badge ("doubtful 75%") and the news in small grey text, cut off with
+"…" at one line and in full in the tooltip. It must not make the table wider than the same table
+without news.
+
+**5. Why fewer than 3 predictions.** The model predicts 3 gameweeks from the deadline it ran before.
+Run before GW16, it covers GW16-18, so once that deadline has passed only GW17 and GW18 are left to
+show. That is correct but looks like a bug. So My team and Best fixtures say it **above** their tables
+when the predictions cover fewer gameweeks than they could: covered < min(3, gameweeks left in the
+season), counted from the upcoming one. One line, naming every missing gameweek of those 3:
+"Predictions were made before GW16, so they end at GW18. Run `scripts/refresh-predict.sh` to see
+GW19." (or "GW18–19", and so on).
+- It replaces the "They are out of date" sentence in `pred_note`. The rest of `pred_note` (model, made
+  before, covers) stays below the tables. Update the test that looks for "out of date".
+- Nothing is shown when they cover all they could. With no predictions at all, only the existing
+  "No predictions yet" note appears.
+
+Files: `web/app.py`, `web/queries.py`, `web/stats.py`, `web/templates/`, `web/static/style.css`,
+`tests/test_web.py`, `tests/test_stats.py`.
+
+Checks for this round:
+- [ ] `uv run pytest -q` passes; contrast of the two new colours is at least 5:1
+- [ ] Attack lists only MID and FWD, defence only DEF and GKP; the two rank their clubs separately (a
+      test where the top club differs); 5 per club after the position filter
+- [ ] Each value of the position filter, and an invalid one; the bottom switch keeps `pos` and `clubs`, and
+      the form keeps `side`
+- [ ] With `team_ratings` missing or empty, and without predictions, the page still returns 200 and
+      says why
+- [ ] A player's `z` is the same with and without a position filter
+- [ ] The line about predictions, by tests (the live data may be fresh): 3, 2, 1 and 0 of the next 3
+      covered; no predictions; GW37 upcoming with predictions reaching GW37 (shown, names GW38) and
+      reaching GW38 (not shown)
+- [ ] A long injury text doesn't widen the table (screenshot at 1250 px), and the small chips aren't
+      cut off on Stats, Risers and Best fixtures
+- [ ] Every difficulty number on Fixtures is the same as at 86c5c97
+
 ## Out of scope
 - Letting the outlook influence the suggested transfers (012d)
 - Adjusting the starting ratings for summer transfers; changing K, RHO or any rating at t >= 2; points
