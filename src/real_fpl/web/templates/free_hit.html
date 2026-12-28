@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Free hit{% endblock %}
+
+{#- One card on the free hit pitch. Its own macro: My team's card has different fields. -#}
+{% macro fcard(p, bench=False) -%}
+<a class="pick {% if bench %}bench-pick{% endif %}{% if p.in_squad %} pick-kept{% endif %}" href="/player/{{ p.opta_code }}"
+   title="{{ p.name }}{% if p.in_squad %} (in squad){% endif %}">
+  <span class="pick-shirt">
+    <svg class="kit-big" aria-hidden="true"><use href="#{{ kit_id(p.club) }}"/></svg>
+    {% if p.captain %}<span class="armband" title="Captain">C</span>{% endif %}
+    {% if p.in_squad %}<span class="kept-badge">in squad</span>{% endif %}
+  </span>
+  <span class="pick-name">{{ p.name }}</span>
+  <span class="pick-stats">
+    <span title="Price">£{{ "%.1f"|format(p.cost / 10) }}m</span>
+    <span class="pick-pred" title="Predicted points in GW{{ gw }}">{{ "%.1f"|format(p.pts) }}</span>
+    <span title="Owned by">{{ "%.1f"|format(p.owned) }}%</span>
+  </span>
+</a>
+{%- endmacro %}
+
+{% macro num(x, signed=False) -%}
+{%- if x is none %}–{% elif signed %}{{ "%+.1f"|format(x)|replace("-", "−") }}{% else %}{{ "%.1f"|format(x) }}{% endif -%}
+{%- endmacro %}
+
+{% block content %}
+<h1>Free hit</h1>
+{% if error %}
+<section class="panel empty-state">
+  <h2>No free hit options yet</h2>
+  <p>{{ error }}</p>
+</section>
+{% else %}
+<p class="muted small">Decision GW{{ result.decision_gw }} · budget £{{ "%.1f"|format(result.budget / 10) }}m ·
+  values = best XI + captain + bench cover, in predicted points.
+  {% for r in result.gameweeks %}GW{{ r.gw }}: {{ r.chip }}{{ "; " if not loop.last }}{% endfor %}.</p>
+
+<div class="table-wrap">
+<table class="data">
+  <thead><tr><th>GW</th><th class="num">Your squad</th><th class="num">Free hit</th><th class="num">Gain</th>
+    <th class="num">Differential</th><th class="num">Gain</th><th class="num">Differential costs</th></tr></thead>
+  <tbody>
+  {% for r in result.gameweeks %}
+    <tr {% if r.gw == result.show_gw %}class="hl"{% endif %}>
+      <td><a href="?gw={{ r.gw }}&team={{ team }}">GW{{ r.gw }}</a></td>
+      <td class="num">{{ num(r.current) }}</td>
+      <td class="num">{{ num(r.main.value if r.main else none) }}</td>
+      <td class="num">{{ num(r.main.gain if r.main else none, true) }}</td>
+      <td class="num">{{ num(r.diff.value if r.diff else none) }}</td>
+      <td class="num">{{ num(r.diff.gain if r.diff else none, true) }}</td>
+      <td class="num">{{ num(r.diff_cost) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<p>Showing GW{{ gw }}:
+  <a href="?gw={{ gw }}&team=main" {% if team == "main" %}aria-current="true"{% endif %}>Main</a> ·
+  <a href="?gw={{ gw }}&team=diff" {% if team == "diff" %}aria-current="true"{% endif %}>Differential</a></p>
+<p class="muted small">Differential: At most {{ result.differential.max_starters }} starters owned by more than {{ result.differential.owned_above|round|int }} %.</p>
+
+{% if not chosen %}
+<p>No legal team for this gameweek</p>
+{% else %}
+<div class="pitch">
+  {% for line in lines %}{% if line %}
+  <div class="pitch-line">{% for p in line %}{{ fcard(p) }}{% endfor %}</div>
+  {% endif %}{% endfor %}
+</div>
+<div class="bench">
+  <span class="bench-label">Bench</span>
+  {% for p in bench %}{{ fcard(p, bench=True) }}{% endfor %}
+</div>
+<p>Keeps {{ kept }} of your 15, buys {{ 15 - kept }}; costs £{{ "%.1f"|format(spent / 10) }}m of £{{ "%.1f"|format(result.budget / 10) }}m</p>
+{% endif %}
+{% endif %}
+{% endblock %}

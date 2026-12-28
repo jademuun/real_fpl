@@ -298,3 +298,9 @@ tr.top-club td { background: var(--row-hover); }
 .player-news { display: block; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; font-size: 0.78rem; color: var(--muted); }
 .pred-gap { margin: 0.5rem 0; }
+
+/* --- Free hit page --------------------------------------------------------- */
+tr.hl td { background: rgb(47 143 70 / .15); font-weight: 600; }
+.pick-kept .pick-shirt { outline: 2px solid #facc15; outline-offset: 2px; border-radius: 8px; }
+.kept-badge { position: absolute; left: -10px; bottom: -4px; padding: 0 0.3rem; border-radius: 999px;
+  background: #facc15; color: #111; font-size: 0.6rem; font-weight: 700; }

@@ -15,7 +15,7 @@ from .transfers import NoData, REFRESHING, _connect, load_squad
 from .transform import freehit as fh
 from .transform import transfers as t
 
-__all__ = ["NoData", "load_and_solve"]
+__all__ = ["NoData", "load_and_solve", "solve"]
 
 
 def load_and_solve(gw: int | None = None, dsn=None, now: datetime | None = None) -> dict[str, Any]:
@@ -29,6 +29,16 @@ def load_and_solve(gw: int | None = None, dsn=None, now: datetime | None = None)
     finally:
         conn.close()
     return _solve(L, gw)
+
+
+def solve(conn, now: datetime | None = None) -> dict[str, Any]:
+    """For the web page: solve on the caller's (request, read-only) connection.
+
+    Always all three gameweeks; the page picks one itself. Unlike `load_and_solve` this does
+    not turn REFRESHING errors into NoData: the app's `data_refreshing` handler shows its
+    503 page for them, as on every other page.
+    """
+    return _solve(load_squad(conn, now or datetime.now(timezone.utc)), None)
 
 
 def _solve(L: dict[str, Any], gw: int | None) -> dict[str, Any]:

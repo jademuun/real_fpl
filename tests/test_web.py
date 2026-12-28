@@ -1360,3 +1360,95 @@ def test_pages_unchanged_without_set_piece_data(pred_db, monkeypatch):
         assert "Salah" in client.get("/players?sp=penalties").text
         assert "Salah" in client.get("/predictions?sp=penalties").text
     c.close()
+
+
+# --- free hit page ---------------------------------------------------------------------------
+# The solver is tested in test_freehit.py; here `freehit.solve` is replaced by a canned result of
+# exactly `_solve`'s shape (a database fixture for a full 15-man squad is large and brittle).
+
+def _fh_team(prefix, extra, in_squad=()):
+    """15 players: 11 starters (1 GKP, 4 DEF, 4 MID, 2 FWD... = 11) + 4 bench, one captain."""
+    shape = [("GKP", 0)] + [("DEF", 0)] * 4 + [("MID", 0)] * 4 + [("FWD", 0)] * 2 \
+        + [("GKP", 1), ("DEF", 1), ("MID", 1), ("FWD", 1)]
+    rows = []
+    for i, (pos, bench) in enumerate(shape):
+        name = extra if i == 10 else f"{prefix}{i}"
+        rows.append({"opta_code": f"{prefix}c{i}", "position": pos, "name": name, "club": "ARS",
+                     "cost": 55, "pts": 4.0, "owned": 12.5, "captain": i == 9, "bench": bool(bench),
+                     "in_squad": i in in_squad})
+    return rows
+
+
+def _fh_result(diff=True):
+    def team(prefix, extra, value):
+        return {"value": value, "gain": value - 50.0, "objective": value,
+                "solver_xi": [], "players": _fh_team(prefix, extra, in_squad=(0, 1, 2))}
+    gws = []
+    for k, g in enumerate((20, 21, 22)):
+        main = team("m", "OnlyMain", 55.0 + k * 3)       # GW22 is the best-gain week
+        gws.append({"gw": g, "current": 50.0, "chip": "free hit available",
+                    "current_objective": 51.0, "main": main,
+                    "diff": team("d", "OnlyDiff", 53.0 + k) if diff else None,
+                    "diff_cost": 2.0 if diff else None})
+    return {"model_version": "v", "decision_gw": 20, "budget": 1000, "bench": {},
+            "differential": {"owned_above": 10.0, "max_starters": 3}, "window": [20, 21, 22],
+            "freehit_gws": [], "gameweeks": gws, "show_gw": 22, "elapsed": 0.1}
+
+
+@pytest.fixture
+def fh_client(web_dsn, monkeypatch):
+    from real_fpl import freehit
+    monkeypatch.setattr(freehit, "solve", lambda conn, now=None: _fh_result())
+    return TestClient(create_app(web_dsn, season=SEASON))
+
+
+def test_free_hit_page_main_team(fh_client):
+    r = fh_client.get("/team/free-hit")
+    assert r.status_code == 200
+    assert r.text.count("<tr") == 4                      # header + 3 gameweeks
+    assert r.text.count('class="pick ') == 15 and r.text.count('class="armband"') == 1
+    assert r.text.count("bench-pick") == 4
+    assert "OnlyMain" in r.text and "OnlyDiff" not in r.text
+    assert 'class="hl"' in r.text and "Showing GW22" in r.text    # best-gain week by default
+    assert "Keeps 3 of your 15, buys 12" in r.text
+    assert "At most 3 starters owned by more than 10 %" in r.text
+
+
+def test_free_hit_page_diff_team_and_fallbacks(fh_client):
+    r = fh_client.get("/team/free-hit?team=diff")
+    assert "OnlyDiff" in r.text and "OnlyMain" not in r.text
+    assert "Showing GW21" in fh_client.get("/team/free-hit?gw=21").text
+    for q in ("gw=999", "gw=abc", "team=xyz"):
+        r = fh_client.get("/team/free-hit?" + q)
+        assert r.status_code == 200 and "Showing GW22" in r.text and "OnlyMain" in r.text
+
+
+def test_free_hit_page_no_legal_team(web_dsn, monkeypatch):
+    from real_fpl import freehit
+    monkeypatch.setattr(freehit, "solve", lambda conn, now=None: _fh_result(diff=False))
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/team/free-hit?team=diff")
+    assert r.status_code == 200 and "No legal team for this gameweek" in r.text
+    assert "–" in r.text
+
+
+def test_free_hit_page_nodata_is_an_empty_state(web_dsn, monkeypatch):
+    from real_fpl import freehit
+
+    def boom(conn, now=None):
+        raise freehit.NoData("no team yet")
+    monkeypatch.setattr(freehit, "solve", boom)
+    r = TestClient(create_app(web_dsn, season=SEASON)).get("/team/free-hit")
+    assert r.status_code == 200 and "no team yet" in r.text
+
+
+def test_free_hit_page_real_nodata_path(pred_db):
+    _add_team(pred_db)       # has an unmapped pick, so the real solver raises NoData
+    r = TestClient(create_app(pred_db, season=SEASON)).get("/team/free-hit")
+    assert r.status_code == 200 and "No free hit options yet" in r.text
+
+
+def test_team_page_links_to_free_hit_only_with_a_squad(web_dsn):
+    client = TestClient(create_app(web_dsn, season=SEASON))
+    assert "Free hit options" not in client.get("/team").text
+    _add_team(web_dsn)
+    assert "Free hit options" in client.get("/team").text

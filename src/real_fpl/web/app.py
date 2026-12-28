@@ -30,7 +30,7 @@ from fastapi.templating import Jinja2Templates
 
 from markdown_it import MarkdownIt
 
-from .. import db
+from .. import db, freehit
 from ..config import DSN, PROJECT_ROOT, load_config
 from ..transform import difficulty, set_pieces
 from . import queries, stats
@@ -388,6 +388,43 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             {**sp_ctx, "season": season, "squad": squad, "pred": pred, "verdicts": verdicts,
              "fixtures": fixtures, "fx_gws": fx_gws, "gap": gap},
         )
+
+    @app.get("/team/free-hit", response_class=HTMLResponse)
+    def free_hit_page(
+        request: Request,
+        gw: str | None = None,
+        team: str | None = None,
+        conn: psycopg.Connection = Depends(get_conn),
+    ):
+        # Computed on demand, not stored: `train` stays about the model (it must not depend on
+        # the tracked team) and a change in config/advice.yaml shows on the next load. It uses
+        # the request's read-only connection, so a missing table or a lock reaches the
+        # data_refreshing handler like on every other page.
+        ctx = {"season": season, "result": None, "error": None}
+        try:
+            result = freehit.solve(conn)
+        except freehit.NoData as exc:
+            return templates.TemplateResponse(request, "free_hit.html", {**ctx, "error": str(exc)})
+        except psycopg.errors.UndefinedColumn:
+            # Predictions built before pred_points_if_plays existed (My team copes without it).
+            return templates.TemplateResponse(request, "free_hit.html", {
+                **ctx, "error": "predictions need a rebuild (`build-features` + `train`)"})
+        gws = [r["gw"] for r in result["gameweeks"]]
+        g = _optional_int(gw)
+        g = g if g in gws else (result["show_gw"] or gws[0])  # show_gw is None if no week has a legal team
+        team = team if team in ("main", "diff") else "main"
+        row = next(r for r in result["gameweeks"] if r["gw"] == g)
+        chosen = row[team]
+        players = chosen["players"] if chosen else []
+        pos_order = ["GKP", "DEF", "MID", "FWD"]
+        lines = [[p for p in players if not p["bench"] and p["position"] == pos] for pos in pos_order]
+        bench = [p for p in players if p["bench"]]
+        kept = sum(1 for p in players if p["in_squad"])
+        spent = sum(p["cost"] for p in players)
+        return templates.TemplateResponse(request, "free_hit.html", {
+            **ctx, "result": result, "gw": g, "team": team, "row": row, "chosen": chosen,
+            "lines": lines, "bench": bench, "kept": kept, "spent": spent,
+        })
 
     @app.get("/predictions", response_class=HTMLResponse)
     def predictions_page(
