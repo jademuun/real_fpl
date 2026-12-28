@@ -34,7 +34,7 @@ def load_and_solve(gw: int | None = None, dsn=None, now: datetime | None = None)
 def _solve(L: dict[str, Any], gw: int | None) -> dict[str, Any]:
     t0 = time.perf_counter()
     cfg = load_advice()["free_hit"]
-    w = cfg["bench_weight"]
+    bench = dict(cfg["bench"])
     cap = dict(cfg["differential"])
     d, squad, info, points, p_play = L["d"], L["squad"], L["info"], L["points"], L["p_play"]
     positions, clubs = L["positions"], L["clubs"]
@@ -60,10 +60,13 @@ def _solve(L: dict[str, Any], gw: int | None) -> dict[str, Any]:
                     "cost": cost[c], "pts": pts[c], "owned": info[c]["selected_by_percent"]}
                 for c in codes}
         cur = fh.value(squad, positions, pts, pp)
+        # The solver's objective on the current 15 alone (same XI/captain/first-sub choice):
+        # the main team must reach at least this, since the 15 are in the pool and fit the budget.
+        cur_obj = fh.solve({c: pool[c] for c in squad}, sum(cost[c] for c in squad), bench)
         row = {"gw": g, "current": cur["value"], "chip": fh.chip_note(L["freehit_gws"], g),
-               "current_objective": fh.objective_of(squad, positions, pts, w)}
+               "current_objective": cur_obj["objective"] if cur_obj else None}
         for name, c in (("main", None), ("diff", cap)):
-            sol = fh.solve(pool, budget, w, c)
+            sol = fh.solve(pool, budget, bench, c)
             row[name] = None
             if sol is not None:
                 v = fh.value(sol["squad"], positions, pts, pp)
@@ -77,7 +80,7 @@ def _solve(L: dict[str, Any], gw: int | None) -> dict[str, Any]:
     best = max((r for r in out_gws if r["main"]), key=lambda r: r["main"]["gain"], default=None)
     return {
         "model_version": L["pred"]["model_version"], "decision_gw": d, "budget": budget,
-        "bench_weight": w, "differential": cap, "window": window,
+        "bench": bench, "differential": cap, "window": window,
         "freehit_gws": sorted(L["freehit_gws"]), "gameweeks": out_gws,
         "show_gw": gw if gw is not None else (best["gw"] if best else None),
         "elapsed": time.perf_counter() - t0,

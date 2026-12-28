@@ -379,7 +379,8 @@ def free_hit_cmd(
         f"(squad selling value + bank); values = best XI + captain + bench cover", markup=False)
     console.print(
         f"differential: at most {cap['max_starters']} starters owned above {cap['owned_above']}%; "
-        f"bench weight {r['bench_weight']}", markup=False)
+        f"bench weights first sub {r['bench']['first_sub']}, other outfield "
+        f"{r['bench']['other_outfield']}, keeper {r['bench']['gk']}", markup=False)
     console.print("GW | current | main (gain) | differential (gain) | diff costs | chip", markup=False)
     for x in r["gameweeks"]:
         def cell(t):

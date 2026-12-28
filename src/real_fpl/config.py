@@ -44,6 +44,6 @@ ADVICE_PATH = PROJECT_ROOT / "config" / "advice.yaml"
 
 @functools.lru_cache(maxsize=1)
 def load_advice(path: Path | None = None) -> dict[str, Any]:
-    """Advice settings (config/advice.yaml): the free hit's bench weight and differential cap."""
+    """Advice settings (config/advice.yaml): the free hit's bench weights and differential cap."""
     with open(path or ADVICE_PATH) as fh:
         return yaml.safe_load(fh)

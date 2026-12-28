@@ -8,7 +8,7 @@ import pytest
 from real_fpl.transform import freehit as fh
 from real_fpl.transform import transfers as t
 
-W = 0.1
+W = {"first_sub": 0.2, "other_outfield": 0.1, "gk": 0.05}
 
 
 def make_pool(seed=0, shape=(3, 6, 6, 4), clubs=6):
@@ -22,11 +22,38 @@ def make_pool(seed=0, shape=(3, 6, 6, 4), clubs=6):
     return pool
 
 
+def squad_best(sq, pool, cap=None, w=W):
+    """Best solver objective of one 15: every legal XI, captain = top starter, first sub =
+    the best-scoring outfield bench player (the weights make that the best choice).
+    With `cap`: high-owned players must start and at most max_starters of them exist."""
+    hi = set()
+    if cap is not None:
+        hi = {c for c in sq if pool[c]["owned"] is None or pool[c]["owned"] > cap["owned_above"]}
+        if len(hi) > cap["max_starters"]:
+            return None
+    best = None
+    for xi in itertools.combinations(sq, 11):
+        n = {p: sum(1 for c in xi if pool[c]["position"] == p) for p in t.POSITIONS}
+        if n["GKP"] != 1 or not all(t.LIMITS[p][0] <= n[p] <= t.LIMITS[p][1] for p in t.LIMITS):
+            continue
+        if any(c not in xi for c in hi):
+            continue
+        bench = [c for c in sq if c not in xi]
+        outfield = [c for c in bench if pool[c]["position"] != "GKP"]
+        first = max(outfield, key=lambda c: pool[c]["pts"])
+        v = sum(pool[c]["pts"] for c in xi) + max(pool[c]["pts"] for c in xi)
+        for c in bench:
+            wt = w["first_sub"] if c == first else (
+                w["gk"] if pool[c]["position"] == "GKP" else w["other_outfield"])
+            v += wt * pool[c]["pts"]
+        if best is None or v > best:
+            best = v
+    return best
+
+
 def brute(pool, budget, cap=None):
-    """Best solver objective over every legal 15 (XI/captain chosen optimally per squad)."""
+    """Best solver objective over every legal 15."""
     by = {p: [c for c in pool if pool[c]["position"] == p] for p in t.POSITIONS}
-    pos = {c: pool[c]["position"] for c in pool}
-    pts = {c: pool[c]["pts"] for c in pool}
     best = None
     for combo in itertools.product(*(itertools.combinations(by[p], fh.SQUAD_SHAPE[p])
                                      for p in t.POSITIONS)):
@@ -35,40 +62,8 @@ def brute(pool, budget, cap=None):
             continue
         if max(sum(1 for c in sq if pool[c]["club"] == k) for k in {pool[c]["club"] for c in sq}) > 3:
             continue
-        if cap is not None:
-            hi = [c for c in sq if pool[c]["owned"] is None or pool[c]["owned"] > cap["owned_above"]]
-            xi = fh_xi(sq, pos, pts)
-            # high-owned only as starters, at most max_starters: with best-XI-by-pts that is
-            # "all high-owned are in the best XI" -- but the solver may pick another XI, so
-            # check feasibility of ANY XI: handled below by enumerating XIs.
-            val = best_capped(sq, pool, cap, W)
-            if val is not None and (best is None or val > best):
-                best = val
-            continue
-        v = fh.objective_of(sq, pos, pts, W)
-        if best is None or v > best:
-            best = v
-    return best
-
-
-def fh_xi(sq, pos, pts):
-    _, members = t.best_xi([(pos[c], pts[c]) for c in sq])
-    return [sq[i] for i in members]
-
-
-def best_capped(sq, pool, cap, w):
-    """Brute force over all 11-subsets of a squad satisfying the formation and the cap."""
-    best = None
-    for xi in itertools.combinations(sq, 11):
-        n = {p: sum(1 for c in xi if pool[c]["position"] == p) for p in t.POSITIONS}
-        if n["GKP"] != 1 or not all(t.LIMITS[p][0] <= n[p] <= t.LIMITS[p][1] for p in t.LIMITS):
-            continue
-        hi = [c for c in sq if pool[c]["owned"] is None or pool[c]["owned"] > cap["owned_above"]]
-        if any(c not in xi for c in hi) or len(hi) > cap["max_starters"]:
-            continue
-        top = max(pool[c]["pts"] for c in xi)
-        v = sum(pool[c]["pts"] for c in xi) + top + w * sum(pool[c]["pts"] for c in sq if c not in xi)
-        if best is None or v > best:
+        v = squad_best(sq, pool, cap)
+        if v is not None and (best is None or v > best):
             best = v
     return best
 
@@ -99,7 +94,7 @@ def test_differential_matches_brute_force(seed):
     pool = make_pool(seed, shape=(3, 6, 6, 4))
     for c in pool.values():
         c["cost"] = 50  # cheap: the cap, not the budget, binds
-    cap = {"owned_above": 20.0, "max_starters": 3}
+    cap = {"owned_above": 20.0, "max_starters": 2}
     sol = fh.solve(pool, 15 * 50, W, cap)
     check_shape(pool, sol, 15 * 50)
     assert sol["objective"] == pytest.approx(brute(pool, 15 * 50, cap), abs=1e-6)
@@ -204,13 +199,20 @@ def test_value_is_gw_value_plus_best_xi_pts():
 
 def test_main_objective_at_least_the_current_squads():
     pool = make_pool(7)
-    cur = fh.solve(make_pool(7), 15 * 70, W)["squad"]      # any legal 15 stands in as "current"
-    # make the current 15 cost exactly what the budget allows
+    cur = fh.solve(pool, 15 * 70, W)["squad"]      # any legal 15 stands in as "current"
     budget = sum(pool[c]["cost"] for c in cur)
     sol = fh.solve(pool, budget, W)
-    pos = {c: pool[c]["position"] for c in pool}
-    pts = {c: pool[c]["pts"] for c in pool}
-    assert sol["objective"] >= fh.objective_of(cur, pos, pts, W) - 1e-6
+    only_cur = fh.solve({c: pool[c] for c in cur}, budget, W)
+    assert only_cur["objective"] == pytest.approx(squad_best(cur, pool), abs=1e-6)
+    assert sol["objective"] >= only_cur["objective"] - 1e-6
+
+
+def test_first_sub_weight_prefers_one_real_bench_player():
+    # With equal totals, a 0.2/0.1/0.1 bench beats the old flat weight only if the best bench
+    # outfielder is the strongest: check the solver's objective counts him at 0.2.
+    pool = make_pool(8)
+    sol = fh.solve(pool, 15 * 80, W)
+    assert sol["objective"] == pytest.approx(squad_best(sol["squad"], pool), abs=1e-6)
 
 
 def test_chip_note():

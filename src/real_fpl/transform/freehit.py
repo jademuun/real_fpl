@@ -22,30 +22,33 @@ SQUAD_SHAPE = {"GKP": 2, "DEF": 5, "MID": 5, "FWD": 3}
 START_LIMITS = {"GKP": (1, 1), **t.LIMITS}
 
 
-def solve(pool: dict[str, dict[str, Any]], budget: int, bench_weight: float,
+def solve(pool: dict[str, dict[str, Any]], budget: int, bench: dict[str, float],
           cap: dict[str, float] | None = None) -> dict[str, Any] | None:
     """Best 15 + XI + captain for one gameweek, or None if no legal team exists.
 
     pool[code] = {position, club, cost, pts, owned}; cost in tenths; club may be None (then
     he is left out of the club constraint). Binary variables per player: x (in the 15),
-    s (starts), c (captain).
+    s (starts), c (captain), f (the first outfield sub).
       squad:   sum x = 2 GKP, 5 DEF, 5 MID, 3 FWD;  sum x <= 3 per club;  sum cost x <= budget
       XI:      s <= x; sum s = 11; GKP 1, DEF 3-5, MID 2-5, FWD 1-3 starters
       captain: c <= s; sum c = 1
-      maximise sum pts s + sum pts c + w sum pts (x - s)          (w = bench_weight)
-    The w term is a small linear stand-in for bench cover, which is not linear. The reported
-    value never uses it (see `value`).
+      first sub: f <= x - s; f = 0 for a keeper; sum f = 1
+      maximise sum pts s + sum pts c + sum w_i pts (x - s - f) + w_first sum pts f
+    with w_i = bench["gk"] for a keeper, bench["other_outfield"] for an outfielder and
+    w_first = bench["first_sub"]. Linear stand-in for bench cover, which is not linear: the
+    first outfield sub comes on about half the time, the others rarely. The reported value
+    never uses these weights (see `value`).
     `cap` = {"owned_above": pct, "max_starters": n} makes it the differential: at most n
     starters with owned > owned_above (owned None counts as above), and such a player may be
     in the 15 only as a starter (x <= s), so the printed XI (chosen by points alone) cannot
     gain a high-owned player from the bench.
-    Returns {squad, xi, captain, objective} (objective = the solver's, incl. the w term).
+    Returns {squad, xi, captain, objective} (objective = the solver's, incl. the bench terms).
     """
     ids = list(pool)
     n = len(ids)
     if n == 0:
         return None
-    X, S, C = 0, n, 2 * n
+    X, S, C, F = 0, n, 2 * n, 3 * n
     rows: list[tuple[dict[int, float], float, float]] = []   # (coeffs, lo, hi)
     pos = {p: [i for i, c in enumerate(ids) if pool[c]["position"] == p] for p in t.POSITIONS}
     for p, k in SQUAD_SHAPE.items():
@@ -61,7 +64,9 @@ def solve(pool: dict[str, dict[str, Any]], budget: int, bench_weight: float,
     for p, (lo, hi) in START_LIMITS.items():
         rows.append(({S + i: 1 for i in pos[p]}, lo, hi))
     rows.append(({C + i: 1 for i in range(n)}, 1, 1))
+    rows.append(({F + i: 1 for i in range(n)}, 1, 1))
     for i in range(n):
+        rows.append(({F + i: 1, X + i: -1, S + i: 1}, -np.inf, 0))   # f <= x - s
         rows.append(({S + i: 1, X + i: -1}, -np.inf, 0))     # s <= x
         rows.append(({C + i: 1, S + i: -1}, -np.inf, 0))     # c <= s
     if cap is not None:
@@ -71,19 +76,22 @@ def solve(pool: dict[str, dict[str, Any]], budget: int, bench_weight: float,
         for i in high:
             rows.append(({X + i: 1, S + i: -1}, -np.inf, 0))  # x <= s
 
-    A = lil_matrix((len(rows), 3 * n))
+    A = lil_matrix((len(rows), 4 * n))
     lo = np.empty(len(rows))
     hi = np.empty(len(rows))
     for r, (coef, a, b) in enumerate(rows):
         for j, v in coef.items():
             A[r, j] = v
         lo[r], hi[r] = a, b
-    w = bench_weight
     pts = np.array([pool[c]["pts"] for c in ids])
-    # milp minimises, so negate. x: w*pts, s: (1-w)*pts, c: pts.
-    obj = -np.concatenate([w * pts, (1 - w) * pts, pts])
+    w = np.array([bench["gk"] if pool[c]["position"] == "GKP" else bench["other_outfield"]
+                  for c in ids])
+    # milp minimises, so negate. x: w*pts, s: (1-w)*pts, c: pts, f: (w_first - w)*pts.
+    obj = -np.concatenate([w * pts, (1 - w) * pts, pts, (bench["first_sub"] - w) * pts])
+    ub = np.ones(4 * n)
+    ub[F + np.array(pos["GKP"], dtype=int)] = 0          # a keeper is never the first outfield sub
     res = milp(obj, constraints=LinearConstraint(A.tocsr(), lo, hi),
-               integrality=np.ones(3 * n), bounds=Bounds(0, 1))
+               integrality=np.ones(4 * n), bounds=Bounds(0, ub))
     if res.status != 0 or res.x is None:
         return None
     v = np.round(res.x).astype(int)
@@ -110,15 +118,6 @@ def value(codes: list[str], positions: dict[str, str], pts: dict[str, float],
     return {"value": r["value"] + pts.get(captain, 0.0), "xi_ids": xi,
             "bench_ids": [codes[i] for i in r["bench"]], "captain": captain,
             "cover": r["cover"]}
-
-
-def objective_of(codes: list[str], positions: dict[str, str], pts: dict[str, float],
-                 bench_weight: float) -> float:
-    """The solver's objective evaluated on given 15 players: best XI + captain + w x bench pts."""
-    total, members = t.best_xi([(positions[c], pts.get(c, 0.0)) for c in codes])
-    xi_pts = [pts.get(codes[i], 0.0) for i in members]
-    bench = sum(pts.get(c, 0.0) for c in codes) - total
-    return total + max(xi_pts) + bench_weight * bench
 
 
 def chip_note(freehit_gws: set[int], gw: int) -> str:
