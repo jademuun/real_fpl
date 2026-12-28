@@ -120,3 +120,29 @@ text is treated as stale; today's rule applies).
 
 - [ ] Test: `Expected back 20 Oct` seen 28 Dec → None; `Expected back 16 Jan` seen 28 Dec → 16 Jan
       next year; the section-3 numbers unchanged (re-run the scratchpad script)
+
+## Round 3: a yellow-card marker, and one legend for all marks (Erik, 2026-12-29)
+"1 YC from ban" is too long next to a name.
+
+- **Marker:** replace the text with a small **yellow card**: an inline rectangle about the height of
+  a capital letter, card yellow, rounded corners, with his yellow-card count inside in small dark
+  digits (e.g. `4`). New CSS class in `style.css` (e.g. `.yc-card`), readable in light and dark mode.
+  The tooltip stays as it is ("4 yellow cards: a 5th before his club's 19th league match means a
+  one-match ban"); add `aria-label` with the same text, since the card itself has no words.
+- **Legend:** a section "Marks next to players" at the top of the About page, in `about.html` itself
+  (above the README), each marker drawn with the real macros so it always matches the pages:
+  `P1`/`P2` penalties, `C1`/`C2` corners and indirect free kicks, `F1`/`F2` direct free kicks (FPL's
+  first and second choice takers), `gained set pieces` (Risers: a role gained in the last 5
+  gameweeks), `out until 16 Jan · misses GW19-20` (a return date in FPL's news; the predictions treat
+  him as out until then), the yellow card (one yellow from a ban: 4 before his club's 19th league
+  match, 9 before the 32nd, 14 after), and `⟲ back from injury` (Risers). One plain sentence each.
+- **Link:** a small muted link "what do the marks mean?" to `/about#marks`, under the tables or in the
+  existing notes of the six pages with marks (Risers, player page, My team, Predictions, Players, Best
+  fixtures). Risers' existing note text may be shortened where the legend now says it.
+
+### Acceptance checks (round 3)
+- [ ] `uv run pytest -q` passes
+- [ ] No page contains the text "1 YC from ban"; a player one yellow away shows the card with his count
+- [ ] `/about` has `id="marks"` with all seven markers drawn by the same macros as the pages
+- [ ] The six pages link to `/about#marks`
+- [ ] Files: those of round 1 plus `about.html` and `static/style.css`
