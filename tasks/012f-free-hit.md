@@ -33,8 +33,6 @@ is built here, but keep the result a plain dict (`load_and_solve`) so 012d can c
   two) 10–17 %, so the first sub matters and the rest are mostly money savers. Tried in a
   scratch run: GW18 bench Delap 5.3 + O'Nien 3.9, Egan 3.9, Rushworth 4.4; differential costs
   1.5 / 2.0 / 1.4 in GW18–20.
-- **Revised again 2026-12-29 (Erik, after seeing the page):** differential threshold 15 %
-  instead of 10 % (still at most 3 starters).
 
 **Data checked on the laptop DB, 2026-12-28:** live `decision_gw` = 18, so the window is
 GW18–20. `entry_gw.active_chip` this season: GW1 bboost, GW6 wildcard, GW7 3xc, no free hit.
@@ -75,7 +73,7 @@ Binary variables per pool player: `x_i` (in the 15), `s_i` (starts), `c_i` (capt
   the rest are enablers. The **reported** value never uses these weights (see below).
   The solver's f_i is not shown; the printed bench order is gw_value's (best first).
 - Differential = same ILP plus Σ s_i over {i : owned_i > `owned_above`} ≤ `max_starters`
-  (settings 15.0 % and 3). owned = `selected_by_percent` from his own latest snapshot;
+  (settings 10.0 % and 3). owned = `selected_by_percent` from his own latest snapshot;
   None counts as above the threshold (a differential must not rest on a missing number).
   **Also x_i ≤ s_i for every high-owned i**: a high-owned player may be in the 15 only as a
   starter. Why: the printed XI is gw_value's (by pts, blind to ownership); without this a
@@ -111,7 +109,7 @@ free_hit:
     other_outfield: 0.1   # the other two outfield bench players (enablers)
     gk: 0.05              # the bench keeper
   differential:
-    owned_above: 15.0     # selected_by_percent
+    owned_above: 10.0     # selected_by_percent
     max_starters: 3       # of the XI
 ```
 Load it with a `load_advice()` in `config.py` next to `load_config` (same pattern).
