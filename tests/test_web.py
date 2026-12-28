@@ -1227,6 +1227,10 @@ def _add_sp(path):
         ("2026-10-01T08:00:00+00:00", 5, "p1", 1, 2, None),
         ("2026-10-01T08:00:00+00:00", 5, "p2", None, None, 1),
         ("2026-10-01T08:00:00+00:00", 5, "p3", None, None, None),
+        # FPL's list glitches now and then, so a change counts once two fetches agree
+        ("2026-10-02T08:00:00+00:00", 6, "p1", 1, 2, None),
+        ("2026-10-02T08:00:00+00:00", 6, "p2", None, None, 1),
+        ("2026-10-02T08:00:00+00:00", 6, "p3", None, None, None),
     ]
     db.upsert(c, "set_piece_orders", [
         {**base, "fetched_at": f, "gameweek": g, "opta_code": o, "penalties_order": p,

@@ -57,7 +57,7 @@ def analyse(rows: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
     "fresh" = labels whose change began less than WINDOW gameweeks before the newest fetch;
     "after_gap" = labels whose run starts at the first fetch after a gap in the saved gameweeks,
     with a note (the change may have happened inside the gap). `history` has one entry per change
-    of the player's roles; an empty list means he had no role then.
+    of the player's confirmed roles; an empty list means he had no role then.
     """
     # Fetches with no gameweek (season over, or before the start) are ignored everywhere.
     by_fetch: dict[str, dict[str, Any]] = {}
@@ -77,7 +77,14 @@ def analyse(rows: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
     players: dict[str, dict[str, Any]] = {}
     for code in codes:
         # A player with no row in a fetch (new to the season) had no role then.
-        states = [f["roles"].get(code, none) for f in fetches]
+        raw = [f["roles"].get(code, none) for f in fetches]
+        # FPL's list sometimes lacks whole clubs for one fetch. A state counts only when a
+        # neighbouring fetch shows the same; otherwise he keeps his previous confirmed state.
+        # The first fetch is taken as it is, so a real change shows one fetch late, not never.
+        states = [raw[0]]
+        for i in range(1, len(raw)):
+            seen_twice = raw[i] == raw[i - 1] or (i + 1 < len(raw) and raw[i] == raw[i + 1])
+            states.append(raw[i] if seen_twice else states[-1])
         cur = states[-1]
         history: list[tuple[int, list[str]]] = []
         prev = none
