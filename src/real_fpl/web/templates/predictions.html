@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import marks_link %}
 {% from "_macros.html" import team, sp_badges, news_marks %}
 {% from "_macros.html" import sp_select with context %}
 {% block title %}Predictions{% endblock %}
@@ -84,4 +85,5 @@
 </div>
 <p class="muted small">Predicted points are rounded for display only. "Pts per £m" = 3 GW total ÷ current price. "If he plays" comes from the two-part model (<code>{{ if_plays_version }}</code>) {% if pred.model_version == if_plays_version %}and the prediction is the chance of playing × points if he plays{% else %}and is not a factor of the prediction{% endif %}; a double gameweek means "if he plays both".</p>
 {% endif %}
+{{ marks_link() }}
 {% endblock %}

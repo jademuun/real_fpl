@@ -1412,11 +1412,11 @@ def test_news_marks_pages(pred_db, monkeypatch):
     for url in ("/players", "/predictions", "/team", "/player/p1"):   # Risers needs real history
         t = client.get(url).text
         assert "out until 12 Sep" in t, url
-    assert "1 YC from ban" in client.get("/players").text
-    assert "1 YC from ban" in client.get("/player/p3").text
+    assert 'class="yc-card"' in client.get("/players").text
+    assert ">4</span>" in client.get("/player/p3").text and "yc-card" in client.get("/player/p3").text
     team = client.get("/team").text
     cards = re.findall(r'<span class="pick-news">(.*?)</span></span>', team, re.S)
-    assert cards and all("YC" not in x and "misses" not in x for x in cards)   # pitch cards: short
+    assert cards and all("yc-card" not in x and "misses" not in x for x in cards)   # pitch cards: short
     assert "out until 12 Sep · misses GW4" in team                              # the table: full
 
 
@@ -1429,4 +1429,19 @@ def test_pages_render_without_snapshots_or_player_gw(pred_db):
         client = TestClient(create_app(pred_db, season=season))
         for url in ("/players", "/predictions", "/team", "/risers", "/player/p1", "/best-fixtures"):
             r = client.get(url)
-            assert r.status_code == 200 and "YC from ban" not in r.text, url
+            assert r.status_code == 200 and "yc-card" not in r.text, url
+
+
+def test_marks_legend_on_about_and_links_from_the_pages(pred_db):
+    _add_team(pred_db)
+    _add_news_marks(pred_db)
+    client = TestClient(create_app(pred_db, season=SEASON))
+    about = client.get("/about").text
+    assert 'id="marks"' in about and "Marks next to players" in about
+    for mark in ("P1</span>", "C1</span>", "F1</span>", "gained set pieces", "out until 16 Jan",
+                 'class="yc-card"', "back from injury"):
+        assert mark in about, mark
+    for url in ("/players", "/predictions", "/team", "/risers", "/player/p1", "/best-fixtures"):
+        t = client.get(url).text
+        assert 'href="/about#marks"' in t, url
+        assert "1 YC from ban" not in t

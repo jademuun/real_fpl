@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import marks_link %}
 {% from "_macros.html" import team, photo, sp_badges, news_marks %}
 {% block title %}{{ p.web_name }}{% endblock %}
 {% block head %}<script src="{{ static('chart.umd.min.js') }}" defer></script>{% endblock %}
@@ -140,4 +141,5 @@
 {% else %}
   <p class="muted">No match history yet.</p>
 {% endif %}
+{{ marks_link() }}
 {% endblock %}

@@ -567,6 +567,7 @@ def news_marks(
         if n is not None and code in club:
             risk = news_text.yellow_risk(int(n), played.get(club[code], 0))
             if risk:
+                m["yc"] = int(n)
                 m["yc_tip"] = news_text.yellow_tip(int(n), risk)
         if m:
             marks[code] = m

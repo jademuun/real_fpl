@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import marks_link %}
 {% from "_macros.html" import team, photo, fixture_chips, pred_note, pred_gap_line, sp_badges, news_marks %}
 {% block title %}My team{% endblock %}
 
@@ -151,4 +152,5 @@ your squad is highlighted on the charts.</p>
 </table>
 </div>
 {% endif %}
+{{ marks_link() }}
 {% endblock %}

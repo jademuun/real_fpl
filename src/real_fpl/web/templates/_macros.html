@@ -118,10 +118,22 @@ GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decis
 
 
 {#- Task 009: next to a name, `m` is marks.get(code) from queries.news_marks(): "out until 16 Jan ·
-    misses GW19-20" (the short form on pitch cards) and "1 YC from ban" (never on pitch cards). -#}
+    misses GW19-20" (the short form on pitch cards) and a yellow card with his yellow-card count, one from a ban (never on pitch cards). -#}
 {% macro news_marks(m, short=False) -%}
 {%- if m -%}
 {%- if m.out %} <span class="badge warn" title="FPL's news gives a return date; the model treats him as out until then">{{ m.out_short if short else m.out }}</span>{% endif -%}
-{%- if m.yc_tip and not short %} <span class="badge warn" title="{{ m.yc_tip }}">1 YC from ban</span>{% endif -%}
+{%- if m.yc_tip and not short %} <span class="yc-card" title="{{ m.yc_tip }}" aria-label="{{ m.yc_tip }}">{{ m.yc }}</span>{% endif -%}
 {%- endif -%}
+{%- endmacro %}
+
+
+{#- Risers only: a set-piece role gained in the last 5 gameweeks; `tip` says which. -#}
+{% macro gained_badge(tip) -%}
+<span class="badge ok" title="{{ tip }}">gained set pieces</span>
+{%- endmacro %}
+
+
+{#- The small link under each page's notes to the legend on the About page. -#}
+{% macro marks_link() -%}
+<p class="muted small"><a href="/about#marks">what do the marks mean?</a></p>
 {%- endmacro %}

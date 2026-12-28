@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import marks_link %}
 {% from "_macros.html" import team, photo, fixture_row, sp_badges, news_marks, pred_note, pred_gap_line, fx_tip, fdr_class %}
 {% block title %}Best fixtures{% endblock %}
 {% block content %}
@@ -125,4 +126,5 @@ ranked. Run <code>real-fpl build-features</code>.</p>
   </div>
 </section>
 {% endif %}
+{{ marks_link() }}
 {% endblock %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import sp_badges, news_marks, gained_badge, injury_badge %}
 {% block title %}About{% endblock %}
 {% block head %}
 {#- Mermaid draws the README's ```mermaid diagram. It is big (2.5 MB), so
@@ -13,6 +14,19 @@
 </script>
 {% endblock %}
 {% block content %}
+{#- The legend draws every marker with the macros the pages use, so it cannot drift from them. -#}
+<section id="marks">
+  <h2>Marks next to players</h2>
+  <ul class="legend">
+    <li>{{ sp_badges([{"label": "P1", "tip": "first choice penalty taker according to FPL"}, {"label": "P2", "tip": "second choice penalty taker according to FPL"}]) }} FPL's first and second choice penalty takers.</li>
+    <li>{{ sp_badges([{"label": "C1", "tip": "first choice corner and indirect free-kick taker according to FPL"}, {"label": "C2", "tip": "second choice corner and indirect free-kick taker according to FPL"}]) }} First and second choice corner and indirect free-kick takers.</li>
+    <li>{{ sp_badges([{"label": "F1", "tip": "first choice direct free-kick taker according to FPL"}, {"label": "F2", "tip": "second choice direct free-kick taker according to FPL"}]) }} First and second choice direct free-kick takers. Set-piece roles are partly in the prediction already and not used for ranking.</li>
+    <li>{{ gained_badge("example: penalty taker since GW14") }} Risers only: he got a set-piece role in the last 5 gameweeks.</li>
+    <li>{{ news_marks({"out": "out until 16 Jan · misses GW19-20"}) }} FPL's news gives a return date; the predictions treat him as out for every match before it.</li>
+    <li>{{ news_marks({"yc": 4, "yc_tip": "4 yellow cards: a 5th before his club's 19th league match means a one-match ban"}) }} One yellow card from a ban: 4 before his club's 19th league match, 9 before the 32nd, 14 after that. The number is his yellow cards this season.</li>
+    <li>{{ injury_badge({"back_from_injury": True, "injury_run": 3}) }} Risers only: he missed 2+ club matches in a row while FPL had him flagged injured or suspended.</li>
+  </ul>
+</section>
 <p class="muted small">This page is the project's <code>README.md</code>, rendered live: edit the file and reload.</p>
 <article class="prose">
   {#- |safe: the HTML came from our own Markdown renderer (which escapes any raw
