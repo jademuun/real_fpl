@@ -1,0 +1,8 @@
+# Settings for the advice tasks (012f free hit; 012d will add its modes here).
+free_hit:
+  # Weight of a bench player's points in the solver's objective (a linear stand-in for the
+  # real, non-linear bench cover). It never enters the reported value.
+  bench_weight: 0.1
+  differential:
+    owned_above: 20.0     # selected_by_percent
+    max_starters: 4       # of the XI
