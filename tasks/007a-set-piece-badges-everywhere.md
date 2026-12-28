@@ -1,0 +1,69 @@
+# 007a: Set-piece badges on more pages, and a filter
+
+Area: ui   ·   Model tier: sonnet (planned with the main agent 2026-12-28)   ·   After: 007 (done)
+
+## Goal
+Erik finds set-piece roles important to see while choosing players. Show 007's badges wherever he
+compares players to buy or checks his squad, let him filter the two big tables to set-piece takers,
+and fix the badges being glued together.
+
+## Context
+- 007 built everything this needs: `queries.set_piece_view(conn, season)` (None when there is no
+  table or no data), `transform/set_pieces.badges(info)` and the `sp_badges` macro in `_macros.html`.
+  Risers and the player page already use them: copy that pattern, don't build a second one.
+- **Spacing bug:** `sp_badges` joins badges with `-%}`/`{%-`, so `P1` and `C2` render with no space
+  between them. Fix in the macro, so every page gets it.
+- **Decisions (Erik, 2026-12-28):** badges on My team, Predictions, Players and Best fixtures. Not on
+  Stats or Home (short lists, noise). A filter on Players and Predictions.
+- Display only, as in 007: no change to predictions, ranking or the transfer advice.
+
+## What to build
+1. **Spacing:** one space between badges in `sp_badges`; nothing else in the macro changes.
+2. **My team** (`team.html`): badges after the name in both squad tables (rows at lines ~89 and ~132).
+   On the pitch cards there is little room: show only the player's **first-choice** roles as one small
+   line under the name (e.g. `P1 C1`), no "new"/"lost" there, and nothing when he has none. The full
+   badges with changes are in the tables below.
+3. **Predictions** (`predictions.html`): badges after the name, before the position.
+4. **Players** (`_players_table.html`): badges after the name. It is also returned alone to htmx when
+   a filter changes, so the badges must come with that partial response too.
+5. **Best fixtures** (`best_fixtures.html`): badges after the name in its player rows.
+6. **Filter `sp`** on Players and Predictions, a select next to the existing position filter:
+   `Set pieces: any player` (default, no filter) / `any role` / `penalties` / `corners` / `free kicks`.
+   - A player matches when he **currently** has a role of that kind at order 1 or 2 (the badges
+     shown, not lost ones). `any role` = any of the three kinds.
+   - Unknown values count as no filter. With no set-piece data (`set_piece_view` is None) the select is
+     hidden and `sp` is ignored, so the tables look as they do today.
+   - Players: the value is kept in the htmx form and in the column `sort_url` links, like `pos`.
+     Predictions: kept when the model or sort changes, like `pos`.
+   - Filter in Python on the rows the query already returns; no SQL change.
+   - Put the match rule in `transform/set_pieces.py` (`has_role(info, kind)`), pure and tested.
+
+With no set-piece data, every page must look exactly as it does today (no empty space, no select).
+
+## Files to touch
+- `src/real_fpl/transform/set_pieces.py` (`has_role`)
+- `src/real_fpl/web/app.py` (pass the badges and the filter to the four pages)
+- templates: `_macros.html`, `team.html`, `predictions.html`, `players.html`, `_players_table.html`,
+  `best_fixtures.html`
+- `tests/test_set_pieces.py`, `tests/test_web.py`
+
+## Acceptance checks
+- [ ] `uv run pytest -q` passes
+- [ ] The macro puts one space between two badges (a test renders two)
+- [ ] My team, Predictions, Players (full page and the htmx partial) and Best fixtures show a
+      player's badges when there is data; a pitch card shows only first-choice roles
+- [ ] `has_role`: a current P1 matches `penalties` and `any role`; a P2 matches; a lost P1 doesn't; a
+      player without info matches nothing
+- [ ] `?sp=penalties` on Players and Predictions keeps only those players; `sp` survives a sort link
+      (Players) and the model/sort form (Predictions); an unknown `sp` is ignored
+- [ ] All four pages render unchanged, with no select, when there is no `set_piece_orders` table and
+      when it is empty
+- [ ] Manual: `uv run real-fpl serve --port 8001` from the worktree, against the laptop database
+      (it has one fetch, GW17): Saka shows `P1 C2` with a space on Players and Predictions, and
+      `?sp=penalties` on Players lists 39 players (first and second choices of 20 clubs, as of 28 Dec)
+- [ ] `git diff master --stat` shows only the files above and this spec
+
+## Out of scope
+- Stats, Home and other pages; the transfers command (done in 007)
+- Sorting by set-piece role; the transfer advice; anything in `model/` or `features/`
+- Real set pieces taken (its own card)
