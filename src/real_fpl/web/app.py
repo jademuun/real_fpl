@@ -564,6 +564,8 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         return templates.TemplateResponse(
             request, "risers.html",
             {"sp": {c: set_pieces.badges(i) for c, i in sp["players"].items()} if sp else {},
+             "sp_gained": {c: t for c, i in sp["players"].items()
+                           if (t := set_pieces.gained_tip(i))} if sp else {},
              "sp_on": sp is not None,
              "season": season, "rows": rows, "pos": pos, "positions": queries.POSITIONS,
              "kappa": kappa, "fixtures": fixtures, "fx_gws": fx_gws})

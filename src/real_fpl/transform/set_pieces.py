@@ -1,4 +1,4 @@
-"""Who takes set pieces now, and who gained or lost a role recently. Pure: rows in, dicts out.
+"""Who takes set pieces now, and who gained a role recently. Pure: rows in, dicts out.
 
 The one place this logic lives; Risers, the player page and `real-fpl transfers` all call
 `analyse` so they cannot disagree. Input is the rows of `set_piece_orders` of one season
@@ -6,14 +6,14 @@ The one place this logic lives; Risers, the player page and `real-fpl transfers`
 
 A *role* is an order of 1 or 2 for one of the three kinds, written P1 (penalties), C1
 (corners and indirect free kicks), F1 (direct free kicks). Order 3 and up is not shown.
-A change stays visible until FPL changes that role again; "fresh" means within 3 gameweeks.
+Badges are plain; only Risers flags a recent gain ("gained set pieces").
 """
 
 from __future__ import annotations
 
 from typing import Any, Iterable
 
-WINDOW = 3          # a change is "fresh" (highlighted) while it began within this many gameweeks
+GAINED_WINDOW = 5   # Risers tags a role gained less than this many gameweeks before the newest fetch
 KINDS = (("P", "penalties_order"), ("C", "corners_order"), ("F", "direct_fk_order"))
 
 TOOLTIP = {
@@ -43,21 +43,16 @@ def _gaps(gameweeks: list[int]) -> list[tuple[int, int]]:
 
 
 def analyse(rows: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
-    """Current roles, changes and history per player; None when there is no usable fetch.
+    """Current roles, recent gains and history per player; None when there is no usable fetch.
 
     Result: {"gameweek": g, "gaps": [(a, b)],
-             "players": {opta_code: {"current": [labels], "since": {label: gw},
-                                     "lost": {label: gw}, "fresh": [labels],
-                                     "after_gap": {label: note}, "history": [(gw, [labels])]}}}
-    For every role the player holds now or held in any fetch this season we find the final
-    unbroken run of its current state. Held now and the run starts at the season's first fetch:
-    no entry in "since" (he has had it as long as we know). Held now, run starts later:
-    "since"[label] = that gameweek. Not held now but held before: "lost"[label] = the gameweek the
-    absence began. A change stays until FPL changes that role again, however old.
-    "fresh" = labels whose change began less than WINDOW gameweeks before the newest fetch;
-    "after_gap" = labels whose run starts at the first fetch after a gap in the saved gameweeks,
-    with a note (the change may have happened inside the gap). `history` has one entry per change
-    of the player's confirmed roles; an empty list means he had no role then.
+             "players": {opta_code: {"current": [labels], "gained": [labels],
+                                     "history": [(gw, [labels])]}}}
+    "gained" = roles held now whose final unbroken run began after the season's first fetch and
+    less than GAINED_WINDOW gameweeks before the newest fetch (so a role first seen right after a
+    gap counts only while that gameweek is itself inside the window). A role held since the first
+    fetch never counts. `history` has one entry per change of the player's confirmed roles; an
+    empty list means he had no role then.
     """
     # Fetches with no gameweek (season over, or before the start) are ignored everywhere.
     by_fetch: dict[str, dict[str, Any]] = {}
@@ -92,63 +87,37 @@ def analyse(rows: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
             if s != prev:
                 history.append((f["gameweek"], _sort(s)))
                 prev = s
-        since: dict[str, int] = {}
-        lost: dict[str, int] = {}
-        fresh: list[str] = []
-        after_gap: dict[str, str] = {}
-        for label in _sort(frozenset().union(*states)):
-            held = label in cur
-            i = len(states) - 1                    # walk back while the state is still the same
-            while i > 0 and (label in states[i - 1]) == held:
+        gained: list[str] = []
+        for label in _sort(cur):
+            i = len(states) - 1                    # walk back while he still holds the role
+            while i > 0 and label in states[i - 1]:
                 i -= 1
-            if i == 0 and held:
-                continue                           # held in every fetch: a plain badge
-            start = fetches[i]["gameweek"]
-            (since if held else lost)[label] = start
-            if start > g - WINDOW:
-                fresh.append(label)
-            if i > 0 and start - fetches[i - 1]["gameweek"] > 1:
-                gap = gap_note([(fetches[i - 1]["gameweek"] + 1, start - 1)])
-                after_gap[label] = f"First seen GW{start}; {gap}, so it may have changed earlier."
-        players[code] = {"current": _sort(cur), "since": since, "lost": lost, "fresh": fresh,
-                         "after_gap": after_gap, "history": history}
+            if i > 0 and fetches[i]["gameweek"] > g - GAINED_WINDOW:
+                gained.append(label)
+        players[code] = {"current": _sort(cur), "gained": gained, "history": history}
     return {"gameweek": g, "gaps": _gaps(sorted({f["gameweek"] for f in fetches})),
             "players": players}
 
 
-def badges(info: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """What to draw for one player: current roles (highlighted when fresh), then lost ones.
-
-    Each: {"label", "state": "current" | "fresh" | "lost", "since": gw or None, "tip"}.
-    "since" is the gameweek of the change; None for a role held from the start of our data.
-    """
+def badges(info: dict[str, Any] | None) -> list[dict[str, str]]:
+    """What to draw for one player: his current roles, plain. Each: {"label", "tip"}."""
     if not info:
         return []
-    out = []
-    for label in info["current"]:
-        state = "fresh" if label in info["fresh"] else "current"
-        out.append({"label": label, "state": state, "since": info["since"].get(label),
-                    "tip": _tip(info, label)})
-    for label in _sort(info["lost"]):
-        out.append({"label": label, "state": "lost", "since": info["lost"][label],
-                    "tip": _tip(info, label)})
-    return out
-
-
-def _tip(info: dict[str, Any], label: str) -> str:
-    return " ".join(x for x in (role_tip(label), info["after_gap"].get(label, "")) if x)
+    return [{"label": x, "tip": role_tip(x)} for x in info["current"]]
 
 
 def plain(info: dict[str, Any] | None) -> str:
-    """The same for a terminal: 'P1' from the start, 'P1>13' since GW13, '-P1' lost, and a '*'
-    after any change within WINDOW gameweeks. '' when there is nothing."""
-    out = []
-    for b in badges(info):
-        text = ("-" if b["state"] == "lost" else "") + b["label"]
-        if b["state"] != "lost" and b["since"] is not None:
-            text += f">{b['since']}"
-        out.append(text + ("*" if b["label"] in info["fresh"] else ""))
-    return " ".join(out)
+    """The same for a terminal: 'P1 C2'. '' when there is nothing."""
+    return " ".join(b["label"] for b in badges(info))
+
+
+def gained_tip(info: dict[str, Any] | None) -> str:
+    """Tooltip of Risers' "gained set pieces" tag: 'now first-choice penalty taker, second-choice
+    corner taker'. '' when he gained nothing recently (then no tag is drawn)."""
+    if not info or not info["gained"]:
+        return ""
+    return "now " + ", ".join(
+        f"{'first' if x[1] == '1' else 'second'}-choice {TOOLTIP[x[0]]}" for x in info["gained"])
 
 
 # The values of the `sp` filter on Players and Predictions -> the kinds of role they accept.

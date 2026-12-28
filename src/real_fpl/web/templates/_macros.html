@@ -97,15 +97,11 @@ GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decis
 {%- endmacro %}
 
 
-{#- Set-piece roles of one player (task 007): `badges` is transform.set_pieces.badges(). A role he
-    gained after our first fetch reads "P1 since GW13" (green while within 3 gameweeks), one he lost
-    is struck through and muted ("P1 lost GW14") until he holds it again. Display only; the tooltip says why it adds no points. -#}
+{#- Set-piece roles of one player (task 007): `badges` is transform.set_pieces.badges(). Plain
+    badges, no changes; the tooltip says why it adds no points. -#}
 {% macro sp_badges(badges) -%}
 {%- for b in badges -%}
-{{ ' ' if not loop.first }}<span class="badge{% if b.state == 'fresh' %} ok{% endif %}"
-      {%- if b.state == 'lost' %} style="text-decoration: line-through; opacity: 0.6"{% endif %}
-      title="{{ b.tip }}{% if b.state == 'lost' %} Lost GW{{ b.since }}.{% elif b.since %} Since GW{{ b.since }}.{% endif %}">
-  {{- b.label }}{{ (' lost GW' if b.state == 'lost' else ' since GW') ~ b.since if b.since }}</span>
+{{ ' ' if not loop.first }}<span class="badge" title="{{ b.tip }}">{{ b.label }}</span>
 {%- endfor -%}
 {%- endmacro %}
 

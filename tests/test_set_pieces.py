@@ -39,100 +39,79 @@ NONE = (None, None, None)
 P = (1, None, None)
 
 
-def test_a_role_held_in_every_fetch_is_plain():
-    r = sp.analyse(fetches((3, {"a": P}), (11, {"a": P}), (17, {"a": P})))
-    a = r["players"]["a"]
-    assert a["current"] == ["P1"] and a["since"] == {} and a["lost"] == {} and a["fresh"] == []
-    assert sp.plain(a) == "P1"
-    assert [(b["state"], b["since"]) for b in sp.badges(a)] == [("current", None)]
+def _run(*per_gw):
+    """The analysed info of player 'a' from (gameweek, orders) pairs."""
+    return sp.analyse(fetches(*[(gw, {"a": o}) for gw, o in per_gw]))["players"]["a"]
 
 
-def test_gained_p1_since_gw13_is_fresh_only_for_three_gameweeks():
-    rows = (fetches((10, {"a": NONE}), (12, {"a": NONE}), (13, {"a": P}), (15, {"a": P})))
-    a = sp.analyse(rows)["players"]["a"]
-    assert a["since"] == {"P1": 13} and a["fresh"] == ["P1"]          # g = 15: 13 > 12
-    assert sp.plain(a) == "P1>13*"
-    assert sp.history_lines(a) == ["GW13: P1"]
-    a = sp.analyse(rows + fetches((1, {}))[:0] + [row(9, 17, "a", 1)])["players"]["a"]
-    assert a["since"] == {"P1": 13} and a["fresh"] == []              # g = 17: 13 > 14 is false
-    b = sp.badges(a)[0]
-    assert (b["state"], b["since"]) == ("current", 13) and sp.plain(a) == "P1>13"
+def test_a_role_held_in_every_fetch_is_never_gained():
+    a = _run((3, P), (11, P), (17, P))
+    assert a["current"] == ["P1"] and a["gained"] == [] and sp.plain(a) == "P1"
+    assert sp.gained_tip(a) == ""
 
 
-def test_lost_p1_stays_shown_until_he_holds_it_again():
-    rows = fetches((10, {"a": P}), (12, {"a": P}), (14, {"a": NONE}), (15, {"a": NONE}), (17, {"a": NONE}))
-    a = sp.analyse(rows)["players"]["a"]
-    assert a["current"] == [] and a["lost"] == {"P1": 14} and a["fresh"] == []
-    assert [(b["label"], b["state"], b["since"]) for b in sp.badges(a)] == [("P1", "lost", 14)]
-    assert sp.plain(a) == "-P1"
+def test_gained_within_five_gameweeks_is_tagged_and_older_is_not():
+    # run starts GW13/GW12 (first of two agreeing fetches); g = 17: 13 > 12 yes, 12 > 12 no
+    yes = _run((3, NONE), (11, NONE), (13, P), (14, P), (17, P))
+    assert yes["gained"] == ["P1"] and sp.gained_tip(yes) == "now first-choice penalty taker"
+    no = _run((3, NONE), (11, NONE), (12, P), (14, P), (17, P))
+    assert no["gained"] == [] and sp.plain(no) == "P1"      # still a plain badge
+    assert sp.history_lines(no) == ["GW12: P1"]
+
+
+def test_gained_tip_names_each_role():
+    a = _run((10, NONE), (14, (1, 2, None)), (15, (1, 2, None)))
+    assert sp.gained_tip(a) == ("now first-choice penalty taker, "
+                                "second-choice corner and indirect free-kick taker")
+
+
+def test_a_lost_role_shows_nothing_and_is_not_gained():
+    a = _run((10, P), (12, P), (14, NONE), (15, NONE), (17, NONE))
+    assert a["current"] == [] and a["gained"] == [] and sp.badges(a) == [] and sp.plain(a) == ""
     assert sp.history_lines(a) == ["GW10: P1", "GW14: no role"]
-    assert sp.plain(sp.analyse(rows[:-1])["players"]["a"]) == "-P1*"  # g = 15: lost GW14, fresh
-    # never held: nothing
-    assert sp.badges(sp.analyse(fetches((10, {"a": NONE}), (17, {"a": NONE})))["players"]["a"]) == []
 
 
-def test_p1_to_p2_is_a_lost_p1_and_a_since_p2():
-    r = sp.analyse(fetches((10, {"a": (1, 2, None)}), (13, {"a": (2, 2, None)}),
-                           (14, {"a": (2, 2, None)})))
-    a = r["players"]["a"]
-    assert a["current"] == ["P2", "C2"] and a["since"] == {"P2": 13} and a["lost"] == {"P1": 13}
-    assert sp.plain(a) == "P2>13* C2 -P1*"
-
-
-def test_a_player_new_to_the_season_had_no_role_before():
-    r = sp.analyse(fetches((10, {"a": NONE}), (13, {"a": NONE, "b": P}),
-                           (14, {"a": NONE, "b": P})))
-    assert r["players"]["b"]["since"] == {"P1": 13}
+def test_p1_to_p2_gains_the_p2():
+    a = _run((10, (1, 2, None)), (13, (2, 2, None)), (14, (2, 2, None)))
+    assert a["current"] == ["P2", "C2"] and a["gained"] == ["P2"]
 
 
 def test_gained_lost_and_gained_again_counts_from_the_last_gain():
-    r = sp.analyse(fetches((11, {"a": NONE}), (12, {"a": NONE}), (13, {"a": P}),
-                           (14, {"a": P}), (15, {"a": NONE}), (16, {"a": NONE}), (17, {"a": P}),
-                           (18, {"a": P})))
-    a = r["players"]["a"]
-    assert a["since"] == {"P1": 17} and a["lost"] == {}
+    a = _run((11, NONE), (12, NONE), (13, P), (14, P), (15, NONE), (16, NONE), (17, P), (18, P))
+    assert a["gained"] == ["P1"]
     assert sp.history_lines(a) == ["GW13: P1", "GW15: no role", "GW17: P1"]
 
 
-def test_lost_since_is_the_start_of_the_final_absence():
-    r = sp.analyse(fetches((10, {"a": P}), (11, {"a": P}), (12, {"a": NONE}),
-                           (13, {"a": P}), (14, {"a": P}), (15, {"a": NONE}), (16, {"a": NONE})))
-    assert r["players"]["a"]["lost"] == {"P1": 15}
+def test_a_player_new_to_the_season_had_no_role_before():
+    r = sp.analyse(fetches((10, {"a": NONE}), (13, {"a": NONE, "b": P}), (14, {"a": NONE, "b": P})))
+    assert r["players"]["b"]["gained"] == ["P1"]
 
 
-def test_first_seen_right_after_the_gap_says_so():
-    r = sp.analyse(fetches((3, {"a": NONE, "b": P}), (11, {"a": P, "b": NONE}), (12, {"a": P, "b": NONE}),
-                           (17, {"a": P, "b": NONE})))
-    assert r["gaps"] == [(4, 10), (13, 16)] and sp.gap_note(r["gaps"][:1]) == "no saved data for GW4-10"
-    a, b = (sp.badges(r["players"][c])[0] for c in "ab")
-    assert (a["state"], a["since"]) == ("current", 11)
-    assert "First seen GW11; no saved data for GW4-10, so it may have changed earlier." in a["tip"]
-    assert (b["state"], b["since"]) == ("lost", 11) and "First seen GW11" in b["tip"]
-    # a change with no gap before it says nothing about one
-    r = sp.analyse(fetches((10, {"a": NONE}), (10, {"a": NONE}), (11, {"a": P}), (12, {"a": P})))
-    assert "First seen" not in sp.badges(r["players"]["a"])[0]["tip"]
+def test_a_role_first_seen_after_a_gap_counts_only_while_that_gameweek_is_in_the_window():
+    rows = lambda last: sp.analyse(fetches((3, {"a": NONE}), (11, {"a": P}), (12, {"a": P}),
+                                           (last, {"a": P})))
+    r = rows(15)                                     # 11 > 15 - 5
+    assert r["gaps"] == [(4, 10), (13, 14)] and r["players"]["a"]["gained"] == ["P1"]
+    assert rows(16)["players"]["a"]["gained"] == []  # 11 > 11 is false
+    assert sp.gap_note(r["gaps"][:1]) == "no saved data for GW4-10"
 
 
 def test_a_one_fetch_blank_between_equal_fetches_changes_nothing():
-    r = sp.analyse(fetches((3, {"a": P}), (15, {"a": P}), (16, {"a": NONE}), (16, {"a": P}),
-                           (17, {"a": P})))
-    a = r["players"]["a"]
-    assert a["since"] == {} and a["lost"] == {} and a["history"] == [(3, ["P1"])]
-    assert sp.plain(a) == "P1"
+    a = _run((3, P), (15, P), (16, NONE), (16, P), (17, P))
+    assert a["gained"] == [] and a["history"] == [(3, ["P1"])]
 
 
 def test_a_real_change_seen_twice_counts_from_the_first_and_one_seen_once_is_not_shown():
-    two = sp.analyse(fetches((10, {"a": NONE}), (12, {"a": NONE}), (13, {"a": P}), (14, {"a": P})))
-    assert two["players"]["a"]["since"] == {"P1": 13}
-    once = sp.analyse(fetches((10, {"a": NONE}), (12, {"a": NONE}), (13, {"a": P})))
-    a = once["players"]["a"]
-    assert a["current"] == [] and a["since"] == {} and a["history"] == []
+    two = _run((10, NONE), (12, NONE), (13, P), (14, P))
+    assert two["gained"] == ["P1"] and two["history"] == [(13, ["P1"])]
+    once = _run((10, NONE), (12, NONE), (13, P))
+    assert once["current"] == [] and once["gained"] == [] and once["history"] == []
 
 
 def test_a_blip_on_the_first_fetch_after_a_gap_is_ignored_too():
-    r = sp.analyse(fetches((3, {"a": P}), (11, {"a": NONE}), (12, {"a": P}), (13, {"a": P})))
-    a = r["players"]["a"]
-    assert a["since"] == {} and a["lost"] == {} and a["after_gap"] == {}
+    a = _run((3, P), (11, NONE), (12, P), (13, P))
+    assert a["gained"] == [] and a["history"] == [(3, ["P1"])]
+
 
 
 def test_fetches_without_a_gameweek_are_ignored_and_order_3_is_not_a_role():
@@ -143,11 +122,12 @@ def test_fetches_without_a_gameweek_are_ignored_and_order_3_is_not_a_role():
     assert sp.analyse([row(1, None, "a", 1)]) is None
 
 
-def test_badges_and_tooltip():
-    b = sp.badges(_info(["P1"], lost=["C1"], fresh=["P1"], since={"P1": 14}))
-    assert [(x["label"], x["state"], x["since"]) for x in b] == [("P1", "fresh", 14), ("C1", "lost", 14)]
+def test_badges_are_plain_and_the_tooltip_explains():
+    b = sp.badges(_info(["P1", "C2"]))
+    assert [(x["label"], set(x)) for x in b] == [("P1", {"label", "tip"}), ("C2", {"label", "tip"})]
     assert "penalty taker's xG includes his penalties" in b[0]["tip"]
     assert sp.badges(None) == []
+
 
 
 # --- the live path and the reparse ------------------------------------------------------------
@@ -249,7 +229,7 @@ def test_pages_render_with_no_table_and_with_an_empty_one(web_dsn):
     for _ in range(2):                                                 # first: no table, then empty
         for url in ("/player/p1", "/risers"):
             r = client.get(url)
-            assert r.status_code == 200 and "Set pieces" not in r.text and "line-through" not in r.text
+            assert r.status_code == 200 and "Set pieces" not in r.text and ">gained set pieces</span>" not in r.text
         db.init_db(c)                                                  # recreates it, empty
         assert queries.set_piece_view(c, S) is None
 
@@ -273,7 +253,7 @@ def test_player_page_shows_badges_history_and_the_gap(web_dsn):
     page = client.get("/player/p1").text
     assert "GW11: P1, C2 · GW15: P2, C2" in page
     assert "no saved data for GW4-10" in page
-    assert "P2" in page and "line-through" in page                    # P1 lost since GW15
+    assert ">P2</span>" in page and ">P1</span>" not in page and "lost" not in page.lower().replace("lost.", "")
     # Risers renders the same data without error (nobody qualifies in this tiny database)
     assert client.get("/risers").status_code == 200
 
@@ -282,23 +262,25 @@ def test_transfers_line_adds_sp_only_when_there_is_something_to_show():
     from real_fpl import cli
 
     assert cli._sp({"set_pieces": ""}) == "" and cli._sp({}) == ""     # no table / no role
-    assert cli._sp({"set_pieces": "P1* C2"}) == " SP P1* C2"
+    assert cli._sp({"set_pieces": "P1 C2"}) == " SP P1 C2"
 
 
-def test_risers_macro_marks_fresh_and_lost_roles():
+def test_macro_draws_plain_badges_only():
     from real_fpl.web.app import templates
 
-    b = sp.badges(_info(["P1"], lost=["C1"], fresh=["P1"], since={"P1": 14}))
     html = templates.env.from_string(
-        '{% from "_macros.html" import sp_badges %}{{ sp_badges(b) }}').render(b=b)
-    assert "P1 since GW14" in html and "badge ok" in html and "C1 lost GW14" in html and "line-through" in html and "C1" in html
+        '{% from "_macros.html" import sp_badges %}{{ sp_badges(b) }}').render(
+        b=sp.badges(_info(["P1"], lost=["C1"])))
+    assert ">P1</span>" in html and "C1" not in html
+    for word in ("since", "lost", "line-through", "badge ok"):
+        assert word not in html
 
 
 # --- 007a: has_role, first_choice, spacing -----------------------------------------------------
 
-def _info(current=(), lost=(), fresh=(), since=None):
-    return {"current": list(current), "since": since or {}, "lost": {x: 14 for x in lost},
-            "fresh": list(fresh), "after_gap": {}, "history": []}
+def _info(current=(), lost=(), gained=()):
+    """`lost` is accepted only to show it changes nothing: a lost role is simply not current."""
+    return {"current": list(current), "gained": list(gained), "history": []}
 
 
 def test_has_role():

@@ -272,7 +272,7 @@ def _rest_note(f: dict) -> str:
 
 
 def _sp(p: dict) -> str:
-    """' SP P1>13* C2' after the club (>13 = since GW13, -P1 = lost, * = changed within 3 gameweeks); nothing without a role."""
+    """' SP P1 C2' after the club; nothing without a role."""
     return f" SP {p['set_pieces']}" if p.get("set_pieces") else ""
 
 
