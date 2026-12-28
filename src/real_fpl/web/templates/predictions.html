@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, sp_badges %}
+{% from "_macros.html" import team, sp_badges, news_marks %}
 {% from "_macros.html" import sp_select with context %}
 {% block title %}Predictions{% endblock %}
 {% block content %}
@@ -61,7 +61,7 @@
   <tbody>
   {% for r in table.rows %}
     <tr>
-      <td><a href="/player/{{ r.opta_code }}">{{ r.web_name }}</a> {{ sp_badges(sp.get(r.opta_code, [])) }} <span class="muted small">{{ r.position or "" }}</span></td>
+      <td><a href="/player/{{ r.opta_code }}">{{ r.web_name }}</a> {{ sp_badges(sp.get(r.opta_code, [])) }}{{ news_marks(marks.get(r.opta_code)) }} <span class="muted small">{{ r.position or "" }}</span></td>
       <td>{{ team(r.team) }}</td>
       <td class="num">{{ "%.1f"|format(r.price) if r.price is not none else "" }}</td>
       {% for c in r.cells %}

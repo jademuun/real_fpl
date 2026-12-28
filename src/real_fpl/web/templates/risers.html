@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo, fixture_row, injury_badge, sp_badges %}
+{% from "_macros.html" import team, photo, fixture_row, injury_badge, sp_badges, news_marks %}
 {% block title %}Risers{% endblock %}
 {% block content %}
 <h1>Risers</h1>
@@ -63,7 +63,7 @@ Price, price change and net transfers are from the latest snapshot: has the mark
   <tbody>
   {% for r in rows %}
   <tr>
-    <td class="nm">{{ photo(r.code, "avatar") }}<a href="/player/{{ r.code }}">{{ r.name }}</a> {{ injury_badge(r) }} {{ sp_badges(sp.get(r.code, [])) }}{% if sp_gained.get(r.code) %} <span class="badge ok" title="{{ sp_gained[r.code] }}">gained set pieces</span>{% endif %}</td>
+    <td class="nm">{{ photo(r.code, "avatar") }}<a href="/player/{{ r.code }}">{{ r.name }}</a> {{ injury_badge(r) }} {{ sp_badges(sp.get(r.code, [])) }}{{ news_marks(marks.get(r.code)) }}{% if sp_gained.get(r.code) %} <span class="badge ok" title="{{ sp_gained[r.code] }}">gained set pieces</span>{% endif %}</td>
     <td>{{ team(r.team) if r.team }}</td>
     <td>{% if r.price is not none %}{{ "%.1f"|format(r.price) }}{% if r.cost_change_event %} <span class="{{ 'pos' if r.cost_change_event > 0 else 'neg' }}">{{ "▲" if r.cost_change_event > 0 else "▼" }}{{ "%.1f"|format(r.cost_change_event|abs / 10) }}</span>{% endif %}{% else %}–{% endif %}</td>
     <td>{% if r.net_transfers is none %}–{% elif r.net_transfers|abs >= 1000 %}{{ "%+.0f"|format(r.net_transfers / 1000) }}k{% else %}{{ "%+d"|format(r.net_transfers) }}{% endif %}</td>

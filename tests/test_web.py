@@ -1360,3 +1360,73 @@ def test_pages_unchanged_without_set_piece_data(pred_db, monkeypatch):
         assert "Salah" in client.get("/players?sp=penalties").text
         assert "Salah" in client.get("/predictions?sp=penalties").text
     c.close()
+
+
+# --- task 009: return dates and yellow-card marks -------------------------------
+
+def _add_news_marks(path):
+    """A newer snapshot where Saka (ARS) is out until 12 Sep, and Raya (ARS) has 4 yellow cards.
+    ARS's unplayed fixtures after it: GW4 (10 Sep), GW5 (17 and 20 Sep), so Saka misses GW4."""
+    c = db.connect(path)
+    snap = {"season": SEASON, "gameweek": 3, "form": 5.0, "selected_by_percent": 10.0,
+            "chance_of_playing_next_round": None, "snapshot_ts": "2026-09-03T08:00:00+00:00",
+            "now_cost": 100, "total_points": 20}
+    db.append(c, "player_snapshots", [
+        {**snap, "opta_code": "p1", "status": "i", "news": "Hamstring injury - Expected back 12 Sep"},
+        {**snap, "opta_code": "p2", "status": "a", "news": None},
+        {**snap, "opta_code": "p3", "status": "a", "news": None},
+    ])
+    db.upsert(c, "player_gw", [
+        {"season": SEASON, "gameweek": 1, "opta_code": "p3", "fpl_fixture_id": 1, "minutes": 90,
+         "total_points": 2, "value": 55, "yellow_cards": 4, "was_home": 1, "opponent_team": 2},
+    ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    c.close()
+
+
+def test_news_marks_query(pred_db):
+    from datetime import datetime, timezone
+    _add_news_marks(pred_db)
+    c = db.connect(pred_db)
+    now = datetime(2026, 9, 5, tzinfo=timezone.utc)
+    m = queries.news_marks(c, SEASON, now)
+    assert m["p1"]["out"] == "out until 12 Sep · misses GW4"
+    assert m["p1"]["out_short"] == "out until 12 Sep"
+    assert "yc_tip" not in m["p1"] and "out" not in m["p3"]
+    assert m["p3"]["yc_tip"].startswith("4 yellow cards: a 5th before his club's 19th")
+    assert "p2" not in m
+    # the date is past: nothing about it is shown
+    assert "out" not in queries.news_marks(
+        c, SEASON, datetime(2026, 9, 13, tzinfo=timezone.utc)).get("p1", {})
+    c.close()
+
+
+def test_news_marks_pages(pred_db, monkeypatch):
+    from datetime import datetime, timezone
+    import re
+    _add_team(pred_db)
+    _add_news_marks(pred_db)
+    real = queries.news_marks
+    monkeypatch.setattr(queries, "news_marks", lambda conn, season, now=None: real(
+        conn, season, datetime(2026, 9, 5, tzinfo=timezone.utc)))
+    client = TestClient(create_app(pred_db, season=SEASON))
+    for url in ("/players", "/predictions", "/team", "/player/p1"):   # Risers needs real history
+        t = client.get(url).text
+        assert "out until 12 Sep" in t, url
+    assert "1 YC from ban" in client.get("/players").text
+    assert "1 YC from ban" in client.get("/player/p3").text
+    team = client.get("/team").text
+    cards = re.findall(r'<span class="pick-news">(.*?)</span></span>', team, re.S)
+    assert cards and all("YC" not in x and "misses" not in x for x in cards)   # pitch cards: short
+    assert "out until 12 Sep · misses GW4" in team                              # the table: full
+
+
+def test_pages_render_without_snapshots_or_player_gw(pred_db):
+    c = db.connect(pred_db)
+    c.execute("DELETE FROM player_gw")      # no yellow cards to count
+    c.commit()
+    c.close()
+    for season in (SEASON, "2030-31"):      # the second has no snapshot at all
+        client = TestClient(create_app(pred_db, season=season))
+        for url in ("/players", "/predictions", "/team", "/risers", "/player/p1", "/best-fixtures"):
+            r = client.get(url)
+            assert r.status_code == 200 and "YC from ban" not in r.text, url

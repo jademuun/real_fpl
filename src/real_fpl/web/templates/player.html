@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo, sp_badges %}
+{% from "_macros.html" import team, photo, sp_badges, news_marks %}
 {% block title %}{{ p.web_name }}{% endblock %}
 {% block head %}<script src="{{ static('chart.umd.min.js') }}" defer></script>{% endblock %}
 {% block content %}
@@ -22,7 +22,9 @@
   <div><dt>Selected</dt><dd>{{ "%s%%"|format(p.selected_by_percent) if p.selected_by_percent is not none else "—" }}</dd></div>
 </dl>
 {% if p.status and p.status != "a" %}
-  <p><span class="badge {{ tone }}">{{ label }}</span> {{ p.news or "" }}</p>
+  <p><span class="badge {{ tone }}">{{ label }}</span> {{ p.news or "" }}{{ news_marks(marks.get(p.opta_code)) }}</p>
+{% elif marks.get(p.opta_code) %}
+  <p>{{ news_marks(marks.get(p.opta_code)) }}</p>
 {% endif %}
 {% if not p.snapshot_ts %}
   <p class="muted">Not in the {{ season }} squad list — shown from past seasons only.</p>

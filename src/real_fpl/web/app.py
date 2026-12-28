@@ -248,7 +248,8 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
 
         return {"sp": {c: set_pieces.badges(i) for c, i in players.items()},
                 "sp_first": {c: set_pieces.first_choice(i) for c, i in players.items()},
-                "sp_on": sp is not None, "sp_filter": chosen, "sp_choices": SP_CHOICES}, keep
+                "sp_on": sp is not None, "sp_filter": chosen, "sp_choices": SP_CHOICES,
+                "marks": queries.news_marks(conn, season)}, keep
 
     @app.get("/players", response_class=HTMLResponse)
     def players_page(
@@ -342,6 +343,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             request, "player.html",
             {
                 "sp_on": sp is not None,
+                "marks": queries.news_marks(conn, season),
                 "sp_badges_list": set_pieces.badges(mine),
                 "sp_history": set_pieces.history_lines(mine),
                 "sp_gaps": set_pieces.gap_note(sp["gaps"]) if sp else "",
@@ -566,7 +568,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             {"sp": {c: set_pieces.badges(i) for c, i in sp["players"].items()} if sp else {},
              "sp_gained": {c: t for c, i in sp["players"].items()
                            if (t := set_pieces.gained_tip(i))} if sp else {},
-             "sp_on": sp is not None,
+             "sp_on": sp is not None, "marks": queries.news_marks(conn, season),
              "season": season, "rows": rows, "pos": pos, "positions": queries.POSITIONS,
              "kappa": kappa, "fixtures": fixtures, "fx_gws": fx_gws})
 
