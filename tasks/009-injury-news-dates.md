@@ -43,13 +43,20 @@ snapshot's `snapshot_ts`, so it is point-in-time.
   There the factor is chance/100 as today, and **0 when `chance_next` is NULL** (a dated flag means
   out). Everything else is as today: horizon 0 always uses the flag, `u` all horizons, rows after the
   date unchanged. `cap` follows the same applicability.
-- The fixture's kickoff comes from `fixtures.kickoff_utc` (join on `season`, `fpl_fixture_id` if
-  `model_rows` doesn't carry it). A fixture with no kickoff yet: not covered by the date.
+- **One signature, no defaults:** `factor(chance_next, horizon, status, out_until, kickoff)` and
+  `cap(p, chance_next, horizon, status, out_until, kickoff)`. Every call passes them: `train.with_flag`
+  (`train.py:115`) and the test-stage calls at `train.py:317` (`factor`, used for
+  `TWO_PART_AVAIL_VERSION`) and `:318` (`cap`, `TWO_PART_CAP_VERSION`). No caller may keep the old rule.
+- The fixture's kickoff is `model_rows.kickoff_utc` (TEXT like `2026-11-23T20:00:00Z`), parsed as
+  UTC; no join. A row with no kickoff: not covered by the date.
+- `kickoff_utc` is today's value, not the one known at the deadline: a match moved after the snapshot
+  can enter or leave a date's cover in the 2026-27 scores. Note this in one sentence in the docs.
 - Update the module's comments (they explain the rule) and `docs/modelling.md` with a short section
   "Return dates in the news, 009" (it may only gain lines).
 
 ## 3. The check (no rule, just a report in the PR)
-With the laptop database, for the live deadline: the players whose 3-gameweek total in the shown
+Computed by a throwaway script in the scratchpad (not committed). "Old" = the same fitted models
+scored with the old rule (horizon 0 only); "new" = with this one. With the laptop database, for the live deadline: the players whose 3-gameweek total in the shown
 version changes, old and new totals, sorted by the change. And on 2026-27 deadlines with snapshots,
 the squared error of the shown version on rows where the rule changes something, old against new,
 with n. No verdict is attached; it's for Erik to see the size of the effect.
@@ -64,8 +71,9 @@ with n. No verdict is attached; it's for Erik to see the size of the effect.
 
 Show, next to the name, on the same pages as the set-piece badges (Risers, player page, My team,
 Predictions, Players, Best fixtures), using the newest snapshot:
-- **`out until 16 Jan · misses GW19-20`** for a dated flag whose date is still ahead (a range or a
-  list of gameweeks; nothing after "·" if no fixture is missed). Use the existing warning badge style.
+- **`out until 16 Jan · misses GW19-20`** for a dated flag whose date is still ahead. Consecutive
+  gameweeks as a range (`GW19-20`), others listed (`GW19, 21`); a double gameweek counts once;
+  no "· misses" part when no fixture is missed. Use the existing warning badge style.
   On My team's pitch cards: only `out until 16 Jan`.
 - **`1 YC from ban`**, tooltip e.g. "4 yellow cards: a 5th before his club's 19th league match
   means a one-match ban". Yellows = sum of `player_gw.yellow_cards` this season (league matches);
@@ -74,7 +82,7 @@ Predictions, Players, Best fixtures), using the newest snapshot:
 
 ## Files to touch
 - `src/real_fpl/transform/news.py` (new), `src/real_fpl/model/availability.py`, `src/real_fpl/model/train.py`
-  (only if `attach` or the kickoff join needs it)
+  (all three call sites)
 - `src/real_fpl/web/queries.py`, `src/real_fpl/web/app.py`, templates `_macros.html`, `risers.html`,
   `player.html`, `team.html`, `predictions.html`, `_players_table.html`, `best_fixtures.html`
 - `docs/modelling.md` (new section only)
@@ -89,6 +97,7 @@ Predictions, Players, Best fixtures), using the newest snapshot:
 - [ ] Rule, hand-worked: a dated flag covering horizons 0-2 zeroes the rows before the date and leaves
       the one after it; NULL chance with a date gives 0; an undated flag still applies at horizon 0
       only; `u` unchanged; a fixture without kickoff isn't covered
+- [ ] `grep -n "availability\.\(factor\|cap\)" src/` shows every call passing `out_until` and `kickoff`
 - [ ] `yellow_risk`: 4 yellows at 17 club matches → (5, 19); 4 at 19 → None; 9 at 25 → (10, 32);
       9 at 32 → None; 14 at 35 → (15, 38); 3 → None
 - [ ] `missed_gameweeks` with a double gameweek and a date between two fixtures
