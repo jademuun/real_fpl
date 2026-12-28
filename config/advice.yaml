@@ -8,4 +8,4 @@ free_hit:
     gk: 0.05              # the bench keeper
   differential:
     owned_above: 10.0     # selected_by_percent
-    max_starters: 3       # of the XI
+    max_starters: 4       # of the XI
