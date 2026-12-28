@@ -110,3 +110,13 @@ Predictions, Players, Best fixtures), using the newest snapshot:
 - Raising anyone after an "Expected back" date; learning the flag as a feature
 - Yellow cards in the predictions or the transfer advice; cup cards; red-card bans
 - Any new fetching
+
+## Round 2: guard against a very stale text (planner, 2026-12-29)
+The 60-day rule reads `Expected back 20 Oct` seen on 28 Dec as 20 Oct next year, which would zero
+the player for the rest of the season. It never happened in 2026-27 (4,895 dated snapshot rows: none
+older than a week, none more than about 3 months ahead), but the failure would be silent and large.
+**Rule:** if the resolved date is more than 183 days after `seen_at`, `out_until` returns None (the
+text is treated as stale; today's rule applies).
+
+- [ ] Test: `Expected back 20 Oct` seen 28 Dec → None; `Expected back 16 Jan` seen 28 Dec → 16 Jan
+      next year; the section-3 numbers unchanged (re-run the scratchpad script)
