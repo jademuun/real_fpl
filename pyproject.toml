@@ -17,6 +17,7 @@ dependencies = [
     "markdown-it-py>=4.2.0",
     "scikit-learn>=1.5",
     "psycopg[binary]>=3.2",
+    "scipy>=1.18.1",
 ]
 
 [project.scripts]

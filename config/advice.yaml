@@ -1,0 +1,11 @@
+# Settings for the advice tasks (012f free hit; 012d will add its modes here).
+free_hit:
+  # Weights of bench players' points in the solver's objective (a linear stand-in for the
+  # real, non-linear bench cover). They never enter the reported value.
+  bench:
+    first_sub: 0.2        # the best outfield bench player (the one who really covers)
+    other_outfield: 0.1   # the other two outfield bench players (enablers)
+    gk: 0.05              # the bench keeper
+  differential:
+    owned_above: 10.0     # selected_by_percent
+    max_starters: 3       # of the XI
