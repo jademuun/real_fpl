@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import sp_select with context %}
 {% block title %}Players{% endblock %}
 {% block head %}
 <script src="{{ static('chart.umd.min.js') }}" defer></script>
@@ -70,6 +71,7 @@
       <option value="{{ p }}" {% if filters.pos == p %}selected{% endif %}>{{ p }}</option>
     {% endfor %}
   </select>
+  {{ sp_select() }}
   <select name="team" aria-label="Team">
     <option value="">All teams</option>
     {% for t in teams %}

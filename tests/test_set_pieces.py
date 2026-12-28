@@ -251,3 +251,33 @@ def test_risers_macro_marks_new_and_lost_roles():
     html = templates.env.from_string(
         '{% from "_macros.html" import sp_badges %}{{ sp_badges(b) }}').render(b=b)
     assert "new P1 since GW14" in html and "line-through" in html and "C1" in html
+
+
+# --- 007a: has_role, first_choice, spacing -----------------------------------------------------
+
+def _info(current=(), lost=()):
+    return {"current": list(current), "new": {}, "lost": {x: 14 for x in lost}, "history": []}
+
+
+def test_has_role():
+    assert sp.has_role(_info(["P1"]), "penalties") and sp.has_role(_info(["P1"]), "any")
+    assert sp.has_role(_info(["P2"]), "penalties")                      # second choice counts
+    assert not sp.has_role(_info([], lost=["P1"]), "penalties")         # a lost role doesn't
+    assert not sp.has_role(_info([], lost=["P1"]), "any")
+    assert not sp.has_role(_info(["C1"]), "penalties") and sp.has_role(_info(["C1"]), "corners")
+    assert sp.has_role(_info(["F2"]), "free_kicks") and not sp.has_role(_info(["F2"]), "corners")
+    assert not sp.has_role(None, "any") and not sp.has_role(_info(["P1"]), "nonsense")
+
+
+def test_first_choice_only():
+    assert sp.first_choice(_info(["P1", "C2", "F1"])) == "P1 F1"
+    assert sp.first_choice(_info(["C2"])) == "" and sp.first_choice(None) == ""
+
+
+def test_macro_puts_a_space_between_badges():
+    from real_fpl.web.app import templates
+
+    b = sp.badges(_info(["P1", "C2"]))
+    html = templates.env.from_string(
+        '{% from "_macros.html" import sp_badges %}{{ sp_badges(b) }}').render(b=b)
+    assert "</span> <span" in html and "</span><span" not in html

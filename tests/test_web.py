@@ -1212,3 +1212,96 @@ def test_every_chip_page_shows_the_new_tooltip_and_note(pred_db, monkeypatch):
         assert "xG 2.2 for" not in t, url
         assert "For an attacker the number is the opponent's defence" in t or "Attack shows how strong" in t, url
     assert "attack 1, defence 5 (10 = strongest)" in html.unescape(client.get("/best-fixtures?clubs=5").text)
+
+
+# --- 007a: set-piece badges and the sp filter --------------------------------------------------
+
+def _add_sp(path):
+    """Saka P1 C2 (P1 new since GW5), Salah F1 only, Raya nothing; two fetches, GW1 and GW5."""
+    c = db.connect(path)
+    base = {"season": SEASON}
+    rows = [
+        ("2026-09-01T08:00:00+00:00", 1, "p1", None, 2, None),
+        ("2026-09-01T08:00:00+00:00", 1, "p2", None, None, 1),
+        ("2026-09-01T08:00:00+00:00", 1, "p3", None, None, None),
+        ("2026-10-01T08:00:00+00:00", 5, "p1", 1, 2, None),
+        ("2026-10-01T08:00:00+00:00", 5, "p2", None, None, 1),
+        ("2026-10-01T08:00:00+00:00", 5, "p3", None, None, None),
+    ]
+    db.upsert(c, "set_piece_orders", [
+        {**base, "fetched_at": f, "gameweek": g, "opta_code": o, "penalties_order": p,
+         "corners_order": co, "direct_fk_order": fk} for f, g, o, p, co, fk in rows],
+        key=["fetched_at", "opta_code"])
+    c.close()
+
+
+def _names(text, *names):
+    return [n for n in names if n in text]
+
+
+def test_players_page_badges_filter_and_sort_links(web_dsn):
+    _add_sp(web_dsn)
+    client = TestClient(create_app(web_dsn, season=SEASON))
+    full = client.get("/players").text
+    assert "new P1 since GW5" in full and 'name="sp"' in full and "Set pieces: any player" in full
+    assert "</span> <span" in full                                    # P1 and C2 are apart
+    part = client.get("/players?sp=penalties", headers={"HX-Request": "true"}).text
+    assert "<html" not in part and "new P1 since GW5" in part          # partial carries badges
+    assert _names(part, "Saka", "Salah", "Raya") == ["Saka"]
+    assert _names(client.get("/players?sp=any").text, "Saka", "Salah", "Raya") == ["Saka", "Salah"]
+    assert _names(client.get("/players?sp=free_kicks").text, "Saka", "Salah", "Raya") == ["Salah"]
+    page = client.get("/players?sp=penalties").text
+    assert "sp=penalties" in page and 'value="penalties" selected' in page   # kept in sort links, form
+    for bad in ("bogus", ""):
+        assert _names(client.get(f"/players?sp={bad}").text, "Saka", "Salah", "Raya") == [
+            "Saka", "Salah", "Raya"]
+
+
+def test_predictions_page_badges_filter_and_form(pred_db):
+    _add_sp(pred_db)
+    client = TestClient(create_app(pred_db, season=SEASON))
+    page = client.get("/predictions").text
+    assert "new P1 since GW5" in page and 'name="sp"' in page
+    only = client.get("/predictions?sp=penalties").text
+    assert "Saka" in only and "Salah" not in only
+    assert "sp=penalties" in only                                     # kept in the sort links
+    assert "Salah" in client.get("/predictions?sp=bogus").text
+
+
+def test_team_page_badges_and_pitch_card_shows_first_choice_only(pred_db):
+    _add_team(pred_db)
+    _add_sp(pred_db)
+    text = TestClient(create_app(pred_db, season=SEASON)).get("/team").text
+    assert "new P1 since GW5" in text                                 # the table
+    assert text.count('class="pick-sp') == 2                          # Saka (P1) and Salah (F1)
+    assert ">P1<" in text and ">F1<" in text and ">C2<" not in text.split("</div>")[0]
+    assert ">P1 C2<" not in text
+
+
+def test_best_fixtures_badges(pred_db, monkeypatch):
+    _salah_has_played(pred_db)
+    _rate(pred_db)
+    _add_sp(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    text = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5").text
+    assert "new P1 since GW5" in text
+
+
+def test_pages_unchanged_without_set_piece_data(pred_db, monkeypatch):
+    _add_team(pred_db)
+    _rate(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    client = TestClient(create_app(pred_db, season=SEASON))
+    c = db.connect(pred_db)
+    for step in ("empty", "no table"):
+        if step == "no table":
+            c.execute("DROP TABLE set_piece_orders")
+            c.commit()
+        for url in ("/players", "/predictions", "/team", "/best-fixtures", "/players?sp=any",
+                    "/predictions?sp=any"):
+            r = client.get(url)
+            assert r.status_code == 200 and 'name="sp"' not in r.text and "pick-sp" not in r.text
+        # sp is ignored: everybody is still listed
+        assert "Salah" in client.get("/players?sp=penalties").text
+        assert "Salah" in client.get("/predictions?sp=penalties").text
+    c.close()

@@ -133,6 +133,25 @@ def plain(info: dict[str, Any] | None) -> str:
         for b in badges(info))
 
 
+# The values of the `sp` filter on Players and Predictions -> the kinds of role they accept.
+FILTERS = {"any": "PCF", "penalties": "P", "corners": "C", "free_kicks": "F"}
+
+
+def has_role(info: dict[str, Any] | None, kind: str | None) -> bool:
+    """True when he currently has a role (order 1 or 2) of this kind: a key of FILTERS.
+
+    Lost roles don't count, nor does a player without info; an unknown kind matches nothing
+    (callers treat an unknown filter value as "no filter" before they get here).
+    """
+    letters = FILTERS.get(kind or "")
+    return bool(info and letters and any(label[0] in letters for label in info["current"]))
+
+
+def first_choice(info: dict[str, Any] | None) -> str:
+    """'P1 C1': only his first-choice roles, for places with no room (pitch cards)."""
+    return " ".join(x for x in (info or {}).get("current", []) if x.endswith("1"))
+
+
 def history_lines(info: dict[str, Any] | None) -> list[str]:
     """['GW11: P1, C2', 'GW14: P2'] for the player page; a lost state reads 'no role'."""
     if not info:

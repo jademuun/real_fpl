@@ -102,9 +102,20 @@ GW{{ pred.decision_gw }}, so they cover GW{{ pred.decision_gw }}–{{ pred.decis
     muted. Display only; the tooltip says why it adds no points. -#}
 {% macro sp_badges(badges) -%}
 {%- for b in badges -%}
-<span class="badge{% if b.state == 'new' %} ok{% endif %}"
+{{ ' ' if not loop.first }}<span class="badge{% if b.state == 'new' %} ok{% endif %}"
       {%- if b.state == 'lost' %} style="text-decoration: line-through; opacity: 0.6"{% endif %}
       title="{{ b.tip }}{% if b.state == 'new' %} New since GW{{ b.since }}.{% elif b.state == 'lost' %} Lost since GW{{ b.since }}.{% endif %}">
   {{- 'new ' if b.state == 'new' }}{{ b.label }}{{ ' since GW' ~ b.since if b.state != 'current' }}</span>
 {%- endfor -%}
+{%- endmacro %}
+
+
+{#- The set-piece filter select, shared by Players and Predictions. Only drawn when there is data.
+    `extra` is added to the <select> (an onchange for the plain-form page). -#}
+{% macro sp_select(extra="") -%}
+{%- if sp_on -%}
+<select name="sp" aria-label="Set pieces" {{ extra|safe }}>
+  {% for value, label in sp_choices %}<option value="{{ value }}" {% if sp_filter == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+</select>
+{%- endif -%}
 {%- endmacro %}
