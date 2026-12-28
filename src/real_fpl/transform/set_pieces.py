@@ -1,4 +1,4 @@
-"""Who takes set pieces now, and who gained or lost a role recently. Pure: rows in, dicts out.
+"""Who takes set pieces now, and who gained a role recently. Pure: rows in, dicts out.
 
 The one place this logic lives; Risers, the player page and `real-fpl transfers` all call
 `analyse` so they cannot disagree. Input is the rows of `set_piece_orders` of one season
@@ -6,15 +6,14 @@ The one place this logic lives; Risers, the player page and `real-fpl transfers`
 
 A *role* is an order of 1 or 2 for one of the three kinds, written P1 (penalties), C1
 (corners and indirect free kicks), F1 (direct free kicks). Order 3 and up is not shown.
-"Recent" uses the same 3-gameweek window as Risers.
+Badges are plain; only Risers flags a recent gain ("gained set pieces").
 """
 
 from __future__ import annotations
 
 from typing import Any, Iterable
 
-WINDOW = 3          # compare with the newest fetch at least this many gameweeks older...
-MAX_GAP = 5         # ...but not older than this, or "recent" would span many gameweeks
+GAINED_WINDOW = 5   # Risers tags a role gained less than this many gameweeks before the newest fetch
 KINDS = (("P", "penalties_order"), ("C", "corners_order"), ("F", "direct_fk_order"))
 
 TOOLTIP = {
@@ -44,14 +43,16 @@ def _gaps(gameweeks: list[int]) -> list[tuple[int, int]]:
 
 
 def analyse(rows: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
-    """Current roles, recent changes and history per player; None when there is no usable fetch.
+    """Current roles, recent gains and history per player; None when there is no usable fetch.
 
-    Result: {"gameweek": g, "reference_gameweek": gw or None, "gaps": [(a, b)],
-             "players": {opta_code: {"current": [labels], "new": {label: since_gw},
-                                     "lost": {label: since_gw}, "history": [(gw, [labels])]}}}
-    "new"/"lost" are empty when there is no reference fetch (see below). `history` has one
-    entry per change of the player's roles, with the gameweek of the fetch where it first
-    appeared; an empty list means he had no role then.
+    Result: {"gameweek": g, "gaps": [(a, b)],
+             "players": {opta_code: {"current": [labels], "gained": [labels],
+                                     "history": [(gw, [labels])]}}}
+    "gained" = roles held now whose final unbroken run began after the season's first fetch and
+    less than GAINED_WINDOW gameweeks before the newest fetch (so a role first seen right after a
+    gap counts only while that gameweek is itself inside the window). A role held since the first
+    fetch never counts. `history` has one entry per change of the player's confirmed roles; an
+    empty list means he had no role then.
     """
     # Fetches with no gameweek (season over, or before the start) are ignored everywhere.
     by_fetch: dict[str, dict[str, Any]] = {}
@@ -64,23 +65,21 @@ def analyse(rows: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
         return None
     order = sorted(by_fetch)                       # oldest first; fetched_at sorts as time
     fetches = [by_fetch[k] for k in order]
-    newest = fetches[-1]
-    g = newest["gameweek"]
-
-    ref = None
-    for f in reversed(fetches):
-        if f["gameweek"] <= g - WINDOW:
-            ref = f
-            break
-    if ref is not None and ref["gameweek"] < g - MAX_GAP:
-        ref = None
+    g = fetches[-1]["gameweek"]
 
     codes = {c for f in fetches for c in f["roles"]}
     none: frozenset[str] = frozenset()
     players: dict[str, dict[str, Any]] = {}
     for code in codes:
         # A player with no row in a fetch (new to the season) had no role then.
-        states = [f["roles"].get(code, none) for f in fetches]
+        raw = [f["roles"].get(code, none) for f in fetches]
+        # FPL's list sometimes lacks whole clubs for one fetch. A state counts only when a
+        # neighbouring fetch shows the same; otherwise he keeps his previous confirmed state.
+        # The first fetch is taken as it is, so a real change shows one fetch late, not never.
+        states = [raw[0]]
+        for i in range(1, len(raw)):
+            seen_twice = raw[i] == raw[i - 1] or (i + 1 < len(raw) and raw[i] == raw[i + 1])
+            states.append(raw[i] if seen_twice else states[-1])
         cur = states[-1]
         history: list[tuple[int, list[str]]] = []
         prev = none
@@ -88,49 +87,56 @@ def analyse(rows: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
             if s != prev:
                 history.append((f["gameweek"], _sort(s)))
                 prev = s
-        new: dict[str, int] = {}
-        lost: dict[str, int] = {}
-        if ref is not None:
-            before = ref["roles"].get(code, none)
-            for label, bucket, present in (
-                    *((x, new, True) for x in cur - before),
-                    *((x, lost, False) for x in before - cur)):
-                # Walk back while the role is still in the same state as now; the run's first
-                # fetch is "since". A role gained, lost and gained again counts from the last gain.
-                since = fetches[-1]["gameweek"]
-                for f, s in zip(reversed(fetches), reversed(states)):
-                    if (label in s) != present:
-                        break
-                    since = f["gameweek"]
-                bucket[label] = since
-        players[code] = {"current": _sort(cur), "new": new, "lost": lost, "history": history}
-    return {"gameweek": g, "reference_gameweek": ref["gameweek"] if ref else None,
-            "gaps": _gaps(sorted({f["gameweek"] for f in fetches})), "players": players}
+        gained: list[str] = []
+        for label in _sort(cur):
+            i = len(states) - 1                    # walk back while he still holds the role
+            while i > 0 and label in states[i - 1]:
+                i -= 1
+            if i > 0 and fetches[i]["gameweek"] > g - GAINED_WINDOW:
+                gained.append(label)
+        players[code] = {"current": _sort(cur), "gained": gained, "history": history}
+    return {"gameweek": g, "gaps": _gaps(sorted({f["gameweek"] for f in fetches})),
+            "players": players}
 
 
-def badges(info: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """What to draw for one player: current roles (flagged when new), then lost ones.
-
-    Each: {"label", "state": "current" | "new" | "lost", "since": gw or None, "tip"}.
-    """
+def badges(info: dict[str, Any] | None) -> list[dict[str, str]]:
+    """What to draw for one player: his current roles, plain. Each: {"label", "tip"}."""
     if not info:
         return []
-    out = []
-    for label in info["current"]:
-        since = info["new"].get(label)
-        out.append({"label": label, "state": "new" if since is not None else "current",
-                    "since": since, "tip": role_tip(label)})
-    for label in _sort(info["lost"]):
-        out.append({"label": label, "state": "lost", "since": info["lost"][label],
-                    "tip": role_tip(label)})
-    return out
+    return [{"label": x, "tip": role_tip(x)} for x in info["current"]]
 
 
 def plain(info: dict[str, Any] | None) -> str:
-    """The same for a terminal: 'P1* C2', a lost role as '-P1*'. '' when there is nothing."""
-    return " ".join(
-        {"current": b["label"], "new": b["label"] + "*", "lost": "-" + b["label"] + "*"}[b["state"]]
-        for b in badges(info))
+    """The same for a terminal: 'P1 C2'. '' when there is nothing."""
+    return " ".join(b["label"] for b in badges(info))
+
+
+def gained_tip(info: dict[str, Any] | None) -> str:
+    """Tooltip of Risers' "gained set pieces" tag: 'now first-choice penalty taker, second-choice
+    corner taker'. '' when he gained nothing recently (then no tag is drawn)."""
+    if not info or not info["gained"]:
+        return ""
+    return "now " + ", ".join(
+        f"{'first' if x[1] == '1' else 'second'}-choice {TOOLTIP[x[0]]}" for x in info["gained"])
+
+
+# The values of the `sp` filter on Players and Predictions -> the kinds of role they accept.
+FILTERS = {"any": "PCF", "penalties": "P", "corners": "C", "free_kicks": "F"}
+
+
+def has_role(info: dict[str, Any] | None, kind: str | None) -> bool:
+    """True when he currently has a role (order 1 or 2) of this kind: a key of FILTERS.
+
+    Lost roles don't count, nor does a player without info; an unknown kind matches nothing
+    (callers treat an unknown filter value as "no filter" before they get here).
+    """
+    letters = FILTERS.get(kind or "")
+    return bool(info and letters and any(label[0] in letters for label in info["current"]))
+
+
+def first_choice(info: dict[str, Any] | None) -> str:
+    """'P1 C1': only his first-choice roles, for places with no room (pitch cards)."""
+    return " ".join(x for x in (info or {}).get("current", []) if x.endswith("1"))
 
 
 def history_lines(info: dict[str, Any] | None) -> list[str]:

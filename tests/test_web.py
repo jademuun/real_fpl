@@ -858,6 +858,57 @@ def test_risers_page_and_query(web_dsn):
     assert queries.clean_sheet_kappa(_ro(web_dsn), SEASON) == 1.0     # no DEF/GKP data
 
 
+def test_risers_tag_gained_set_pieces_only(web_dsn):
+    c = db.connect(web_dsn)
+    # Ten finished Arsenal matches; Saka (p1) was benched for the first five.
+    db.upsert(c, "fixtures", [
+        {"season": SEASON, "fpl_fixture_id": 100 + i, "gameweek": i, "team_h": 1, "team_a": 2,
+         "finished": 1, "kickoff_utc": f"2026-10-{i:02d}T15:00:00Z"} for i in range(1, 11)
+    ], key=["season", "fpl_fixture_id"])
+    db.upsert(c, "player_gw", [
+        {"season": SEASON, "gameweek": i, "opta_code": "p1", "fpl_fixture_id": 100 + i,
+         "minutes": 90, "total_points": 7, "expected_goal_involvements": 0.4}
+        for i in range(6, 11)
+    ] + [
+        # Liverpool's Salah played GW1-5, so those matches are settled (their stats are in)
+        # even though Saka wasn't used.
+        {"season": SEASON, "gameweek": i, "opta_code": "p2", "fpl_fixture_id": 100 + i,
+         "minutes": 90, "total_points": 5, "expected_goal_involvements": 0.2}
+        for i in range(1, 6)
+    ], key=["season", "gameweek", "opta_code", "fpl_fixture_id"])
+    # A snapshot taken during GW1 flags Saka injured before GW2's deadline.
+    db.append(c, "player_snapshots", [
+        {"snapshot_ts": "2026-08-20T08:00:00+00:00", "season": SEASON, "gameweek": 1,
+         "opta_code": "p1", "status": "i"}])
+    c.commit()
+    c.close()
+    def sp_rows(first_role_gw):
+        """Saka: no role at GW3 and GW6, P1 from first_role_gw on (two fetches agree)."""
+        gws = [3, 6, first_role_gw, first_role_gw + 1]
+        return [{"fetched_at": f"2026-10-{n:02d}T08:00:00+00:00", "season": SEASON, "gameweek": gw,
+                 "opta_code": "p1", "penalties_order": 1 if n >= 3 else None,
+                 "corners_order": None, "direct_fk_order": None}
+                for n, gw in enumerate(gws, start=1)]
+    c = db.connect(web_dsn)
+    db.upsert(c, "set_piece_orders", sp_rows(10), key=["fetched_at", "opta_code"])
+    c.commit()
+    c.close()
+    text = TestClient(create_app(web_dsn, season=SEASON)).get("/risers").text
+    # g = 11, the role began at GW10: inside the last 5 gameweeks
+    assert ">gained set pieces</span>" in text and "now first-choice penalty taker" in text
+    for word in ("since GW", "lost GW", "line-through"):
+        assert word not in text
+    # held since the first fetch: a plain badge, no tag
+    c = db.connect(web_dsn)
+    c.execute("DELETE FROM set_piece_orders")
+    db.upsert(c, "set_piece_orders", [{**r, "penalties_order": 1} for r in sp_rows(10)],
+              key=["fetched_at", "opta_code"])
+    c.commit()
+    c.close()
+    text = TestClient(create_app(web_dsn, season=SEASON)).get("/risers").text
+    assert ">gained set pieces</span>" not in text and ">P1</span>" in text
+
+
 def test_risers_skip_a_finished_match_whose_stats_are_not_in(web_dsn):
     """Fixture 111 is finished (fixtures refresh at every snapshot) but player_gw still holds
     only 0-minute pre-match rows: counting it would show everyone as having missed it."""
@@ -1212,3 +1263,100 @@ def test_every_chip_page_shows_the_new_tooltip_and_note(pred_db, monkeypatch):
         assert "xG 2.2 for" not in t, url
         assert "For an attacker the number is the opponent's defence" in t or "Attack shows how strong" in t, url
     assert "attack 1, defence 5 (10 = strongest)" in html.unescape(client.get("/best-fixtures?clubs=5").text)
+
+
+# --- 007a: set-piece badges and the sp filter --------------------------------------------------
+
+def _add_sp(path):
+    """Saka P1 C2 (P1 gained GW5), Salah F1 only, Raya nothing; two fetches, GW1 and GW5."""
+    c = db.connect(path)
+    base = {"season": SEASON}
+    rows = [
+        ("2026-09-01T08:00:00+00:00", 1, "p1", None, 2, None),
+        ("2026-09-01T08:00:00+00:00", 1, "p2", None, None, 1),
+        ("2026-09-01T08:00:00+00:00", 1, "p3", None, None, None),
+        ("2026-10-01T08:00:00+00:00", 5, "p1", 1, 2, None),
+        ("2026-10-01T08:00:00+00:00", 5, "p2", None, None, 1),
+        ("2026-10-01T08:00:00+00:00", 5, "p3", None, None, None),
+        # FPL's list glitches now and then, so a change counts once two fetches agree
+        ("2026-10-02T08:00:00+00:00", 6, "p1", 1, 2, None),
+        ("2026-10-02T08:00:00+00:00", 6, "p2", None, None, 1),
+        ("2026-10-02T08:00:00+00:00", 6, "p3", None, None, None),
+    ]
+    db.upsert(c, "set_piece_orders", [
+        {**base, "fetched_at": f, "gameweek": g, "opta_code": o, "penalties_order": p,
+         "corners_order": co, "direct_fk_order": fk} for f, g, o, p, co, fk in rows],
+        key=["fetched_at", "opta_code"])
+    c.close()
+
+
+def _names(text, *names):
+    return [n for n in names if n in text]
+
+
+def test_players_page_badges_filter_and_sort_links(web_dsn):
+    _add_sp(web_dsn)
+    client = TestClient(create_app(web_dsn, season=SEASON))
+    full = client.get("/players").text
+    assert "P1</span>" in full and 'name="sp"' in full and "Set pieces: any player" in full
+    assert "</span> <span" in full                                    # P1 and C2 are apart
+    part = client.get("/players?sp=penalties", headers={"HX-Request": "true"}).text
+    assert "<html" not in part and "P1</span>" in part          # partial carries badges
+    assert _names(part, "Saka", "Salah", "Raya") == ["Saka"]
+    assert _names(client.get("/players?sp=any").text, "Saka", "Salah", "Raya") == ["Saka", "Salah"]
+    assert _names(client.get("/players?sp=free_kicks").text, "Saka", "Salah", "Raya") == ["Salah"]
+    page = client.get("/players?sp=penalties").text
+    assert "sp=penalties" in page and 'value="penalties" selected' in page   # kept in sort links, form
+    for bad in ("bogus", ""):
+        assert _names(client.get(f"/players?sp={bad}").text, "Saka", "Salah", "Raya") == [
+            "Saka", "Salah", "Raya"]
+
+
+def test_predictions_page_badges_filter_and_form(pred_db):
+    _add_sp(pred_db)
+    client = TestClient(create_app(pred_db, season=SEASON))
+    page = client.get("/predictions").text
+    assert "P1</span>" in page and 'name="sp"' in page
+    only = client.get("/predictions?sp=penalties").text
+    assert "Saka" in only and "Salah" not in only
+    assert "sp=penalties" in only                                     # kept in the sort links
+    assert "Salah" in client.get("/predictions?sp=bogus").text
+
+
+def test_team_page_badges_and_pitch_card_shows_first_choice_only(pred_db):
+    _add_team(pred_db)
+    _add_sp(pred_db)
+    text = TestClient(create_app(pred_db, season=SEASON)).get("/team").text
+    assert "P1</span>" in text                                 # the table
+    assert text.count('class="pick-sp') == 2                          # Saka (P1) and Salah (F1)
+    assert ">P1<" in text and ">F1<" in text and ">C2<" not in text.split("</div>")[0]
+    assert ">P1 C2<" not in text
+
+
+def test_best_fixtures_badges(pred_db, monkeypatch):
+    _salah_has_played(pred_db)
+    _rate(pred_db)
+    _add_sp(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    text = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5").text
+    assert "P1</span>" in text
+
+
+def test_pages_unchanged_without_set_piece_data(pred_db, monkeypatch):
+    _add_team(pred_db)
+    _rate(pred_db)
+    monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
+    client = TestClient(create_app(pred_db, season=SEASON))
+    c = db.connect(pred_db)
+    for step in ("empty", "no table"):
+        if step == "no table":
+            c.execute("DROP TABLE set_piece_orders")
+            c.commit()
+        for url in ("/players", "/predictions", "/team", "/best-fixtures", "/players?sp=any",
+                    "/predictions?sp=any"):
+            r = client.get(url)
+            assert r.status_code == 200 and 'name="sp"' not in r.text and "pick-sp" not in r.text
+        # sp is ignored: everybody is still listed
+        assert "Salah" in client.get("/players?sp=penalties").text
+        assert "Salah" in client.get("/predictions?sp=penalties").text
+    c.close()

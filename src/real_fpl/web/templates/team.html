@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo, fixture_chips, pred_note, pred_gap_line %}
+{% from "_macros.html" import team, photo, fixture_chips, pred_note, pred_gap_line, sp_badges %}
 {% block title %}My team{% endblock %}
 
 {#- One player on the pitch: a big shirt, the name, and two numbers. #}
@@ -19,6 +19,8 @@
     {% elif p.sub_out %}<span class="pick-sub out" title="Didn't play: automatically subbed off">↓</span>{% endif %}
   </span>
   <span class="pick-name">{{ p.web_name }}</span>
+  {%- if sp_first.get(p.opta_code) %}
+  <span class="pick-sp muted small" title="First-choice set-piece roles (P penalties, C corners, F direct free kicks)">{{ sp_first[p.opta_code] }}</span>{% endif %}
   <span class="pick-stats">
     {#- Points as FPL scores them: the captain's count double. Bench points
         don't count, so they're shown raw. #}
@@ -86,7 +88,7 @@
   {% for p in squad.picks %}
     {% set label, tone = status(p.status) %}
     <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
-      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }} <span class="muted small" title="FPL element id; not yet matched to a player">(unmatched)</span>{% endif %}
+      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a> {{ sp_badges(sp.get(p.opta_code, [])) }}{% else %}{{ p.web_name }} <span class="muted small" title="FPL element id; not yet matched to a player">(unmatched)</span>{% endif %}
         {% if p.is_captain %}<span class="tag">C</span>{% elif p.is_vice_captain %}<span class="tag">V</span>{% endif %}
         {% if p.slot > 11 %}<span class="muted small">bench</span>{% endif %}
         {% if p.sub_in %}<span class="badge ok" title="Came on as an automatic sub: his points counted">subbed on</span>
@@ -129,7 +131,7 @@ your squad is highlighted on the charts.</p>
   <tbody>
   {% for p in squad.picks %}{% set v = verdicts.get(p.opta_code) %}
     <tr {% if p.slot > 11 %}class="muted-row"{% endif %}>
-      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a>{% else %}{{ p.web_name }}{% endif %}</td>
+      <td>{% if p.opta_code %}{{ photo(p.opta_code, "avatar") }}<a href="/player/{{ p.opta_code }}">{{ p.web_name }}</a> {{ sp_badges(sp.get(p.opta_code, [])) }}{% else %}{{ p.web_name }}{% endif %}</td>
       <td>{{ p.position or "" }}</td>
       {% if v %}
       <td class="num">{% if v.value %}{{ v.value.y|int }} <span class="muted small">vs {{ v.value.expected }}</span>{% endif %}</td>

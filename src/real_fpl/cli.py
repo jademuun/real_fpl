@@ -272,7 +272,7 @@ def _rest_note(f: dict) -> str:
 
 
 def _sp(p: dict) -> str:
-    """' SP P1* C2' after the club (a * = changed in the window); nothing without a role."""
+    """' SP P1 C2' after the club; nothing without a role."""
     return f" SP {p['set_pieces']}" if p.get("set_pieces") else ""
 
 

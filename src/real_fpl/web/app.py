@@ -65,6 +65,9 @@ templates.env.globals["kit_id"] = kit_id
 N_FIXTURE_GWS = 5
 # How many of the easiest-fixture clubs the Best fixtures page lists players for.
 CLUB_CHOICES = (3, 5, 10)
+# The `sp` filter's select: (value, label). The values are the keys of set_pieces.FILTERS.
+SP_CHOICES = (("", "Set pieces: any player"), ("any", "any role"), ("penalties", "penalties"),
+              ("corners", "corners"), ("free_kicks", "free kicks"))
 # Rows on the Risers page: past the first screenfuls the changes are noise.
 RISERS_SHOWN = 40
 
@@ -232,6 +235,21 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             request, "about.html", {"season": season, "readme_html": html}
         )
 
+    def _set_pieces(conn, sp_param: str | None):
+        """Set-piece context shared by four pages (task 007a): badges per player, the first-choice
+        line for pitch cards, whether there is data at all, the chosen filter and a function that
+        keeps only the players matching it. Unknown filter value or no data = no filter."""
+        sp = queries.set_piece_view(conn, season)
+        players = sp["players"] if sp else {}
+        chosen = sp_param if sp and sp_param in set_pieces.FILTERS else ""
+
+        def keep(code: str | None) -> bool:
+            return not chosen or set_pieces.has_role(players.get(code), chosen)
+
+        return {"sp": {c: set_pieces.badges(i) for c, i in players.items()},
+                "sp_first": {c: set_pieces.first_choice(i) for c, i in players.items()},
+                "sp_on": sp is not None, "sp_filter": chosen, "sp_choices": SP_CHOICES}, keep
+
     @app.get("/players", response_class=HTMLResponse)
     def players_page(
         request: Request,
@@ -239,6 +257,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         team: str | None = None,
         q: str | None = None,
         max_price: str | None = None,
+        sp: str | None = None,
         sort: str = queries.DEFAULT_SORT,
         dir: str = "desc",
         conn: psycopg.Connection = Depends(get_conn),
@@ -249,6 +268,8 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             "q": (q or "").strip(),
             "max_price": _optional_float(max_price),
         }
+        sp_ctx, sp_keep = _set_pieces(conn, sp)
+        filters["sp"] = sp_ctx["sp_filter"]
         pred = queries.live_predictions(conn, season)
         if sort not in queries.SORTS or (sort == "pred" and not pred):
             sort = queries.DEFAULT_SORT
@@ -259,6 +280,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             pos=filters["pos"] or None, team=filters["team"], q=filters["q"] or None,
             max_price=filters["max_price"], sort=sort, desc=desc, pred=pred,
         )
+        players = [p for p in players if sp_keep(p["opta_code"])]
 
         def sort_url(col: str) -> str:
             """Link for a column header: same filters, sorted by `col`.
@@ -288,7 +310,7 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             "sort_url": sort_url, "positions": queries.POSITIONS,
             "teams": queries.teams(conn, season), "season": season,
             "snapshot_ts": queries.latest_snapshot_ts(conn, season),
-            "pred": pred,
+            "pred": pred, **sp_ctx,
         }
         # Same URL, two answers. A normal visit gets the whole page. When htmx
         # makes the request (a filter changed), it sends the HX-Request header
@@ -360,9 +382,10 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
             codes = {p["opta_code"] for p in squad["picks"] if p["opta_code"]}
             verdicts = stats.verdicts(queries.season_totals(conn, season), codes)
             fixtures, fx_gws = _next_fixtures(conn, codes, pred)
+        sp_ctx, _ = _set_pieces(conn, None)
         return templates.TemplateResponse(
             request, "team.html",
-            {"season": season, "squad": squad, "pred": pred, "verdicts": verdicts,
+            {**sp_ctx, "season": season, "squad": squad, "pred": pred, "verdicts": verdicts,
              "fixtures": fixtures, "fx_gws": fx_gws, "gap": gap},
         )
 
@@ -372,8 +395,10 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         model: str | None = None,
         pos: str | None = None,
         sort: str = "total",
+        sp: str | None = None,
         conn: psycopg.Connection = Depends(get_conn),
     ):
+        sp_ctx, sp_keep = _set_pieces(conn, sp)
         models = queries.model_versions(conn, season)
         pred = queries.live_predictions(conn, season, model)
         table = None
@@ -391,10 +416,11 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
                 "price": lambda r: r["price"] or 0,
             }
             sort = sort if sort in keys else "total"
+            table["rows"] = [r for r in table["rows"] if sp_keep(r["opta_code"])]
             table["rows"].sort(key=keys[sort], reverse=True)
         return templates.TemplateResponse(
             request, "predictions.html",
-            {"season": season, "pred": pred, "models": models, "table": table,
+            {**sp_ctx, "season": season, "pred": pred, "models": models, "table": table,
              "pos": pos if pos in queries.POSITIONS else "", "sort": sort,
              "positions": queries.POSITIONS},
         )
@@ -513,9 +539,10 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
                 parts.append({"side": part_side, "title": title, "label": label,
                               "top": top, "players": players})
             fixtures, fx_gws = _next_fixtures(conn, codes, pred)
+        sp_ctx, _ = _set_pieces(conn, None)
         return templates.TemplateResponse(
             request, "best_fixtures.html",
-            {"season": season, "ranking": ranking, "n_clubs": n_clubs,
+            {**sp_ctx, "season": season, "ranking": ranking, "n_clubs": n_clubs,
              "club_choices": CLUB_CHOICES, "parts": parts, "fixtures": fixtures,
              "fx_gws": fx_gws, "pred": pred, "pred_gws": pred_gws, "pos": pos,
              "positions": queries.POSITIONS, "side": side, "has_ratings": has_ratings,
@@ -537,6 +564,8 @@ def create_app(dsn: str | None = None, season: str | None = None) -> FastAPI:
         return templates.TemplateResponse(
             request, "risers.html",
             {"sp": {c: set_pieces.badges(i) for c, i in sp["players"].items()} if sp else {},
+             "sp_gained": {c: t for c, i in sp["players"].items()
+                           if (t := set_pieces.gained_tip(i))} if sp else {},
              "sp_on": sp is not None,
              "season": season, "rows": rows, "pos": pos, "positions": queries.POSITIONS,
              "kappa": kappa, "fixtures": fixtures, "fx_gws": fx_gws})
