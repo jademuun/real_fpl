@@ -124,3 +124,32 @@ Also: update the `_sp` docstring in `src/real_fpl/cli.py` (it still says "change
 - [ ] On the laptop database: Haaland and Solanke show plain `P1` (held since GW3), Barnes `P1 since
       GW12`, and no player's history has two entries in the same gameweek caused by the 19 Dec fetch
 - [ ] Files: those of rounds 1-2, plus `src/real_fpl/cli.py` (docstring only)
+
+## Round 4: plain badges everywhere, "gained set pieces" only on Risers (Erik, 2026-12-28)
+Erik found the "since"/"lost" marks redundant. Plain badges say who is on set pieces now; the only
+change worth flagging is a recent gain, and only on Risers.
+
+- **Every page and `transfers`:** plain badges only (`P1 C2`): no "since", no "lost", no green
+  "fresh" style, no `>13`/`-P1`/`*` in `transfers`. The filter and the pitch-card line stay as they are.
+- **Risers only:** after the badges, a small tag `gained set pieces` when the player gained a role
+  (kind and order 1 or 2, held now) whose confirmed run started within the last **5** gameweeks:
+  `since > g - 5`, g = the newest fetch's gameweek. No gameweek in the tag; its tooltip names the
+  role(s), e.g. "now first-choice penalty taker". A role held since the season's first fetch never
+  counts as gained. If the run starts right after a gap, it counts only if the gameweek after the gap
+  is itself within the 5 (so GW11 after the GW4-10 gap counts only while g <= 15).
+- **Player page:** keep the history line ("This season: GW3: P1 · GW11: P2") and the gap note; the
+  badges above it become plain.
+- **Keep in `analyse`:** round 3's confirmation rule (it stops the 19 Dec glitch from looking like a
+  gain) and whatever the history and the Risers tag need. Remove code, tests and text that only served
+  "lost", "fresh" and the "since" badges; update the Risers note and the badge tooltips.
+
+### Acceptance checks (round 4)
+- [ ] `uv run pytest -q` passes; tests for removed behaviour are replaced by tests of the new one
+- [ ] Hand-worked: gained at g - 4 shows the tag, at g - 5 doesn't; held since the first fetch never;
+      a role gained right after a gap follows the rule above; a lost role shows nothing anywhere;
+      the 19 Dec style one-fetch blank causes no tag
+- [ ] No page and no `transfers` line shows "since", "lost", strike-through or `*`/`>`/`-` marks
+- [ ] On the laptop database (g = 17): Risers tags exactly the players whose role started in GW13-17
+      (expected: Davis, Longstaff, Gibbs-White, Kluivert, Mbeumo, from GW14); Barnes and Muniz (GW12)
+      get no tag; Belloumi shows plain badges only
+- [ ] Files: those of rounds 1-3 only
