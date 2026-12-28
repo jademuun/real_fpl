@@ -18,26 +18,34 @@ hit keeps and which it buys.
 
 ## Definitions
 
-**Calling the solver.** Use the 012f function that takes an open connection (the one
-`load_and_solve` wraps; make it public as `freehit.solve(conn, now, gw=None)` if it is private;
-signature changes stay inside `freehit.py` and the CLI must keep working). Pass the request's
-connection from `get_conn`, so a missing table or lock reaches the app's existing
-`data_refreshing` handler (503 page) like every other page. A `freehit.NoData` (no team, no
-predictions, unmapped pick) renders the page with an empty state showing its message, status
-200. If a field below is missing from 012f's result, add it in `freehit.py`, not in the route.
+**Calling the solver.** Add `freehit.solve(conn, now) -> dict`: `_solve(load_squad(conn, now),
+None)`, nothing more. It must **not** catch the `REFRESHING` errors: only `load_and_solve` (CLI)
+keeps turning them into `NoData`. So a missing table or lock from the request's connection
+reaches the app's existing `data_refreshing` handler (503 page) like every other page. The CLI
+must keep working unchanged.
+- Always call it with no gameweek (all three are computed anyway); the route picks the
+  gameweek from `result["gameweeks"]` itself, so a bad `?gw=` can never raise.
+- `freehit.NoData` (no team, no predictions, unmapped pick) → the page renders an empty state
+  showing its message, status 200.
+- `psycopg.errors.UndefinedColumn` (predictions built before `pred_points_if_plays` existed) →
+  the same empty state with "predictions need a rebuild (`build-features` + `train`)", status
+  200; My team copes with that column missing, so this page must not 500 on it.
+- Money (`cost`, `budget`, `bank`) is in **tenths**: divide by 10 for £m, display only.
+- If a field below is missing from the result, add it in `freehit.py`, not in the route.
 
 **Route** `GET /team/free-hit?gw=N&team=main|diff`.
-- `gw`: a window gameweek; default the one with the largest `gain_main`. Outside the window or
-  not a number → ignore it and use the default (pages don't error on a bad query string; same
-  spirit as `_optional_int`).
+- `gw`: a gameweek present in `result["gameweeks"]`; otherwise (missing, not a number, outside
+  the window) use `result["show_gw"]` (the week with the largest `row["main"]["gain"]`).
 - `team`: `main` (default) or `diff`; anything else → `main`.
+- A team that is None in the result (no legal team): dashes in its table cells (and in
+  "Differential costs"), and a line "No legal team for this gameweek" instead of the pitch.
 
 **Page content, top to bottom.**
 1. Title "Free hit", one muted line: decision GW, budget (£m), "values = best XI + captain +
    bench cover, in predicted points", and the chip note per gameweek from 012f.
 2. Comparison table, one row per window gameweek: `GW | Your squad | Free hit | Gain |
-   Differential | Gain | Differential costs`, one decimal, gains signed (+/−). The row with the
-   largest main gain gets a highlight class. Each GW cell links to `?gw=N&team=<current team>`.
+   Differential | Gain | Differential costs`, one decimal, gains signed (+/−). The row of
+   `show_gw` gets a highlight class. Each GW cell links to `?gw=N&team=<current team>`.
 3. Switch links: "Main · Differential" for the shown gameweek (the current one marked with
    `aria-current`), plus one muted line explaining the differential with the numbers from
    settings: "At most {max_starters} starters owned by more than {owned_above} %".
@@ -70,11 +78,21 @@ as current there too: extend the existing `aria-current` condition with
 
 ## Acceptance checks
 - [ ] `uv run pytest -q` passes.
-- [ ] Tests in `tests/test_web.py` with the existing test database fixtures:
-  - with a team and predictions: 200, the table has 3 gameweek rows, the pitch has 11 + 4
-    cards, exactly one captain, and `?team=diff` shows the differential (different heading);
-  - `?gw=999` and `?team=xyz` fall back to the defaults with 200;
-  - no team: 200 with the empty-state message;
+- [ ] Tests in `tests/test_web.py`. **Route tests monkeypatch `freehit.solve`** with a canned
+  result (a helper in the test file that builds a dict of exactly `_solve`'s shape: 3
+  gameweeks, main and diff teams of 15 players each, with at least one player only in the
+  differential and one only in the main team). Why: the solver is already tested in
+  `tests/test_freehit.py`, and a database fixture for a full 15-man squad with snapshots,
+  bank, transfers and two prediction versions is large and brittle. Cases:
+  - 200; the table has 3 gameweek rows; the pitch has 11 + 4 cards and exactly one captain;
+    the "only in main" player is shown and the "only in differential" one is not;
+  - `?team=diff`: the "only in differential" player is shown and the "only in main" one is not;
+  - `?gw=<another window gw>` shows that week; `?gw=999`, `?gw=abc` and `?team=xyz` fall back
+    to `show_gw` / main with 200;
+  - a canned result whose diff is None: dashes and the "No legal team" line, 200;
+  - `solve` raising `freehit.NoData`: 200 with the empty-state message;
+  - one test **without** the monkeypatch on the existing team fixture (`_add_team`, which has
+    an unmapped pick): 200 with the empty state, proving the real `NoData` path;
   - `/team` shows the "Free hit options" link when there is a squad, and not when there isn't.
 - [ ] Run the UI from the worktree on the laptop DB: `/team/free-hit` loads in a few seconds,
   the numbers match `uv run real-fpl free-hit`, and the default gameweek is the best-gain one.
