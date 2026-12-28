@@ -37,3 +37,13 @@ def entry_id() -> int | None:
 def load_config(path: Path | None = None) -> dict[str, Any]:
     with open(path or CONFIG_PATH) as fh:
         return yaml.safe_load(fh)
+
+
+ADVICE_PATH = PROJECT_ROOT / "config" / "advice.yaml"
+
+
+@functools.lru_cache(maxsize=1)
+def load_advice(path: Path | None = None) -> dict[str, Any]:
+    """Advice settings (config/advice.yaml): the free hit's bench weights and differential cap."""
+    with open(path or ADVICE_PATH) as fh:
+        return yaml.safe_load(fh)
