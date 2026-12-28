@@ -7,5 +7,5 @@ free_hit:
     other_outfield: 0.1   # the other two outfield bench players (enablers)
     gk: 0.05              # the bench keeper
   differential:
-    owned_above: 15.0     # selected_by_percent
+    owned_above: 10.0     # selected_by_percent
     max_starters: 3       # of the XI
