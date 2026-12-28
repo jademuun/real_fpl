@@ -1243,10 +1243,10 @@ def test_players_page_badges_filter_and_sort_links(web_dsn):
     _add_sp(web_dsn)
     client = TestClient(create_app(web_dsn, season=SEASON))
     full = client.get("/players").text
-    assert "new P1 since GW5" in full and 'name="sp"' in full and "Set pieces: any player" in full
+    assert "P1 since GW5" in full and 'name="sp"' in full and "Set pieces: any player" in full
     assert "</span> <span" in full                                    # P1 and C2 are apart
     part = client.get("/players?sp=penalties", headers={"HX-Request": "true"}).text
-    assert "<html" not in part and "new P1 since GW5" in part          # partial carries badges
+    assert "<html" not in part and "P1 since GW5" in part          # partial carries badges
     assert _names(part, "Saka", "Salah", "Raya") == ["Saka"]
     assert _names(client.get("/players?sp=any").text, "Saka", "Salah", "Raya") == ["Saka", "Salah"]
     assert _names(client.get("/players?sp=free_kicks").text, "Saka", "Salah", "Raya") == ["Salah"]
@@ -1261,7 +1261,7 @@ def test_predictions_page_badges_filter_and_form(pred_db):
     _add_sp(pred_db)
     client = TestClient(create_app(pred_db, season=SEASON))
     page = client.get("/predictions").text
-    assert "new P1 since GW5" in page and 'name="sp"' in page
+    assert "P1 since GW5" in page and 'name="sp"' in page
     only = client.get("/predictions?sp=penalties").text
     assert "Saka" in only and "Salah" not in only
     assert "sp=penalties" in only                                     # kept in the sort links
@@ -1272,7 +1272,7 @@ def test_team_page_badges_and_pitch_card_shows_first_choice_only(pred_db):
     _add_team(pred_db)
     _add_sp(pred_db)
     text = TestClient(create_app(pred_db, season=SEASON)).get("/team").text
-    assert "new P1 since GW5" in text                                 # the table
+    assert "P1 since GW5" in text                                 # the table
     assert text.count('class="pick-sp') == 2                          # Saka (P1) and Salah (F1)
     assert ">P1<" in text and ">F1<" in text and ">C2<" not in text.split("</div>")[0]
     assert ">P1 C2<" not in text
@@ -1284,7 +1284,7 @@ def test_best_fixtures_badges(pred_db, monkeypatch):
     _add_sp(pred_db)
     monkeypatch.setattr(queries, "upcoming_gameweek", lambda conn, season, now=None: 4)
     text = TestClient(create_app(pred_db, season=SEASON)).get("/best-fixtures?clubs=5").text
-    assert "new P1 since GW5" in text
+    assert "P1 since GW5" in text
 
 
 def test_pages_unchanged_without_set_piece_data(pred_db, monkeypatch):
