@@ -27,9 +27,10 @@ def test_out_until(text, seen, want):
     assert news.out_until(text, seen) == want
 
 
-def test_a_date_long_past_is_next_year():
-    # 61+ days before the snapshot is not a stale text but the coming year's date
-    assert news.out_until("Expected back 1 Oct", "2026-12-28T08:00:00Z") == utc(2027, 10, 1)
+def test_a_date_more_than_six_months_ahead_is_ignored():
+    # 20 Oct seen on 28 Dec would resolve to next October: a very stale text, not believed
+    assert news.out_until("Expected back 20 Oct", "2026-12-28T08:00:00Z") is None
+    assert news.out_until("Expected back 16 Jan", "2026-12-28T08:00:00Z") == utc(2027, 1, 16)
 
 
 def fx(gw, kick):

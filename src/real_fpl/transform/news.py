@@ -16,6 +16,7 @@ _DATE = re.compile(r"(?:Suspended until|Expected back)\s+(\d{1,2})\s+([A-Z][a-z]
 _MONTHS = {m: i for i, m in enumerate(
     ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
 
+MAX_AHEAD_DAYS = 183   # a date further ahead than this is not believed (see out_until)
 STALE_DAYS = 60   # a text may name a date up to this long before it was seen (a stale text)
 
 
@@ -33,7 +34,9 @@ def out_until(news: str | None, seen_at: Any) -> datetime | None:
 
     The text has no year. Take the year that puts the date nearest to `seen_at` (the snapshot's
     time, so it is point-in-time), allowing STALE_DAYS before it and anything after:
-    '2 Jan' seen on 28 Dec is next year.
+    '2 Jan' seen on 28 Dec is next year. A date more than MAX_AHEAD_DAYS after `seen_at` is a
+    very stale text read as next year's (20 Oct seen on 28 Dec would zero him for the rest of the
+    season): None, so today's rule applies.
     """
     if not isinstance(news, str) or seen_at is None:   # pandas hands a missing text over as NaN
         return None
@@ -51,6 +54,8 @@ def out_until(news: str | None, seen_at: Any) -> datetime | None:
             continue
         if best is None or abs(d - seen) < abs(best - seen):
             best = d
+    if best is not None and best - seen > timedelta(days=MAX_AHEAD_DAYS):
+        return None
     return best
 
 
