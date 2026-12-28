@@ -101,3 +101,26 @@ fetch this season, find the final unbroken run of its current state, as 007 alre
 - [ ] On the laptop database: Barnes and Muniz show `P1 since GW…` on Players, Saka shows plain `P1`
       (if he held it from GW3), and at least one struck-through lost role appears somewhere
 - [ ] Files: those already listed above, plus `risers.html` (its note text)
+
+## Round 3: ignore one-fetch glitches (planner, 2026-12-28)
+The fetch of 2026-12-19T21:00:28 (GW16) lacks the orders of about 9 clubs (70 roles gone); the fetch
+before and the one after are identical to each other. Round 2 reads that as "lost and regained", so
+Haaland, Solanke, Barnes and others show a false fresh `P1 since GW16`, and their history reads
+"GW16: no role · GW16: P1".
+
+**Rule:** in `analyse`, a player's new state counts only once **two consecutive fetches** show it;
+until then he keeps his previous confirmed state. Apply it per player before computing runs, `since`,
+`lost`, `fresh` and the history, so all of them see the confirmed states only. The first fetch of the
+season is taken as it is. Consequence, on purpose: a real change appears one fetch (about 4 hours)
+later, and a glitch in the newest fetch is not shown.
+
+Also: update the `_sp` docstring in `src/real_fpl/cli.py` (it still says "changed in the window").
+
+### Acceptance checks (round 3)
+- [ ] `uv run pytest -q` passes
+- [ ] Hand-worked: a one-fetch blank between two equal fetches changes nothing (no since, no history
+      line); a real change seen in two fetches counts from the first of them; a change seen only in the
+      newest fetch is not shown yet; a blip on the first fetch after a gap is handled the same way
+- [ ] On the laptop database: Haaland and Solanke show plain `P1` (held since GW3), Barnes `P1 since
+      GW12`, and no player's history has two entries in the same gameweek caused by the 19 Dec fetch
+- [ ] Files: those of rounds 1-2, plus `src/real_fpl/cli.py` (docstring only)
