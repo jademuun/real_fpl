@@ -67,3 +67,37 @@ With no set-piece data, every page must look exactly as it does today (no empty 
 - Stats, Home and other pages; the transfers command (done in 007)
 - Sorting by set-piece role; the transfer advice; anything in `model/` or `features/`
 - Real set pieces taken (its own card)
+
+## Round 2: a change stays visible until FPL changes that role again (Erik, 2026-12-28)
+After the reparse, the laptop has fetches for GW3 and GW11-17. FPL's first and second choices last
+changed between GW11 and GW14 (12 roles gained since GW11, none since GW14), so 007's 3-gameweek
+window showed no change at all. Erik chose: show a change until FPL changes that role again.
+
+**New rule in `transform/set_pieces.analyse`** (replaces the reference fetch, `WINDOW` as a
+reference and `MAX_GAP`): for every role (kind and order 1 or 2) the player holds now or held in any
+fetch this season, find the final unbroken run of its current state, as 007 already does for "since".
+- **Held now**, and the run starts at the season's first fetch: a plain badge (`P1`), no "since":
+  he has had it as long as we have data.
+- **Held now**, and the run starts later: `P1 since GW13`. Highlighted (the green `ok` style)
+  only while fresh, i.e. `since > g - 3` with g = the newest fetch's gameweek; otherwise the normal
+  badge style. Drop the word "new": the role may be weeks old.
+- **Not held now but held in some earlier fetch:** struck through, `P1 lost GW14` (the run of not
+  holding it started at GW14). Shown until he holds that role again. Never held: nothing.
+- **Right after a gap:** if the run starts at the first fetch after a gap in the gameweeks (GW11 after
+  GW3), the tooltip adds "first seen GW11; no saved data for GW4-10, so it may have changed earlier".
+  Work the gap out from the fetches, as `gap_note` does.
+- **Pitch cards on My team:** unchanged (first-choice roles held now, no marks).
+- **The filter:** unchanged (roles held now).
+- **`real-fpl transfers`:** `P1` held from the start, `P1>13` held since GW13, `-P1` lost; `*`
+  after any of them while fresh (within 3 gameweeks). Update the tooltip and the Risers note text,
+  which still describe "the last few gameweeks".
+
+### Acceptance checks (round 2)
+- [ ] `uv run pytest -q` passes; the old reference-fetch tests are replaced, not deleted silently
+- [ ] Hand-worked: a role held in every fetch (plain); gained at GW13 (`since GW13`, not fresh at
+      g = 17, fresh at g = 15); lost at GW14 (`lost GW14`, still shown at g = 17); gained, lost and
+      gained again (since the last gain); a P1 to P2 move (lost P1 and P2 since); first seen right
+      after the GW4-10 gap (the tooltip says so)
+- [ ] On the laptop database: Barnes and Muniz show `P1 since GW…` on Players, Saka shows plain `P1`
+      (if he held it from GW3), and at least one struck-through lost role appears somewhere
+- [ ] Files: only those already listed above
