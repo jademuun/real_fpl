@@ -24,7 +24,15 @@ is built here, but keep the result a plain dict (`load_and_solve`) so 012d can c
 - Exactly two teams per gameweek: **main** and **differential**. The differential uses a
   **hard cap** on highly owned starters, not an ownership penalty in the objective (a cap is
   easy to read; a penalty weight is not).
-- The cap numbers and the bench weight live in a settings file, not in code.
+- The cap numbers and the bench weights live in a settings file, not in code.
+- **Revised 2026-12-29 after the first build (Erik):** the bench is "one real sub + enablers":
+  slot weights 0.2 (first outfield sub) / 0.1 (the other two outfield bench players) / 0.05
+  (bench keeper), replacing the single `bench_weight` 0.1. The differential is **> 10 %, at most
+  3 starters** (20 %/4 barely changed the team: only 17 players are above 20 %). Why these
+  weights: in the free hit XIs P(at least one outfield starter misses) was 44–55 %, P(at least
+  two) 10–17 %, so the first sub matters and the rest are mostly money savers. Tried in a
+  scratch run: GW18 bench Delap 5.3 + O'Nien 3.9, Egan 3.9, Rushworth 4.4; differential costs
+  1.5 / 2.0 / 1.4 in GW18–20.
 
 **Data checked on the laptop DB, 2026-12-28:** live `decision_gw` = 18, so the window is
 GW18–20. `entry_gw.active_chip` this season: GW1 bboost, GW6 wildcard, GW7 3xc, no free hit.
@@ -50,17 +58,22 @@ afterwards, so no money is lost or gained.
 
 **ILP for gameweek g** (pure function in `transform/freehit.py`; pts_i = `points[i][g]`,
 the summed `pred_points` of that gameweek, 0 in a blank, two fixtures in a double).
-Binary variables per pool player: `x_i` (in the 15), `s_i` (starts), `c_i` (captain).
+Binary variables per pool player: `x_i` (in the 15), `s_i` (starts), `c_i` (captain),
+`f_i` (the first outfield sub).
 - Squad: Σx = 2 GKP, 5 DEF, 5 MID, 3 FWD. Club: Σx ≤ 3 per club (`t.MAX_PER_CLUB`).
   Budget: Σ cost_i x_i ≤ budget.
 - XI: s_i ≤ x_i; Σs = 11; starters: GKP = 1, DEF 3–5, MID 2–5, FWD 1–3 (`t.LIMITS`).
 - Captain: c_i ≤ s_i; Σc = 1.
-- Objective (maximise): Σ pts_i s_i + Σ pts_i c_i + **w** Σ pts_i (x_i − s_i).
-  w = `bench_weight` from settings (start 0.1). Why: real bench cover (012c) is not linear, so
-  the solver gets a small linear stand-in that prefers a bench that may play; the **reported**
-  value never uses w (see below).
+- First sub: f_i ≤ x_i − s_i (on the bench); f_i = 0 for GKP; Σf = 1.
+- Objective (maximise): Σ pts_i s_i + Σ pts_i c_i + Σ w_i pts_i (x_i − s_i − f_i)
+  + **w_first** Σ pts_i f_i, where w_i = **w_gk** for a GKP and **w_other** for an outfielder.
+  Settings `bench.first_sub` 0.2, `bench.other_outfield` 0.1, `bench.gk` 0.05. Why: real
+  bench cover (012c) is not linear, so the solver gets a linear stand-in: the first outfield
+  sub comes on about half the time, the others rarely, so the first is worth paying for and
+  the rest are enablers. The **reported** value never uses these weights (see below).
+  The solver's f_i is not shown; the printed bench order is gw_value's (best first).
 - Differential = same ILP plus Σ s_i over {i : owned_i > `owned_above`} ≤ `max_starters`
-  (settings, start 20.0 % and 4). owned = `selected_by_percent` from his own latest snapshot;
+  (settings 10.0 % and 3). owned = `selected_by_percent` from his own latest snapshot;
   None counts as above the threshold (a differential must not rest on a missing number).
   **Also x_i ≤ s_i for every high-owned i**: a high-owned player may be in the 15 only as a
   starter. Why: the printed XI is gw_value's (by pts, blind to ownership); without this a
@@ -91,10 +104,13 @@ regardless.
 **Settings.** New file `config/advice.yaml` (012d will add its modes to it):
 ```yaml
 free_hit:
-  bench_weight: 0.1
+  bench:                  # solver only; the reported value uses real bench cover
+    first_sub: 0.2        # the best outfield bench player (the one who really covers)
+    other_outfield: 0.1   # the other two outfield bench players (enablers)
+    gk: 0.05              # the bench keeper
   differential:
-    owned_above: 20.0     # selected_by_percent
-    max_starters: 4       # of the XI
+    owned_above: 10.0     # selected_by_percent
+    max_starters: 3       # of the XI
 ```
 Load it with a `load_advice()` in `config.py` next to `load_config` (same pattern).
 
@@ -136,8 +152,8 @@ Errors: `NoData` and "data refreshing" exactly as `transfers` handles them.
 - [ ] `uv run real-fpl transfers` output is identical before and after the refactor (diff of
   the two runs on the laptop DB, ignoring the "computed in" line).
 - [ ] Unit test and live run: for every window gameweek the main team's **solver objective** ≥
-  the same objective evaluated on the current 15 (best XI + captain + w × bench pts), within
-  1e-6. Provable, because the current 15 is in the pool and fits the budget. The reported
+  the same solver run on a pool of only the current 15 (the optimum of the same objective
+  over those 15: XI, captain and first sub chosen by the solver), within 1e-6. Provable, because the current 15 is in the pool and fits the budget. The reported
   `gain_main` (with real bench cover) is information only and may be slightly negative.
 - [ ] `uv run real-fpl free-hit` runs on the laptop DB in < ~3 s.
 - [ ] `uv run real-fpl free-hit --gw 99` exits 1 with a clear message.
