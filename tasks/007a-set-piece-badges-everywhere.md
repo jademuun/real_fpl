@@ -100,4 +100,4 @@ fetch this season, find the final unbroken run of its current state, as 007 alre
       after the GW4-10 gap (the tooltip says so)
 - [ ] On the laptop database: Barnes and Muniz show `P1 since GW…` on Players, Saka shows plain `P1`
       (if he held it from GW3), and at least one struck-through lost role appears somewhere
-- [ ] Files: only those already listed above
+- [ ] Files: those already listed above, plus `risers.html` (its note text)
