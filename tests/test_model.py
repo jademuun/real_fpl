@@ -117,7 +117,8 @@ def test_flag_factor():
     chance = pd.Series([0, 75, None, 0, 0, None])
     horizon = pd.Series([0, 0, 0, 1, 2, 2])
     status = pd.Series(["i", "d", "a", "i", "u", None])
-    f = list(availability.factor(chance, horizon, status))
+    nodate = pd.Series([pd.NaT] * 6)
+    f = list(availability.factor(chance, horizon, status, nodate, pd.Series([None] * 6)))
     assert f[:3] == [0.0, 0.75, 1.0]   # next match: scaled; NULL = no concern, not 0%
     assert f[3] == 1.0                 # injured, a week out: may be back, left alone
     assert f[4] == 0.0                 # unavailable (left the club): every horizon
@@ -129,8 +130,48 @@ def test_cap_never_exceeds_chance_where_flag_applies_and_leaves_others():
     chance = pd.Series([50, 75, None, 0, 0, 100])
     horizon = pd.Series([0, 0, 0, 1, 2, 0])
     status = pd.Series(["d", "d", "a", "i", "u", "a"])
-    c = list(availability.cap(p, chance, horizon, status))
+    nodate = pd.Series([pd.NaT] * 6)
+    c = list(availability.cap(p, chance, horizon, status, nodate, pd.Series([None] * 6)))
     assert c == [0.5, 0.3, 0.9, 0.9, 0.0, 0.5]   # min where applied; 0.3 already below 0.75
+
+
+def test_dated_flag_covers_every_match_before_the_date():
+    """Task 009, worked by hand. Return date 16 Jan; three rows of one player at horizons 0-2:
+    kickoffs 10 Jan and 14 Jan are before it (zeroed), 18 Jan after it (left alone)."""
+    until = pd.Series([pd.Timestamp("2027-01-16", tz="UTC")] * 3)
+    kick = pd.Series(["2027-01-10T15:00:00Z", "2027-01-14T15:00:00Z", "2027-01-18T15:00:00Z"])
+    horizon = pd.Series([0, 1, 2])
+    status = pd.Series(["i", "i", "i"])
+    # chance NULL + a date = out; the row after the date is unchanged (1.0)
+    assert list(availability.factor(pd.Series([None] * 3), horizon, status, until, kick)) == [0, 0, 1]
+    # a chance number is used as is inside the cover: 50% -> 0.5 at horizons 0 and 1
+    assert list(availability.factor(pd.Series([50.0] * 3), horizon, status, until, kick)) == [.5, .5, 1]
+    # horizon 0 always uses the flag, even after the date
+    late = pd.Series(["2027-01-20T15:00:00Z"] * 3)
+    assert list(availability.factor(pd.Series([0.0] * 3), horizon, status, until, late)) == [0, 1, 1]
+    # no kickoff: not covered by the date
+    assert list(availability.factor(pd.Series([0.0] * 3), horizon, status, until,
+                                    pd.Series([None] * 3))) == [0, 1, 1]
+    # status 'u' is unchanged: every horizon
+    u = pd.Series(["u"] * 3)
+    assert list(availability.factor(pd.Series([0.0] * 3), horizon, u, until, late)) == [0, 0, 0]
+    # an undated flag still applies at horizon 0 only, and NULL chance there stays 1
+    nodate = pd.Series([pd.NaT] * 3)
+    assert list(availability.factor(pd.Series([0.0, 0, 0]), horizon, status, nodate, kick)) == [0, 1, 1]
+    assert list(availability.factor(pd.Series([None] * 3), horizon, status, nodate, kick)) == [1, 1, 1]
+    # the cap follows the same applicability
+    p = pd.Series([0.9, 0.9, 0.9])
+    assert list(availability.cap(p, pd.Series([None] * 3), horizon, status, until, kick)) == [0, 0, .9]
+
+
+def test_attach_reads_the_date_from_the_snapshot_news(conn):
+    db.append(conn, "player_snapshots", [{
+        "snapshot_ts": "2099-12-28T08:00:00Z", "season": S, "gameweek": 4, "opta_code": "p1",
+        "status": "s", "news": "Suspended until 2 Jan",
+        "chance_of_playing_next_round": 0}])
+    rows = pd.DataFrame({"season": [S], "decision_gw": [5], "opta_code": ["p1"]})
+    out = availability.attach(rows, conn)
+    assert out["out_until"][0] == pd.Timestamp("2100-01-02", tz="UTC")
 
 
 def test_two_part_is_p_times_s_and_non_negative():

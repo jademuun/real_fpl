@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import team, photo, fixture_row, sp_badges, pred_note, pred_gap_line, fx_tip, fdr_class %}
+{% from "_macros.html" import marks_link %}
+{% from "_macros.html" import team, photo, fixture_row, sp_badges, news_marks, pred_note, pred_gap_line, fx_tip, fdr_class %}
 {% block title %}Best fixtures{% endblock %}
 {% block content %}
 <h1>Best fixtures</h1>
@@ -70,7 +71,7 @@ ranked. Run <code>real-fpl build-features</code>.</p>
     <tbody>
     {% for p in club_players %}
       <tr>
-        <td class="nm">{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a> {{ sp_badges(sp.get(p.code, [])) }} <span class="muted small">{{ p.pos }}</span>
+        <td class="nm">{{ photo(p.code, "avatar") }}<a href="/player/{{ p.code }}">{{ p.name }}</a> {{ sp_badges(sp.get(p.code, [])) }}{{ news_marks(marks.get(p.code)) }} <span class="muted small">{{ p.pos }}</span>
           {%- if p.status == "d" %}
           <span class="player-news" title="{{ p.news or '' }}"><span class="badge warn">doubtful{% if p.chance is not none %} {{ p.chance }}%{% endif %}</span>{% if p.news %} <span class="muted small">{{ p.news }}</span>{% endif %}</span>
           {%- endif %}</td>
@@ -125,4 +126,5 @@ ranked. Run <code>real-fpl build-features</code>.</p>
   </div>
 </section>
 {% endif %}
+{{ marks_link() }}
 {% endblock %}

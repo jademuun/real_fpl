@@ -19,6 +19,7 @@ from typing import Any
 
 from .. import db
 from ..transform import difficulty as diff
+from ..transform import news as news_text
 from ..transform import set_pieces
 
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
@@ -515,6 +516,62 @@ def set_piece_view(conn: psycopg.Connection, season: str) -> dict[str, Any] | No
 # model/). To switch back to the v3 trees: set SHOWN_VERSION to TREES_V3_AVAIL, run train. To
 # switch back to v1: set this to "two_part_v1_avail", SHOWN_VERSION to "trees_v1_avail", run train.
 IF_PLAYS_VERSION = "two_part_v3_avail"
+
+
+def news_marks(
+    conn: psycopg.Connection, season: str, now: datetime | None = None
+) -> dict[str, dict[str, str]]:
+    """Marks next to a name, from the newest snapshot (task 009): {opta_code: {...}}, only for
+    players that have one.
+
+    "out" / "out_short": 'out until 16 Jan · misses GW19-20' (or without the second part), for a
+    dated flag whose date is still ahead of `now`; the gameweeks are those of his current club's
+    unplayed fixtures kicking off before the date. "yc" / "yc_tip": one yellow from a ban.
+    Yellows are this season's player_gw sum (league matches only); the club's matches played are
+    its finished league fixtures. {} without a snapshot.
+    """
+    ts = latest_snapshot_ts(conn, season)
+    if ts is None:
+        return {}
+    now = now or datetime.now(timezone.utc)
+    club = {r["opta_code"]: r["fpl_team_id"] for r in conn.execute(
+        "SELECT opta_code, fpl_team_id FROM season_players WHERE season = %s", (season,))}
+    # Unplayed = kicks off after the snapshot, in the same text format as stored.
+    snap = news_text.as_utc(ts).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ahead: dict[int, list[dict[str, Any]]] = {}
+    played: dict[int, int] = {}
+    for f in conn.execute(
+        "SELECT gameweek, kickoff_utc, team_h, team_a, finished FROM fixtures WHERE season = %s",
+        (season,),
+    ):
+        for t in (f["team_h"], f["team_a"]):
+            if f["finished"] == 1:
+                played[t] = played.get(t, 0) + 1
+            elif f["kickoff_utc"] and f["kickoff_utc"] > snap:
+                ahead.setdefault(t, []).append(dict(f))
+    yellows = {r["opta_code"]: r["n"] for r in conn.execute(
+        "SELECT opta_code, SUM(yellow_cards) AS n FROM player_gw WHERE season = %s "
+        "GROUP BY opta_code", (season,))}
+    marks: dict[str, dict[str, str]] = {}
+    for r in conn.execute(
+        "SELECT opta_code, news FROM player_snapshots WHERE season = %s AND snapshot_ts = %s",
+        (season, ts),
+    ):
+        code, m = r["opta_code"], {}
+        until = news_text.out_until(r["news"], ts)
+        if until is not None and until > now:
+            missed = news_text.missed_gameweeks(until, ahead.get(club.get(code), []))
+            m["out"] = news_text.out_label(until, missed)
+            m["out_short"] = news_text.out_label(until, missed, short=True)
+        n = yellows.get(code)
+        if n is not None and code in club:
+            risk = news_text.yellow_risk(int(n), played.get(club[code], 0))
+            if risk:
+                m["yc"] = int(n)
+                m["yc_tip"] = news_text.yellow_tip(int(n), risk)
+        if m:
+            marks[code] = m
+    return marks
 
 
 def _has_column(conn: psycopg.Connection, table: str, column: str) -> bool:

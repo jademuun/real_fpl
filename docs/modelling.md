@@ -1720,3 +1720,50 @@ about twice as wide, so this is also not evidence that C does nothing.
 - Both runs ran once each; no bug was found after the 2026-27 result, so nothing was rerun or changed.
   Run time: run 1 78 s, run 2 176 s (7 processes x 2 threads, 100 random variants, 28 walk-forward
   fits, 2 two-part fits).
+
+## Return dates in the news, 009
+
+Decided 2026-12-29. When FPL's news gives a date ("Suspended until 2 Jan", "Hamstring injury -
+Expected back 16 Jan") the injury flag now applies to **every** match of his that kicks off before
+that date, at any horizon, not only the next one. There the factor is chance/100 as before, and 0
+when FPL gives no chance number (a dated flag means out). Everything else is as before: horizon 0
+always uses the flag, status `u` all horizons, undated flags (unknown return, N% chance) unchanged,
+and rows **after** the date are not raised. Why no raising: before the date the player really was
+out (injuries 52 of 55, suspensions 27 of 27 on 2026-27); after an "Expected back" date only 11 of
+69 played their club's next match, so the date is a lower bound. The date is read by
+`transform/news.py` (`out_until`): the year is the one that puts the date nearest to the snapshot's
+time, allowing 60 days before it, so it is point-in-time. The fixture's kickoff is
+`model_rows.kickoff_utc`, which is today's value and not the one known at the deadline: a match
+moved after the snapshot can enter or leave a date's cover in the 2026-27 scores.
+
+The app also marks players one yellow card from a ban (`yellow_risk`: 4/9/14 yellows with the
+club's league matches played under 19/32/38) and shows "out until 16 Jan - misses GW19-20". Both
+are display only; the yellow cards are not in the predictions.
+
+### The size of the effect (throwaway check, laptop database, nothing written)
+
+Same fitted models (the shown version, `two_part_v3_avail`), scored with the old rule (horizon 0
+only) and the new one. No verdict is attached.
+
+**Live deadline (GW18):** 9 of 691 players change their 3-gameweek total, sum of changes -10.7
+points. Old total, new total, change:
+
+| player | old | new | change |
+|---|---|---|---|
+| Bobb | 2.20 | 0.00 | -2.20 |
+| Talbi | 2.14 | 0.00 | -2.14 |
+| Goretzka | 1.98 | 0.00 | -1.98 |
+| King | 1.90 | 0.00 | -1.90 |
+| Wood | 1.66 | 0.81 | -0.85 |
+| Baleba | 0.77 | 0.00 | -0.77 |
+| Tosin | 1.08 | 0.60 | -0.47 |
+| Ahanor | 0.72 | 0.38 | -0.35 |
+| Endo | 0.05 | 0.00 | -0.05 |
+
+**2026-27 deadlines with snapshots (test season, 29,853 rows, 6,896 with a snapshot flag, 410 with a
+date):** the rule changes the prediction on **n = 88** rows. On those rows the mean squared error is
+**1.952 old, 0.034 new**; the mean prediction falls from 1.09 to 0.00 against a mean actual of 0.034.
+By deadline (n, old, new): GW4 15, 0.385, 0.000; GW12 18, 1.914, 0.000; GW13 15, 2.522, 0.000; GW14
+10, 2.234, 0.000; GW15 14, 3.057, 0.071; GW16 16, 1.786, 0.125. Over all test rows the mean squared
+error moves from 4.5329 to 4.5272. Only 88 rows and mostly one-off injuries, so the size is small;
+the check says what changed, not that the rule is right beyond these rows.

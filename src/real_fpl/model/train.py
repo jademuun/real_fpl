@@ -112,7 +112,8 @@ def load(conn: psycopg.Connection, seasons: tuple[str, ...] | None = None) -> pd
 
 
 def with_flag(df: pd.DataFrame, p: pd.Series) -> pd.Series:
-    return p * availability.factor(df["chance_next"], df["horizon"], df["flag_status"])
+    return p * availability.factor(df["chance_next"], df["horizon"], df["flag_status"],
+                                   df["out_until"], df["kickoff_utc"])
 
 
 def baselines(df: pd.DataFrame) -> dict[str, pd.Series]:
@@ -314,8 +315,10 @@ def run(conn: psycopg.Connection, write: bool = True) -> Result:
     s_test = fit_if_played(tv, chosen_s)
     tp_test = two_part(p_test, s_test, test)
     s_only = predict(s_test, test)
-    f = availability.factor(test["chance_next"], test["horizon"], test["flag_status"])
-    p_cap = availability.cap(p_test, test["chance_next"], test["horizon"], test["flag_status"])
+    f = availability.factor(test["chance_next"], test["horizon"], test["flag_status"],
+                            test["out_until"], test["kickoff_utc"])
+    p_cap = availability.cap(p_test, test["chance_next"], test["horizon"], test["flag_status"],
+                             test["out_until"], test["kickoff_utc"])
     test_preds = {**baselines(test), TREES_VERSION: trees_test,
                   AVAIL_VERSION: with_flag(test, trees_test),
                   TWO_PART_VERSION: tp_test,
