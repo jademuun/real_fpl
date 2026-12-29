@@ -45,8 +45,13 @@ def load_and_search(free: int = 1, dsn=None, now: datetime | None = None) -> dic
         conn.close()
 
 
-def _run(conn: psycopg.Connection, free: int, now: datetime) -> dict[str, Any]:
-    t0 = time.perf_counter()
+def load_squad(conn: psycopg.Connection, now: datetime) -> dict[str, Any]:
+    """Everything both `transfers` and `free-hit` need: the current squad and the predictions.
+
+    Keys: season, pred (live_predictions row), d (decision GW), entry, pick_gw, freehit_gws,
+    squad (15 opta_codes), bank, info, points, p_play, price, sell, positions, clubs, no_p.
+    Read-only. `now` is unused here but kept so callers share one signature.
+    """
     season = load_config()["current_season"]
     pred = queries.live_predictions(conn, season)
     if pred is None:
@@ -141,6 +146,23 @@ def _run(conn: psycopg.Connection, free: int, now: datetime) -> dict[str, Any]:
         if (r["pred_points_if_plays"] or 0) > 0:
             has_two_part.add(r["opta_code"])
     no_p = [p for p in squad if p not in has_two_part]
+
+    return {
+        "season": season, "pred": pred, "d": d, "entry": entry, "pick_gw": pick_gw,
+        "freehit_gws": freehit_gws, "squad": squad, "bank": bank, "info": info,
+        "points": points, "p_play": p_play, "price": price, "sell": sell,
+        "positions": positions, "clubs": clubs, "no_p": no_p, "paid": paid,
+        "applied": applied,
+    }
+
+
+def _run(conn: psycopg.Connection, free: int, now: datetime) -> dict[str, Any]:
+    t0 = time.perf_counter()
+    L = load_squad(conn, now)
+    season, pred, d, pick_gw = L["season"], L["pred"], L["d"], L["pick_gw"]
+    squad, bank, info, points, p_play = L["squad"], L["bank"], L["info"], L["points"], L["p_play"]
+    price, sell, positions, clubs = L["price"], L["sell"], L["positions"], L["clubs"]
+    paid, applied, no_p = L["paid"], L["applied"], L["no_p"]
 
     # Buy candidates: only players the model has predictions for (anyone else scores 0
     # and can never raise the team's value).

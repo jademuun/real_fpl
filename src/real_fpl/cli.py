@@ -359,6 +359,53 @@ def transfers_cmd(
                       "Use it only between moves that close.", markup=False, soft_wrap=True)
 
 
+@app.command("free-hit")
+def free_hit_cmd(
+    gw: int = typer.Option(None, "--gw", help="Show both teams for this gameweek (default: the biggest gain)."),
+) -> None:
+    """Free hit teams (main + differential) per gameweek, compared with the current squad (read-only)."""
+    from . import freehit as fh
+
+    try:
+        r = fh.load_and_solve(gw)
+    except (fh.NoData, ValueError) as exc:
+        console.print(str(exc), style="red", markup=False)
+        raise typer.Exit(1)
+
+    m = lambda x: f"{x / 10:.1f}"  # tenths -> millions, display only
+    cap = r["differential"]
+    console.print(
+        f"model {r['model_version']}, decision GW {r['decision_gw']}, budget {m(r['budget'])}m "
+        f"(squad selling value + bank); values = best XI + captain + bench cover", markup=False)
+    console.print(
+        f"differential: at most {cap['max_starters']} starters owned above {cap['owned_above']}%; "
+        f"bench weights first sub {r['bench']['first_sub']}, other outfield "
+        f"{r['bench']['other_outfield']}, keeper {r['bench']['gk']}", markup=False)
+    console.print("GW | current | main (gain) | differential (gain) | diff costs | chip", markup=False)
+    for x in r["gameweeks"]:
+        def cell(t):
+            return "none (no legal team)" if t is None else f"{t['value']:.2f} ({t['gain']:+.2f})"
+        dc = "-" if x["diff_cost"] is None else f"{x['diff_cost']:.2f}"
+        console.print(f"GW{x['gw']} | {x['current']:.2f} | {cell(x['main'])} | {cell(x['diff'])} | "
+                      f"{dc} | {x['chip']}", markup=False)
+    if r["show_gw"] is not None:
+        x = next(g for g in r["gameweeks"] if g["gw"] == r["show_gw"])
+        for name, title in (("main", "MAIN"), ("diff", "DIFFERENTIAL")):
+            team = x[name]
+            if team is None:
+                console.print(f"GW{x['gw']} {title}: no legal team", markup=False)
+                continue
+            console.print(f"GW{x['gw']} {title}: value {team['value']:.2f}, gain {team['gain']:+.2f}", markup=False)
+            for p in team["players"]:
+                owned = "?" if p["owned"] is None else f"{p['owned']:.1f}"
+                console.print(
+                    f"  {'bench ' if p['bench'] else 'XI    '}{p['position']} {p['name']} ({p['club'] or '?'}) "
+                    f"{m(p['cost'])} | pts {p['pts']:.2f} | own {owned}%"
+                    + (" (C)" if p["captain"] else "") + ("  in squad" if p["in_squad"] else ""),
+                    markup=False)
+    console.print(f"computed in {r['elapsed']:.1f} s", markup=False)
+
+
 @app.command("export")
 def export_cmd(
     table: str = typer.Option("player_gw_enriched", "--table"),

@@ -305,3 +305,8 @@ tr.top-club td { background: var(--row-hover); }
   line-height: 1.2em; text-align: center; vertical-align: -0.2em; font-size: 0.75rem; font-weight: 700;
   background: #facc15; color: #1c1917; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,0.25); }
 .legend { list-style: none; padding-left: 0; } .legend li { margin: 0.35rem 0; }
+/* --- Free hit page --------------------------------------------------------- */
+tr.hl td { background: rgb(47 143 70 / .15); font-weight: 600; }
+.pick-kept .pick-shirt { outline: 2px solid #facc15; outline-offset: 2px; border-radius: 8px; }
+.kept-badge { position: absolute; left: -10px; bottom: -4px; padding: 0 0.3rem; border-radius: 999px;
+  background: #facc15; color: #111; font-size: 0.6rem; font-weight: 700; }
