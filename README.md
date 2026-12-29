@@ -114,6 +114,49 @@ CLI:
   the old copy usable. Both machines run the same `compose.yaml`; `scripts/create-db.sh <name>`
   makes a database and its own user on that instance.
 
+## Backups
+
+`scripts/backup-db.sh` runs on the server, nightly after the full fetch, and saves to a second
+disk, because `player_snapshots` can never be fetched again:
+
+```bash
+REAL_FPL_BACKUP_DIR=/path/on/the/second/disk scripts/backup-db.sh
+```
+
+```
+postgres/<db>/<db>-YYYY-MM-DD.dump         every database on the instance, the 30 newest of each
+postgres/_globals/globals-YYYY-MM-DD.sql   users and password hashes, the 30 newest
+real_fpl/raw/...                           the raw archive; files are added, never changed or removed
+```
+
+It refuses to run if the folder is on the main disk (an unmounted second disk, say), reads every
+dump to the end before keeping it, and exits non-zero if anything failed.
+
+To restore one database, load it into a new one, compare, then swap. Without `--create` a restore
+doesn't bring back the database's owner or the revoked `CONNECT`, so both are set by hand:
+
+```bash
+# On an empty server only, and first: the users. "role postgres already exists" is expected,
+# and the admin password becomes the one from the backup.
+docker exec -i postgres psql -U postgres < globals-YYYY-MM-DD.sql
+
+docker exec postgres psql -U postgres -c 'CREATE DATABASE fpl_restored OWNER fpl'
+docker exec -i postgres pg_restore -U postgres --exit-on-error -d fpl_restored < fpl-YYYY-MM-DD.dump
+docker exec postgres psql -U postgres -c 'REVOKE CONNECT ON DATABASE fpl_restored FROM PUBLIC'
+
+# Compare it with what is there (row counts, latest snapshot). Then stop the timers and the web
+# UI, and swap (leave out the first rename if there is no old database):
+docker exec -i postgres psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+ALTER DATABASE fpl RENAME TO fpl_broken;
+ALTER DATABASE fpl_restored RENAME TO fpl;
+COMMIT;
+SQL
+```
+
+The raw archive is restored by copying `real_fpl/raw/` back to `data/raw/`. The second disk is in
+the same machine, so none of this covers losing the whole machine.
+
 ## Data sources
 
 Both are public JSON with no browser or HTML parsing needed:
@@ -143,6 +186,7 @@ src/real_fpl/
   export.py             CSV / Parquet and the enriched player-match view
   web/                  the web UI: routes, SQL queries, HTML templates, CSS and JS
 scripts/pull-db.sh      copy the server's database to this machine (see above)
+scripts/backup-db.sh    nightly backup of every database and the raw archive (server)
 tests/                  run against committed samples in tests/fixtures/
 data/                   database, raw archive, exports (gitignored, reproducible)
 ```
