@@ -144,8 +144,11 @@ docker exec postgres psql -U postgres -c 'CREATE DATABASE fpl_restored OWNER fpl
 docker exec -i postgres pg_restore -U postgres --exit-on-error -d fpl_restored < fpl-YYYY-MM-DD.dump
 docker exec postgres psql -U postgres -c 'REVOKE CONNECT ON DATABASE fpl_restored FROM PUBLIC'
 
-# Compare it with what is there (row counts, latest snapshot). Then stop the timers and the web
-# UI, and swap (leave out the first rename if there is no old database):
+# Compare it with what is there (row counts, latest snapshot). Then stop the timers, the web
+# UI and the Kafka connector (its open connection blocks the rename; "Streaming to Kafka"), and
+# swap (leave out the first rename if there is no old database):
+curl -s -X PUT localhost:8083/connectors/fpl/stop
+curl -s localhost:8083/connectors/fpl/status          # repeat until "STOPPED"
 docker exec -i postgres psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 ALTER DATABASE fpl RENAME TO fpl_broken;
@@ -154,8 +157,87 @@ COMMIT;
 SQL
 ```
 
+After the swap the stream needs two things:
+
+1. Run `scripts/setup-stream.sh` again. The dump doesn't contain the grant to connect to the
+   database, so Debezium's login would fail. When it asks for the password, give the one already in
+   moflik's `.env`; a new one must be changed there too, followed by `docker compose up -d --wait`
+   in moflik.
+2. Do the [repair](#repair-a-lost-slot): the slot still belongs to the old database.
+
+On an empty server, run the script after the restore and then send the connector. If Connect still
+has the connector (its memory is in Kafka, not in Postgres), do the repair instead, without dropping
+the slot: the new instance has none, and the old position means nothing to it.
+
 The raw archive is restored by copying `real_fpl/raw/` back to `data/raw/`. The second disk is in
 the same machine, so none of this covers losing the whole machine.
+
+## Streaming to Kafka
+
+Every row of `player_snapshots`, old and new, is also a message in the Kafka topic
+`fpl.public.player_snapshots`. Kafka, Kafka Connect and Debezium run in a separate project, moflik.
+Debezium first copies the whole table, then follows Postgres's write-ahead log (WAL), so a new row
+arrives seconds after the fetch. Its bookmark in the WAL is a **replication slot**, `fpl_kafka`.
+
+### Setting up
+
+The connector commands run in this repo on the server; `localhost:8083` is Connect's REST API.
+
+1. Restart Postgres with the new `compose.yaml`: copy it to `~/services/postgres` and run
+   `docker compose up -d --wait` there.
+2. `scripts/setup-stream.sh` makes the user and the publication, and asks for a new password
+   (letters and digits).
+3. In moflik's `.env`, add `FPL_DEBEZIUM_PASSWORD=` with that password.
+4. In moflik's `compose.override.yaml`, add the network `postgres_default` to Connect (moflik's
+   README, "Connect a project's database").
+5. Restart Connect: `docker compose up -d --wait` in moflik.
+6. Send the connector:
+
+   ```bash
+   curl -s -X PUT -H 'Content-Type: application/json' --data @streaming/player_snapshots.json \
+       localhost:8083/connectors/fpl/config
+   ```
+
+### Checking
+
+```bash
+curl -s localhost:8083/connectors/fpl/status
+docker exec postgres psql -U postgres -c "SELECT slot_name, active, wal_status,
+    pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) AS not_yet_read
+    FROM pg_replication_slots"
+```
+
+The connector **and its task** must both say `RUNNING`: the connector can while the task has
+`FAILED`. The slot should have `active` true and `wal_status` `reserved` or `extended`. `unreserved`
+means the 5 GB limit is passed and the WAL is about to go; `lost` means it is gone.
+
+### Repair a lost slot
+
+A connector that was stopped past the limit can't continue, because Postgres has dropped the WAL it
+hadn't read. The table is append-only, so nothing is lost: a new full copy repairs it.
+
+```bash
+curl -s -X PUT localhost:8083/connectors/fpl/stop
+curl -s localhost:8083/connectors/fpl/status          # repeat until "STOPPED"
+curl -s -X DELETE localhost:8083/connectors/fpl/offsets
+docker exec postgres psql -U postgres -d fpl -c "SELECT pg_drop_replication_slot('fpl_kafka')"
+curl -s -X PUT localhost:8083/connectors/fpl/resume
+```
+
+The whole table is copied again, so **readers see the old rows twice**; the key (`snapshot_ts`,
+`opta_code`) tells which are the same.
+
+### Stopping for good
+
+A slot nobody reads holds back WAL up to the limit, so remove it too:
+
+```bash
+curl -s -X PUT localhost:8083/connectors/fpl/stop
+curl -s localhost:8083/connectors/fpl/status          # repeat until "STOPPED"
+curl -s -X DELETE localhost:8083/connectors/fpl/offsets
+curl -s -X DELETE localhost:8083/connectors/fpl
+docker exec postgres psql -U postgres -d fpl -c "SELECT pg_drop_replication_slot('fpl_kafka')"
+```
 
 ## Data sources
 
@@ -187,6 +269,8 @@ src/real_fpl/
   web/                  the web UI: routes, SQL queries, HTML templates, CSS and JS
 scripts/pull-db.sh      copy the server's database to this machine (see above)
 scripts/backup-db.sh    nightly backup of every database and the raw archive (server)
+scripts/setup-stream.sh the database user and publication for streaming to Kafka (server)
+streaming/              the Kafka Connect connector settings
 tests/                  run against committed samples in tests/fixtures/
 data/                   database, raw archive, exports (gitignored, reproducible)
 ```

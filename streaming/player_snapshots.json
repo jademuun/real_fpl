@@ -1,0 +1,18 @@
+{
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "tasks.max": "1",
+  "plugin.name": "pgoutput",
+  "database.hostname": "shared-postgres",
+  "database.port": "5432",
+  "database.user": "fpl_debezium",
+  "database.password": "${env:FPL_DEBEZIUM_PASSWORD}",
+  "database.dbname": "fpl",
+  "topic.prefix": "fpl",
+  "table.include.list": "public.player_snapshots",
+  "slot.name": "fpl_kafka",
+  "publication.name": "fpl_kafka",
+  "publication.autocreate.mode": "disabled",
+  "topic.creation.default.replication.factor": "1",
+  "topic.creation.default.partitions": "1",
+  "topic.creation.default.compression.type": "zstd"
+}
