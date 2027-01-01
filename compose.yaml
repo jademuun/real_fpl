@@ -11,6 +11,12 @@ services:
     image: postgres:17          # major version pinned: 18 can't read 17's data files
     container_name: postgres
     restart: unless-stopped     # come back after a crash or reboot, unless stopped by hand
+    # For streaming to Kafka (README.md). wal_level=logical writes enough into the write-ahead log
+    # (WAL) for Debezium to rebuild each new row. A reader's replication slot makes Postgres keep all
+    # WAL it hasn't read, so a stopped reader would fill the disk; past 5 GB (two to three months
+    # here) the WAL is dropped instead and the slot is lost, which is repaired with a new full copy.
+    # Settings given here win over ALTER SYSTEM: changing one means editing this file and restarting.
+    command: postgres -c wal_level=logical -c max_slot_wal_keep_size=5GB
     environment:
       # Admin password, from .env beside this file. ":?" refuses to start without one.
       # Only used the first time, when the volume is empty; changing it later needs SQL.
@@ -21,6 +27,11 @@ services:
       # host:container. Without 127.0.0.1 Docker would open it to the whole network,
       # and Docker's own rules bypass the usual host firewall.
       - "127.0.0.1:5432:5432"
+    networks:
+      default:
+        # A second name, unique among the networks Kafka Connect joins: another project's database
+        # also answers to "postgres", and the connector could reach the wrong one.
+        aliases: [shared-postgres]
     volumes:
       # The data lives in this named volume, not in the container: `docker compose down` keeps
       # it, `docker compose down -v` DELETES it.

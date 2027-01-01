@@ -55,8 +55,10 @@ admin_psql -c "DROP DATABASE IF EXISTS $new WITH (FORCE)" -c "CREATE DATABASE $n
 # --exit-on-error: stop at the first problem instead of carrying on with a half-built copy.
 # --role: the objects are created as the app's user, so it owns the tables and can rebuild
 # the derived ones.
+# --no-acl --no-publications: the server's dump grants to fpl_debezium (setup-stream.sh), a user
+# this machine doesn't have, so the restore would fail. Nothing is streamed from a copy.
 if ! docker exec -i "$container" pg_restore -U postgres --exit-on-error --no-owner \
-        --role="$owner" -d "$new" < "$dump"; then
+        --no-acl --no-publications --role="$owner" -d "$new" < "$dump"; then
     echo "restore failed; dropping $new, local database left untouched" >&2
     admin_psql -c "DROP DATABASE IF EXISTS $new WITH (FORCE)" || true
     exit 1
